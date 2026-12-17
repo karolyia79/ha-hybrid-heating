@@ -232,18 +232,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         state = self.hass.states.get(entity_id)
         return state is not None and state.state in COOLING_MODES
 
-    def _get_device_temperature(self, entity_id: str) -> float | None:
-        dcfg = self.schedule.get_device_config(entity_id)
-        if dcfg.get("temperature_source") == "room":
-            temp = self._get_float(dcfg.get("room_temp_sensor"))
-            if temp is not None:
-                return temp
-
-        state = self.hass.states.get(entity_id)
-        if not state:
-            return None
-        return _safe_float(state.attributes.get("current_temperature"), None)
-
     async def _set_switch(self, entity_id: str, turn_on: bool) -> None:
         state = self.hass.states.get(entity_id)
         if not state:
@@ -689,23 +677,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif win_paused:
                     await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
                 elif slot["on"]:
-                    source_temp = self._get_device_temperature(fc)
-                    reached_room_target = (
-                        self.schedule.get_device_config(fc).get("temperature_source") == "room"
-                        and source_temp is not None
-                        and source_temp >= slot["temp"]
+                    cmd_key = f"fc_sched:{slot['slot_key']}"
+                    await self._apply_climate(
+                        fc, "heat", slot["temp"], cmd_key, force=just_became_ready, respect_cooling=False
                     )
-                    if reached_room_target:
-                        await self._apply_climate(
-                            fc, "off", None, f"fc_room_target:{slot['slot_key']}",
-                            force=just_became_ready, respect_cooling=False
-                        )
-                    else:
-                        cmd_key = f"fc_sched:{slot['slot_key']}"
-                        await self._apply_climate(
-                            fc, "heat", slot["temp"], cmd_key, force=just_became_ready, respect_cooling=False
-                        )
-                        any_fancoil_heating = True
+                    any_fancoil_heating = True
                 else:
                     await self._apply_climate(fc, "off", None, f"fc_sched_off:{slot['slot_key']}", force=just_became_ready, respect_cooling=False)
 
@@ -813,16 +789,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 want_on = False
                 cmd_key = f"ac_standby_off:{ac_mode_group}"
 
-            if (
-                want_on
-                and not safety_bypass
-                and self.schedule.get_device_config(ac).get("temperature_source") == "room"
-            ):
-                room_temp = self._get_device_temperature(ac)
-                if room_temp is not None and target_temp is not None and room_temp >= target_temp:
-                    want_on = False
-                    cmd_key = f"ac_room_target:{target_temp}:{slot['slot_key']}"
-
             if not safety_bypass and not self._can_ac_change_state(ac, want_on, now, min_run_sec, min_off_sec):
                 continue
 
@@ -889,10 +855,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "type": self.schedule.get_device_config(dev_id).get("type", "unknown"),
                 "hvac_mode": st.state if st else "unavailable",
                 "current_target": st.attributes.get("temperature") if st else None,
-                "temperature_source": self.schedule.get_device_config(dev_id).get(
-                    "temperature_source", "thermostat"
-                ),
-                "device_temperature": self._get_device_temperature(dev_id),
                 "enabled": slot["enabled"],
                 "scheduled_on": slot["on"],
                 "scheduled_temp": slot["temp"],

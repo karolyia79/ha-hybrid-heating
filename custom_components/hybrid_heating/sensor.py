@@ -66,8 +66,6 @@ class HybridHeatingSystemSummarySensor(CoordinatorEntity, SensorEntity):
                 "hvac_mode": info.get("hvac_mode"),
                 "target_temperature": info.get("current_target"),
                 "room_temperature": info.get("room_temp"),
-                "device_temperature": info.get("device_temperature"),
-                "temperature_source": info.get("temperature_source"),
                 "type": info.get("type"),
                 "enabled": info.get("enabled"),
                 "scheduled_on": info.get("scheduled_on"),

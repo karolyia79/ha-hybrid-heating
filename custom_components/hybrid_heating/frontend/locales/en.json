@@ -147,10 +147,7 @@
     "col_type": "Type",
     "col_enabled": "Enabled",
     "col_priority": "PV Priority",
-    "col_room_sensor": "External Room Thermometer",
-    "col_temperature_source": "Temperature Reference",
-    "temperature_source_thermostat": "Thermostat sensor",
-    "temperature_source_room": "External room sensor",
+    "col_room_sensor": "External Room Thermometer (for Frost)",
     "col_window_sensor": "Window / Door Sensor (optional)"
   },
   "save_bar": {
