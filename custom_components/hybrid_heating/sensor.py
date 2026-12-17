@@ -94,8 +94,6 @@ class HybridHeatingSystemSummarySensor(CoordinatorEntity, SensorEntity):
             "buffer_overheat": d.get("buffer_overheat"),
             "summer_standby": d.get("summer_standby"),
             "sensor_fault": d.get("sensor_fault"),
-            "active_template_id": d.get("active_template_id"),
-            "active_template_name": d.get("active_template_name"),
             "devices": heating_devices,
         }
 
