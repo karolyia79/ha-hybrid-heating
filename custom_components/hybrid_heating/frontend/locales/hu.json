@@ -147,7 +147,10 @@
     "col_type": "Típus",
     "col_enabled": "Engedélyezve",
     "col_priority": "PV prioritás",
-    "col_room_sensor": "Külső szobahőmérő (fagyvédelemhez)",
+    "col_room_sensor": "Külső szobahőmérő",
+    "col_temperature_source": "Hőmérsékleti referencia",
+    "temperature_source_thermostat": "A termosztát saját szenzora",
+    "temperature_source_room": "Külső helyiségszenzor",
     "col_window_sensor": "Ablak/ajtó szenzor (opcionális)"
   },
   "save_bar": {
