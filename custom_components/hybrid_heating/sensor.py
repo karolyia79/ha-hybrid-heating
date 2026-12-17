@@ -28,14 +28,74 @@ async def async_setup_entry(hass, entry, async_add_entities):
             eid = ent_reg.async_get_entity_id("sensor", DOMAIN, uid)
             if eid:
                 ent_reg.async_remove(eid)
-        return
+    else:
+        async_add_entities([
+            HybridHeatingModeSensor(coordinator, entry),
+            HybridHeatingPvCoverageSensor(coordinator, entry),
+            HybridHeatingBufferDeltaSensor(coordinator, entry),
+            HybridHeatingPvStageSensor(coordinator, entry),
+        ])
 
-    async_add_entities([
-        HybridHeatingModeSensor(coordinator, entry),
-        HybridHeatingPvCoverageSensor(coordinator, entry),
-        HybridHeatingBufferDeltaSensor(coordinator, entry),
-        HybridHeatingPvStageSensor(coordinator, entry),
-    ])
+    async_add_entities([HybridHeatingSystemSummarySensor(coordinator, entry)])
+
+
+class HybridHeatingSystemSummarySensor(CoordinatorEntity, SensorEntity):
+    """Always-available overview of temperatures, pump state and controlled devices."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "system_summary"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ALL_MODES
+    _attr_icon = "mdi:home-thermometer"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_system_summary"
+        self._attr_device_info = build_device_info(entry.entry_id)
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data or {}).get("mode", MODE_STANDBY)
+
+    @property
+    def extra_state_attributes(self):
+        d = self.coordinator.data or {}
+        devices = d.get("devices", {})
+        heating_devices = {
+            entity_id: {
+                "hvac_mode": info.get("hvac_mode"),
+                "target_temperature": info.get("current_target"),
+                "room_temperature": info.get("room_temp"),
+                "type": info.get("type"),
+                "enabled": info.get("enabled"),
+                "scheduled_on": info.get("scheduled_on"),
+                "scheduled_temperature": info.get("scheduled_temp"),
+                "source": info.get("source"),
+                "frost_active": info.get("frost_active"),
+                "window_paused": info.get("window_paused"),
+                "cooling_protected": info.get("cooling_protected"),
+            }
+            for entity_id, info in devices.items()
+        }
+        heating_active = d.get("fancoil_active", False) or any(
+            info.get("hvac_mode") == "heat" for info in devices.values()
+        )
+        return {
+            "heating_active": heating_active,
+            "pump_running": d.get("pump_running"),
+            "buffer_temperature": d.get("buffer_temp"),
+            "return_temperature": d.get("return_temp"),
+            "indoor_temperature": d.get("indoor_temp"),
+            "outdoor_temperature": d.get("outdoor_temp"),
+            "pv_power": d.get("pv_watts"),
+            "house_load": d.get("load_watts"),
+            "battery_soc": d.get("soc"),
+            "away_active": d.get("away_active"),
+            "buffer_overheat": d.get("buffer_overheat"),
+            "summer_standby": d.get("summer_standby"),
+            "sensor_fault": d.get("sensor_fault"),
+            "devices": heating_devices,
+        }
 
 
 class HybridHeatingModeSensor(CoordinatorEntity, SensorEntity):

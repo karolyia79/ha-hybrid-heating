@@ -148,6 +148,8 @@ class HybridHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if float(user_input[CONF_SOC_STOP]) >= float(user_input[CONF_SOC_START]):
                 errors[CONF_SOC_STOP] = "soc_stop_must_be_lower"
+            elif float(user_input[CONF_BUFFER_MIN]) >= float(user_input[CONF_BUFFER_MAX_SAFETY]):
+                errors[CONF_BUFFER_MIN] = "buffer_min_must_be_lower"
             elif float(user_input[CONF_FROST_TEMP]) < 16.0:
                 errors[CONF_FROST_TEMP] = "frost_min_16"
             else:
@@ -188,6 +190,8 @@ class HybridHeatingOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             if float(user_input[CONF_SOC_STOP]) >= float(user_input[CONF_SOC_START]):
                 errors[CONF_SOC_STOP] = "soc_stop_must_be_lower"
+            elif float(user_input[CONF_BUFFER_MIN]) >= float(user_input[CONF_BUFFER_MAX_SAFETY]):
+                errors[CONF_BUFFER_MIN] = "buffer_min_must_be_lower"
             elif float(user_input[CONF_FROST_TEMP]) < 16.0:
                 errors[CONF_FROST_TEMP] = "frost_min_16"
             else:
