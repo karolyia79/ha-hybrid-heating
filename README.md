@@ -36,6 +36,7 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
 * **Auto-Away (17:00+ buffer ΔT + optional presence):** Steps active ACs down to eco temp when no fire was lit; clears automatically on firing or manual override.
 * **Per-Room Frost Protection (hard min `16 °C`):** Uses external room temperature sensors per device and overrides all other schedules/states.
 * **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates).
+* **Manual Custom Template Override:** A dedicated select entity activates one saved custom template above the normal calendar; choosing `Normal calendar` restores the previous weekly schedule immediately.
 * **Protections:** Compressor short-cycle guard, summer/`cool` mode protection, weekly pump anti-seize, optional window-open pause, restart-safe runtime state persistence, sensor fault fail-safe.
 * **Recorder-Friendly:** By default, only Auto-Away state is recorded; live view runs over WebSocket with zero DB overhead. Full diagnostic entities can be toggled on/off in Options.
 

@@ -298,7 +298,12 @@ class ScheduleManager:
             key=lambda e: (self.get_device_config(e).get("priority", 99), self.acs.index(e)),
         )
 
-    def resolve_device_slot(self, entity_id: str, now_local: datetime) -> dict[str, Any]:
+    def resolve_device_slot(
+        self,
+        entity_id: str,
+        now_local: datetime,
+        manual_template_id: str | None = None,
+    ) -> dict[str, Any]:
         dev = self.get_device_config(entity_id)
         enabled = bool(dev.get("enabled", True))
         hour = now_local.hour
@@ -350,6 +355,22 @@ class ScheduleManager:
                     "special_name": sp_name,
                     "cycle_week": int(w_str),
                     "cycle_day": d_key,
+                }
+
+        if manual_template_id:
+            tpl = self.data.get("templates", {}).get(manual_template_id)
+            if tpl and entity_id in tpl.get("devices", {}):
+                cell = tpl["devices"][entity_id][hour]
+                return {
+                    "enabled": enabled,
+                    "on": enabled and bool(cell["on"]),
+                    "temp": float(cell["temp"]),
+                    "slot_key": f"manual_tpl:{manual_template_id}:{hour}:{cell['on']}:{cell['temp']}",
+                    "source": "manual_template",
+                    "is_vacation": False,
+                    "special_name": None,
+                    "cycle_week": week_num,
+                    "cycle_day": day_key,
                 }
 
         cell = dev["weeks"][str(week_num)][day_key][hour]

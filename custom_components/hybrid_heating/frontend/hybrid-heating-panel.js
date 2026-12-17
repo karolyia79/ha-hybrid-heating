@@ -66,7 +66,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._panel?.config?.version || this._data?.version || "1.1.1";
+    return this._panel?.config?.version || this._data?.version || "1.1.2";
   }
 
   async _fetchLocaleJson(lang) {
