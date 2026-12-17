@@ -26,10 +26,14 @@ class HybridHeatingTemplateSelect(CoordinatorEntity, SelectEntity):
         self._attr_unique_id = f"{entry.entry_id}_template_override"
         self._attr_device_info = build_device_info(entry.entry_id)
 
+    def _template_option(self, template_id: str, template: dict) -> str:
+        name = str(template.get("name") or template_id)
+        return f"{name} [{template_id}]"
+
     def _options(self) -> list[str]:
         templates = self.coordinator.schedule.data.get("templates", {})
-        names = [str(template.get("name") or template_id) for template_id, template in templates.items()]
-        return [NORMAL_OPTION, *names]
+        options = [self._template_option(template_id, template) for template_id, template in templates.items()]
+        return [NORMAL_OPTION, *options]
 
     @property
     def options(self) -> list[str]:
@@ -41,7 +45,7 @@ class HybridHeatingTemplateSelect(CoordinatorEntity, SelectEntity):
         if not template_id:
             return NORMAL_OPTION
         template = self.coordinator.schedule.data.get("templates", {}).get(template_id)
-        return str(template.get("name") or template_id) if template else NORMAL_OPTION
+        return self._template_option(template_id, template) if template else NORMAL_OPTION
 
     async def async_select_option(self, option: str) -> None:
         if option == NORMAL_OPTION:
@@ -49,12 +53,11 @@ class HybridHeatingTemplateSelect(CoordinatorEntity, SelectEntity):
         else:
             template_id = None
             for tid, template in self.coordinator.schedule.data.get("templates", {}).items():
-                name = str(template.get("name") or tid)
-                if name == option:
+                if self._template_option(tid, template) == option:
                     template_id = tid
                     break
             if template_id is None:
-                return
+                raise ValueError(f"Unknown custom template option: {option}")
 
         if self.coordinator.set_active_template(template_id):
             await self.coordinator.async_request_refresh()

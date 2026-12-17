@@ -6,23 +6,27 @@
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
       "buffer_min_must_be_lower": "A puffer minimum hőmérséklete kisebb kell legyen, mint a túlmelegedési küszöb.",
-      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
+      "heating_device_required": "Válassz ki legalább egy termosztátot vagy be/ki kapcsolású hőforrást.",
+      "buffer_group_incomplete": "A puffer- és visszatérő-hőmérőt együtt add meg; puffervezérléshez keringetőszivattyú is szükséges.",
+      "switches_must_be_different": "A hőforrás és a keringetőszivattyú külön entitás legyen."
     },
     "step": {
       "user": {
         "title": "Hibrid Fűtésvezérlő — 1/2: Entitások",
-        "description": "Válaszd ki a fűtési kör, a klímák és a napelemes rendszer entitásait. A szobánkénti külső hőmérőket és ablakérzékelőket az oldalsávos panelen tudod hozzárendelni.",
+        "description": "Válassz legalább egy fűtési eszközt. A puffer/szivattyú és a napelemes/akkumulátoros entitások opcionálisak. A szobahőmérőket és több ablakérzékelőt az oldalsávos panelen rendelheted az eszközökhöz.",
         "data": {
-          "buffer_temp_sensor": "Puffertartály hőmérséklet",
-          "return_temp_sensor": "Visszatérő ág hőmérséklet",
-          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "buffer_temp_sensor": "Opcionális puffertartály-hőmérő (visszatérő érzékelővel és szivattyúval együtt)",
+          "return_temp_sensor": "Opcionális visszatérőági hőmérő",
+          "indoor_temp_sensor": "Opcionális beltéri referencia-hőmérő",
           "outdoor_temp_sensor": "Külső hőmérő vagy időjárás entitás (opcionális, alapból: weather.forecast_home)",
-          "pump_switch": "Fűtőköri szivattyú kapcsoló",
-          "fancoil_climates": "Fancoil termosztátok",
-          "ac_climates": "Klíma termosztátok",
-          "pv_power_sensor": "Napelem össztermelés (W)",
-          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
-          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "pump_switch": "Opcionális keringetőszivattyú (pufferhez vagy fűtési igény szerint)",
+          "fancoil_climates": "Fűtési zóna termosztátjai (fancoil / központi hőszivattyú)",
+          "ac_climates": "Opcionális klíma / levegő-levegő hőszivattyú (PV-léptetés)",
+          "heat_source_switch": "Opcionális be/ki hőforrás (pl. gázkazán relé)",
+          "pv_power_sensor": "Opcionális napelemteljesítmény (W)",
+          "load_power_sensor": "Opcionális ház összfogyasztása (W)",
+          "battery_soc_sensor": "Opcionális akkumulátor töltöttség (%)",
           "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)"
         }
       },
@@ -62,22 +66,26 @@
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
       "buffer_min_must_be_lower": "A puffer minimum hőmérséklete kisebb kell legyen, mint a túlmelegedési küszöb.",
-      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
+      "heating_device_required": "Válassz ki legalább egy termosztátot vagy be/ki kapcsolású hőforrást.",
+      "buffer_group_incomplete": "A puffer- és visszatérő-hőmérőt együtt add meg; puffervezérléshez keringetőszivattyú is szükséges.",
+      "switches_must_be_different": "A hőforrás és a keringetőszivattyú külön entitás legyen."
     },
     "step": {
       "init": {
         "title": "Entitások módosítása (1/2)",
         "data": {
-          "buffer_temp_sensor": "Puffertartály hőmérséklet",
-          "return_temp_sensor": "Visszatérő ág hőmérséklet",
-          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "buffer_temp_sensor": "Opcionális puffertartály-hőmérő (visszatérő érzékelővel és szivattyúval együtt)",
+          "return_temp_sensor": "Opcionális visszatérőági hőmérő",
+          "indoor_temp_sensor": "Opcionális beltéri referencia-hőmérő",
           "outdoor_temp_sensor": "Külső hőmérő vagy időjárás entitás (opcionális, alapból: weather.forecast_home)",
-          "pump_switch": "Fűtőköri szivattyú kapcsoló",
-          "fancoil_climates": "Fancoil termosztátok",
-          "ac_climates": "Klíma termosztátok",
-          "pv_power_sensor": "Napelem össztermelés (W)",
-          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
-          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "pump_switch": "Opcionális keringetőszivattyú (pufferhez vagy fűtési igény szerint)",
+          "fancoil_climates": "Fűtési zóna termosztátjai (fancoil / központi hőszivattyú)",
+          "ac_climates": "Opcionális klíma / levegő-levegő hőszivattyú (PV-léptetés)",
+          "heat_source_switch": "Opcionális be/ki hőforrás (pl. gázkazán relé)",
+          "pv_power_sensor": "Opcionális napelemteljesítmény (W)",
+          "load_power_sensor": "Opcionális ház összfogyasztása (W)",
+          "battery_soc_sensor": "Opcionális akkumulátor töltöttség (%)",
           "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)"
         }
       },
@@ -146,6 +154,7 @@
           "pure_pv_heating": "Direkt PV ingyenfűtés",
           "battery_heating": "Akkumulátoros klímafűtés",
           "fancoil_heating": "Puffer + Fancoil fűtés",
+          "scheduled_climate_heating": "Ütemezett termosztátos fűtés",
           "away_eco_heating": "Távolléti / Nyaralás mód",
           "bivalent_comfort_heating": "Bivalens klíma (enyhe idő)",
           "min_temp_fallback_heating": "Minimum hőfok pótfűtés",

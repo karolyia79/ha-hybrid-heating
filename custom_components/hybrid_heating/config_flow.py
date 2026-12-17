@@ -9,15 +9,36 @@ from homeassistant.helpers import selector
 from .const import *
 
 
+def _buffer_config_is_partial(data: dict) -> bool:
+    has_buffer_sensor = bool(data.get(CONF_BUFFER_TEMP))
+    has_return_sensor = bool(data.get(CONF_RETURN_TEMP))
+    has_pump = bool(data.get(CONF_PUMP_SWITCH))
+    return has_buffer_sensor != has_return_sensor or (has_buffer_sensor and not has_pump)
+
+
+def _has_heating_device(data: dict) -> bool:
+    return bool(
+        data.get(CONF_FANCOILS)
+        or data.get(CONF_ACS)
+        or data.get(CONF_HEAT_SOURCE_SWITCH)
+    )
+
+
+def _heat_source_and_pump_are_distinct(data: dict) -> bool:
+    heat_source = data.get(CONF_HEAT_SOURCE_SWITCH)
+    pump = data.get(CONF_PUMP_SWITCH)
+    return not heat_source or not pump or heat_source != pump
+
+
 def _build_entities_schema(defaults: dict) -> vol.Schema:
     return vol.Schema({
-        vol.Required(CONF_BUFFER_TEMP, default=defaults.get(CONF_BUFFER_TEMP)): selector.EntitySelector(
+        vol.Optional(CONF_BUFFER_TEMP, description={"suggested_value": defaults.get(CONF_BUFFER_TEMP)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
         ),
-        vol.Required(CONF_RETURN_TEMP, default=defaults.get(CONF_RETURN_TEMP)): selector.EntitySelector(
+        vol.Optional(CONF_RETURN_TEMP, description={"suggested_value": defaults.get(CONF_RETURN_TEMP)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
         ),
-        vol.Required(CONF_INDOOR_TEMP, default=defaults.get(CONF_INDOOR_TEMP)): selector.EntitySelector(
+        vol.Optional(CONF_INDOOR_TEMP, description={"suggested_value": defaults.get(CONF_INDOOR_TEMP)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
         ),
         vol.Optional(
@@ -31,22 +52,25 @@ def _build_entities_schema(defaults: dict) -> vol.Schema:
                 ]
             )
         ),
-        vol.Required(CONF_PUMP_SWITCH, default=defaults.get(CONF_PUMP_SWITCH)): selector.EntitySelector(
+        vol.Optional(CONF_PUMP_SWITCH, description={"suggested_value": defaults.get(CONF_PUMP_SWITCH)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
         ),
-        vol.Required(CONF_FANCOILS, default=defaults.get(CONF_FANCOILS, [])): selector.EntitySelector(
+        vol.Optional(CONF_FANCOILS, default=defaults.get(CONF_FANCOILS, [])): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="climate", multiple=True)
         ),
-        vol.Required(CONF_ACS, default=defaults.get(CONF_ACS, [])): selector.EntitySelector(
+        vol.Optional(CONF_ACS, default=defaults.get(CONF_ACS, [])): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="climate", multiple=True)
         ),
-        vol.Required(CONF_PV_POWER, default=defaults.get(CONF_PV_POWER)): selector.EntitySelector(
+        vol.Optional(CONF_HEAT_SOURCE_SWITCH, description={"suggested_value": defaults.get(CONF_HEAT_SOURCE_SWITCH)}): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
+        ),
+        vol.Optional(CONF_PV_POWER, description={"suggested_value": defaults.get(CONF_PV_POWER)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="power")
         ),
-        vol.Required(CONF_LOAD_POWER, default=defaults.get(CONF_LOAD_POWER)): selector.EntitySelector(
+        vol.Optional(CONF_LOAD_POWER, description={"suggested_value": defaults.get(CONF_LOAD_POWER)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="power")
         ),
-        vol.Required(CONF_BATTERY_SOC, default=defaults.get(CONF_BATTERY_SOC)): selector.EntitySelector(
+        vol.Optional(CONF_BATTERY_SOC, description={"suggested_value": defaults.get(CONF_BATTERY_SOC)}): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="battery")
         ),
         vol.Optional(
@@ -139,7 +163,28 @@ class HybridHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            self._data.update(user_input)
+            candidate = {**self._data, **user_input}
+            if _buffer_config_is_partial(candidate):
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=_build_entities_schema(candidate),
+                    errors={"base": "buffer_group_incomplete"},
+                )
+            if not _has_heating_device(candidate):
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=_build_entities_schema(candidate),
+                    errors={"base": "heating_device_required"},
+                )
+            if not _heat_source_and_pump_are_distinct(candidate):
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=_build_entities_schema(candidate),
+                    errors={"base": "switches_must_be_different"},
+                )
+            self._data = candidate
+            self._data.setdefault(CONF_FANCOILS, [])
+            self._data.setdefault(CONF_ACS, [])
             return await self.async_step_params()
         return self.async_show_form(step_id="user", data_schema=_build_entities_schema({}))
 
@@ -179,8 +224,36 @@ class HybridHeatingOptionsFlow(config_entries.OptionsFlow):
             self._pending = {
                 CONF_OUTDOOR_TEMP: None,
                 CONF_PRESENCE_ENTITY: None,
+                CONF_BUFFER_TEMP: None,
+                CONF_RETURN_TEMP: None,
+                CONF_INDOOR_TEMP: None,
+                CONF_PUMP_SWITCH: None,
+                CONF_FANCOILS: [],
+                CONF_ACS: [],
+                CONF_HEAT_SOURCE_SWITCH: None,
+                CONF_PV_POWER: None,
+                CONF_LOAD_POWER: None,
+                CONF_BATTERY_SOC: None,
                 **user_input,
             }
+            if _buffer_config_is_partial(self._pending):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_build_entities_schema({**current, **self._pending}),
+                    errors={"base": "buffer_group_incomplete"},
+                )
+            if not _has_heating_device(self._pending):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_build_entities_schema({**current, **self._pending}),
+                    errors={"base": "heating_device_required"},
+                )
+            if not _heat_source_and_pump_are_distinct(self._pending):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_build_entities_schema({**current, **self._pending}),
+                    errors={"base": "switches_must_be_different"},
+                )
             return await self.async_step_params()
         return self.async_show_form(step_id="init", data_schema=_build_entities_schema(current))
 

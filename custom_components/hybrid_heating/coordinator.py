@@ -56,6 +56,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             entry_id,
             list(config.get(CONF_FANCOILS, [])),
             list(config.get(CONF_ACS, [])),
+            config.get(CONF_HEAT_SOURCE_SWITCH),
         )
         self._state_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_runtime_{entry_id}")
 
@@ -91,6 +92,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._ac_last_off_ts: dict[str, float] = {}
         self._last_applied_key: dict[str, str] = {}
         self._fancoil_group_ready: bool = False
+        self._boiler_sensor_warning_logged: bool = False
 
         self.current_mode: str = MODE_STANDBY
         self._last_saved_snapshot: dict[str, Any] = {}
@@ -244,7 +246,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             return None
         return _safe_float(state.attributes.get("current_temperature"), None)
 
-    async def _set_switch(self, entity_id: str, turn_on: bool) -> None:
+    async def _set_switch(self, entity_id: str | None, turn_on: bool) -> None:
+        if not entity_id:
+            return
         state = self.hass.states.get(entity_id)
         if not state:
             return
@@ -302,17 +306,24 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     def _update_window_states(self, all_devices: list[str], now: float, delay_sec: float) -> None:
         for dev_id in all_devices:
             dcfg = self.schedule.get_device_config(dev_id)
-            win_ent = dcfg.get("window_sensor")
-            if not win_ent:
+            window_sensors = dcfg.get("window_sensors", [])
+            if not window_sensors:
                 self._window_open_since.pop(dev_id, None)
                 self._window_paused[dev_id] = False
                 continue
-            st = self.hass.states.get(win_ent)
-            if not st or st.state in ("unknown", "unavailable"):
+            available_states = [
+                self.hass.states.get(sensor_id)
+                for sensor_id in window_sensors
+            ]
+            valid_states = [
+                state for state in available_states
+                if state is not None and state.state not in ("unknown", "unavailable")
+            ]
+            if not valid_states:
                 self._window_open_since.pop(dev_id, None)
                 self._window_paused[dev_id] = False
                 continue
-            is_open = st.state == "on"
+            is_open = any(state.state == "on" for state in valid_states)
             if is_open:
                 if dev_id not in self._window_open_since:
                     self._window_open_since[dev_id] = now
@@ -326,12 +337,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         for dev_id in all_devices:
             dcfg = self.schedule.get_device_config(dev_id)
             sensor_id = dcfg.get("room_temp_sensor")
-            temp = self._get_float(sensor_id)
+            temp = self._get_device_temperature(dev_id)
             was_frost = self._frost_active.get(dev_id, False)
 
             if temp is None:
                 self._frost_active[dev_id] = False
-                info[dev_id] = {"sensor": sensor_id, "temp": None, "frost": False, "fault": bool(sensor_id)}
+                source_fault = (
+                    dcfg.get("temperature_source") == "room"
+                    or dev_id in self.schedule.fancoils
+                    or dev_id in self.schedule.acs
+                )
+                info[dev_id] = {
+                    "sensor": sensor_id,
+                    "temp": None,
+                    "frost": False,
+                    "fault": source_fault,
+                }
                 continue
 
             if not was_frost and temp < frost_temp:
@@ -420,16 +441,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         fancoils: list[str] = list(self.cfg.get(CONF_FANCOILS, []))
         acs: list[str] = self.schedule.get_ordered_acs()
-        all_devices = fancoils + acs
-        pump_id: str = self.cfg[CONF_PUMP_SWITCH]
+        climate_devices = fancoils + acs
+        boiler_switch: str | None = self.cfg.get(CONF_HEAT_SOURCE_SWITCH)
+        all_devices = climate_devices + ([boiler_switch] if boiler_switch else [])
+        pump_id: str | None = self.cfg.get(CONF_PUMP_SWITCH)
+        buffer_control_configured = bool(
+            self.cfg.get(CONF_BUFFER_TEMP) or self.cfg.get(CONF_RETURN_TEMP)
+        )
 
-        buffer_temp = self._get_float(self.cfg[CONF_BUFFER_TEMP])
-        return_temp = self._get_float(self.cfg[CONF_RETURN_TEMP])
-        indoor_temp = self._get_float(self.cfg[CONF_INDOOR_TEMP])
+        buffer_temp = self._get_float(self.cfg.get(CONF_BUFFER_TEMP))
+        return_temp = self._get_float(self.cfg.get(CONF_RETURN_TEMP))
+        indoor_temp = self._get_float(self.cfg.get(CONF_INDOOR_TEMP))
         outdoor_temp, outdoor_temp_source = self._get_outdoor_temp()
-        pv_watts = self._get_float(self.cfg[CONF_PV_POWER]) or 0.0
-        load_watts = self._get_float(self.cfg[CONF_LOAD_POWER]) or 0.0
-        soc = self._get_float(self.cfg[CONF_BATTERY_SOC]) or 0.0
+        pv_watts = self._get_float(self.cfg.get(CONF_PV_POWER)) or 0.0
+        load_watts = self._get_float(self.cfg.get(CONF_LOAD_POWER)) or 0.0
+        soc = self._get_float(self.cfg.get(CONF_BATTERY_SOC)) or 0.0
 
         frost_temp = max(16.0, _safe_float(self.cfg.get(CONF_FROST_TEMP), DEFAULT_FROST_TEMP))
         window_delay = max(0.0, _safe_float(self.cfg.get(CONF_WINDOW_DELAY_SEC), DEFAULT_WINDOW_DELAY_SEC))
@@ -449,32 +475,55 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         cycle_week, cycle_day = self.schedule.get_cycle_position(now_local.date())
         active_special = self.schedule.get_active_special(now_local)
 
-        pump_state = self.hass.states.get(pump_id)
+        pump_state = self.hass.states.get(pump_id) if pump_id else None
         pump_currently_on = pump_state is not None and pump_state.state == "on"
         if pump_currently_on:
             self._last_pump_run_ts = now_ts
 
         if not self.automation_enabled:
             self.current_mode = MODE_PAUSED
+            await self._set_switch(pump_id, False)
+            for dev in all_devices:
+                if dev == boiler_switch:
+                    await self._set_switch(boiler_switch, False)
+                else:
+                    await self._apply_climate(
+                        dev,
+                        "off",
+                        None,
+                        "automation_paused_hard_off",
+                        force=True,
+                        respect_cooling=True,
+                    )
             await self._async_persist_runtime()
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
-                pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
+                pv_watts, load_watts, soc, 0.0, 0.0, False, False,
                 cycle_week, cycle_day, active_special, sensor_fault=False,
                 outdoor_temp_source=outdoor_temp_source,
             )
 
-        if buffer_temp is None or return_temp is None:
-            _LOGGER.warning("Buffer or return temperature sensor unavailable; holding last safe state.")
+        buffer_sensor_fault = buffer_control_configured and (
+            not self.cfg.get(CONF_BUFFER_TEMP)
+            or not self.cfg.get(CONF_RETURN_TEMP)
+            or not pump_id
+            or buffer_temp is None
+            or return_temp is None
+        )
+        if buffer_sensor_fault:
+            _LOGGER.warning("Configured buffer system sensors or pump are unavailable; switching heating outputs off.")
             self.current_mode = MODE_SENSOR_FAULT
             await self._set_switch(pump_id, False)
             for dev in all_devices:
-                await self._apply_climate(dev, "off", None, "sensor_fault_hard_off", force=True, respect_cooling=True)
+                if dev == boiler_switch:
+                    await self._set_switch(boiler_switch, False)
+                else:
+                    await self._apply_climate(dev, "off", None, "sensor_fault_hard_off", force=True, respect_cooling=True)
             pump_running = False
             await self._async_persist_runtime()
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
-                pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
+                pv_watts, load_watts, soc, 0.0, 0.0, False, False,
                 cycle_week, cycle_day, active_special, sensor_fault=True,
                 outdoor_temp_source=outdoor_temp_source,
             )
@@ -496,6 +545,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 pump_currently_on = True
         elif (
             antiseize_enabled
+            and buffer_control_configured
+            and pump_id
             and not pump_currently_on
             and (now_ts - self._last_pump_run_ts) >= (7 * 86400)
             and now_local.hour == 12
@@ -509,12 +560,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self.current_mode = MODE_SUMMER_STANDBY
             await self._set_switch(pump_id, False)
             for dev in all_devices:
-                await self._apply_climate(dev, "off", None, "summer_standby_hard_off", force=True, respect_cooling=True)
+                if dev == boiler_switch:
+                    await self._set_switch(boiler_switch, False)
+                else:
+                    await self._apply_climate(dev, "off", None, "summer_standby_hard_off", force=True, respect_cooling=True)
             pump_running = False
             await self._async_persist_runtime()
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
-                pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
+                pv_watts, load_watts, soc, 0.0, 0.0, False, False,
                 cycle_week, cycle_day, active_special, sensor_fault=False,
                 outdoor_temp_source=outdoor_temp_source,
             )
@@ -543,9 +597,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         min_off_sec = max(0.0, _safe_float(self.cfg.get(CONF_AC_MIN_OFF_MIN), DEFAULT_AC_MIN_OFF_MIN)) * 60.0
 
         # 0/A. Buffer overheat protection
-        if buffer_temp >= buf_max_safety:
+        if buffer_control_configured and buffer_temp is not None and buffer_temp >= buf_max_safety:
             self._buffer_overheat = True
-        elif buffer_temp <= (buf_max_safety - 4.0):
+        elif not buffer_control_configured or (
+            buffer_temp is not None and buffer_temp <= (buf_max_safety - 4.0)
+        ):
             self._buffer_overheat = False
 
         # 1. Battery discharge hysteresis (35% -> 30%)
@@ -560,6 +616,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             and not self._is_climate_in_cooling(ac)
             and not self._window_paused.get(ac, False)
         ]
+        solar_features_enabled = bool(
+            (self.cfg.get(CONF_PV_POWER) and self.cfg.get(CONF_LOAD_POWER))
+            or self.cfg.get(CONF_BATTERY_SOC)
+        )
 
         # 2. Direct PV staged mode (ignores SOC)
         supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
@@ -590,12 +650,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # 3. Auto-Away
         any_vacation = any(slots[d]["is_vacation"] for d in all_devices)
-        fancoil_was_running = pump_currently_on and (return_temp >= ret_min or self._buffer_overheat)
+        fancoil_was_running = (
+            buffer_control_configured
+            and pump_currently_on
+            and return_temp is not None
+            and (return_temp >= ret_min or self._buffer_overheat)
+        )
         buffer_delta_t = 0.0
         someone_home = self._is_someone_home()
         is_mild_outside = (outdoor_temp is None) or (outdoor_temp >= outdoor_bivalent)
 
-        if fancoil_was_running:
+        if not buffer_control_configured:
+            self._away_active = False
+            self._away_applied_at = None
+            self._buffer_min_since_stop = None
+        elif fancoil_was_running:
             self._buffer_min_since_stop = None
             if self._away_active or now_local.hour >= away_start_hour:
                 self.clear_away_for_today()
@@ -649,10 +718,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # 5. Buffer + Pump + Fancoil
         any_fc_frost = any(frost_info[fc]["frost"] for fc in fancoils)
-        pause_fancoil_for_solar = solar_priority_active and solar_pauses_fancoil and (not any_fc_frost)
+        pause_fancoil_for_solar = (
+            buffer_control_configured
+            and solar_priority_active
+            and solar_pauses_fancoil
+            and not any_fc_frost
+        )
 
         pump_running = pump_currently_on
-        if self._antiseize_started_at is None:
+        if buffer_control_configured and self._antiseize_started_at is None:
             if self._buffer_overheat:
                 await self._set_switch(pump_id, True)
                 pump_running = True
@@ -663,10 +737,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 await self._set_switch(pump_id, True)
                 pump_running = True
 
-        fancoil_water_ready = pump_running and (return_temp >= ret_min or self._buffer_overheat)
+        fancoil_water_ready = not buffer_control_configured or (
+            pump_running and (return_temp >= ret_min or self._buffer_overheat)
+        )
         any_fancoil_heating = False
 
-        if not pump_running or not fancoil_water_ready:
+        if not fancoil_water_ready:
             self._fancoil_group_ready = False
             for fc in fancoils:
                 await self._apply_climate(fc, "off", None, "fc_hard_off", force=True, respect_cooling=False)
@@ -724,13 +800,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             ac_mode_group = MODE_BATTERY
             self._min_temp_active = False
         elif fancoil_water_ready and any_fancoil_heating:
-            ac_mode_group = MODE_FANCOIL
+            ac_mode_group = (
+                MODE_FANCOIL if buffer_control_configured else MODE_SCHEDULED_CLIMATE
+            )
             self._min_temp_active = False
         elif any_vacation or self._away_active:
             ac_mode_group = MODE_AWAY_ECO
             self._min_temp_active = False
         else:
-            if is_mild_outside:
+            if not solar_features_enabled or is_mild_outside:
                 ac_mode_group = MODE_BIVALENT_COMFORT
                 self._min_temp_active = False
             else:
@@ -846,7 +924,53 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             elif not want_on and was_heating:
                 self._ac_last_off_ts[ac] = time.monotonic()
 
-        if any_ac_frost and ac_mode_group == MODE_STANDBY:
+        boiler_demand = False
+        if boiler_switch:
+            boiler_slot = slots[boiler_switch]
+            boiler_temp = self._get_device_temperature(boiler_switch)
+            boiler_frost = frost_info[boiler_switch]["frost"]
+            boiler_state = self.hass.states.get(boiler_switch)
+            boiler_is_on = boiler_state is not None and boiler_state.state == "on"
+            target_temp = boiler_slot["temp"]
+            below_target = (
+                boiler_temp is not None
+                and boiler_temp < (target_temp if boiler_is_on else target_temp - 0.3)
+            )
+            boiler_demand = bool(
+                boiler_slot["enabled"]
+                and not self._buffer_overheat
+                and (
+                    boiler_frost
+                    or (
+                        boiler_slot["on"]
+                        and not self._window_paused.get(boiler_switch, False)
+                        and below_target
+                    )
+                )
+            )
+            if boiler_temp is None:
+                if not self._boiler_sensor_warning_logged:
+                    _LOGGER.warning(
+                        "Heat source switch %s has no available room temperature sensor; "
+                        "keeping it off until a sensor is configured.",
+                        boiler_switch,
+                    )
+                    self._boiler_sensor_warning_logged = True
+            else:
+                self._boiler_sensor_warning_logged = False
+            await self._set_switch(boiler_switch, boiler_demand)
+
+        if not buffer_control_configured and pump_id:
+            pump_demand = boiler_demand or any_fancoil_heating
+            await self._set_switch(pump_id, pump_demand)
+            pump_running = pump_demand
+
+        if boiler_demand and not climate_devices and ac_mode_group in (
+            MODE_STANDBY,
+            MODE_BIVALENT_COMFORT,
+        ):
+            self.current_mode = MODE_SCHEDULED_CLIMATE
+        elif any_ac_frost and ac_mode_group == MODE_STANDBY:
             self.current_mode = MODE_FROST_ONLY
         else:
             self.current_mode = ac_mode_group

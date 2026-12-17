@@ -50,11 +50,19 @@ def _safe_float(value: Any, default: float) -> float:
 class ScheduleManager:
     """Manages 1-4 week rotation schedules, special days, templates, and device config."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str, fancoils: list[str], acs: list[str]):
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        fancoils: list[str],
+        acs: list[str],
+        heat_source_switch: str | None = None,
+    ):
         self.hass = hass
         self.entry_id = entry_id
         self.fancoils = list(fancoils)
         self.acs = list(acs)
+        self.heat_source_switch = heat_source_switch
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_schedule_{entry_id}")
         self.data: dict[str, Any] = {}
 
@@ -91,6 +99,8 @@ class ScheduleManager:
         all_entities = [(e, "fancoil", 22.0, 0) for e in self.fancoils] + [
             (e, "ac", 19.5, idx + 1) for idx, e in enumerate(self.acs)
         ]
+        if self.heat_source_switch:
+            all_entities.append((self.heat_source_switch, "boiler", 20.0, 0))
 
         for entity_id, dev_type, def_temp, def_prio in all_entities:
             existing = raw_devices.get(entity_id, {}) if isinstance(raw_devices.get(entity_id), dict) else {}
@@ -126,10 +136,12 @@ class ScheduleManager:
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "temperature_source": (
                     "room"
-                    if existing.get("temperature_source") == "room"
+                    if dev_type == "boiler" or existing.get("temperature_source") == "room"
                     else "thermostat"
                 ),
-                "window_sensor": existing.get("window_sensor") or "",
+                "window_sensors": self._normalize_window_sensors(
+                    existing.get("window_sensors", existing.get("window_sensor"))
+                ),
                 "weeks": weeks,
             }
 
@@ -290,13 +302,27 @@ class ScheduleManager:
 
     def get_device_config(self, entity_id: str) -> dict[str, Any]:
         return self.data.get("devices", {}).get(entity_id, {
-            "type": "ac" if entity_id in self.acs else "fancoil",
+            "type": (
+                "boiler"
+                if entity_id == self.heat_source_switch
+                else "ac" if entity_id in self.acs else "fancoil"
+            ),
             "enabled": True,
             "priority": 1,
             "room_temp_sensor": "",
             "temperature_source": "thermostat",
-            "window_sensor": "",
+            "window_sensors": [],
         })
+
+    @staticmethod
+    def _normalize_window_sensors(raw_sensors: Any) -> list[str]:
+        if isinstance(raw_sensors, str):
+            sensors = [raw_sensors]
+        elif isinstance(raw_sensors, list):
+            sensors = raw_sensors
+        else:
+            sensors = []
+        return list(dict.fromkeys(sensor for sensor in sensors if isinstance(sensor, str) and sensor))
 
     def get_ordered_acs(self) -> list[str]:
         return sorted(

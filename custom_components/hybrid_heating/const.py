@@ -15,6 +15,7 @@ CONF_OUTDOOR_TEMP = "outdoor_temp_sensor"
 CONF_PUMP_SWITCH = "pump_switch"
 CONF_FANCOILS = "fancoil_climates"
 CONF_ACS = "ac_climates"
+CONF_HEAT_SOURCE_SWITCH = "heat_source_switch"
 CONF_PV_POWER = "pv_power_sensor"
 CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
@@ -84,6 +85,7 @@ MODE_BUFFER_OVERHEAT = "buffer_overheat_cooling"
 MODE_PURE_PV = "pure_pv_heating"
 MODE_BATTERY = "battery_heating"
 MODE_FANCOIL = "fancoil_heating"
+MODE_SCHEDULED_CLIMATE = "scheduled_climate_heating"
 MODE_AWAY_ECO = "away_eco_heating"
 MODE_BIVALENT_COMFORT = "bivalent_comfort_heating"
 MODE_MIN_TEMP_FALLBACK = "min_temp_fallback_heating"
@@ -98,6 +100,7 @@ ALL_MODES = [
     MODE_PURE_PV,
     MODE_BATTERY,
     MODE_FANCOIL,
+    MODE_SCHEDULED_CLIMATE,
     MODE_AWAY_ECO,
     MODE_BIVALENT_COMFORT,
     MODE_MIN_TEMP_FALLBACK,

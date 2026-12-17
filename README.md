@@ -38,6 +38,8 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
 * **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates).
 * **Manual Custom Template Override:** A dedicated select entity activates one saved custom template above the normal calendar; choosing `Normal calendar` restores the previous weekly schedule immediately.
 * **Per-Device Temperature Reference:** Each fancoil or AC can use either its thermostat's own sensor or the assigned external room thermometer for live temperature reporting and automation decisions.
+* **Optional System Hardware:** Buffer sensors are optional. Zone climate thermostats can run directly from schedules, while an optional boiler relay follows the scheduled room target using its assigned room sensor. An external pump follows boiler/zone demand when configured without a buffer. PV, load, battery and outdoor sensors are optional.
+* **Multiple Window Sensors per Room:** Assign multiple window/door sensors to each heating device; any open sensor pauses the device after the configured delay.
 * **Protections:** Compressor short-cycle guard, summer/`cool` mode protection, weekly pump anti-seize, optional window-open pause, restart-safe runtime state persistence, sensor fault fail-safe.
 * **Recorder-Friendly:** By default, only Auto-Away state is recorded; live view runs over WebSocket with zero DB overhead. Full diagnostic entities can be toggled on/off in Options.
 

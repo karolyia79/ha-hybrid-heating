@@ -13,6 +13,7 @@
   "select_placeholder": "— válassz —",
   "device_type_ac": "Klíma",
   "device_type_fancoil": "Fancoil",
+  "device_type_boiler": "Kazánkapcsoló",
   "buttons": {
     "automation": "Automatika: {state}",
     "auto_away": "Auto-Away: {state}",
@@ -141,8 +142,8 @@
     "name_placeholder": "Új sablon neve..."
   },
   "devices": {
-    "title": "Eszközök, szobahőmérők (fagyvédelem), ablakérzékelők és PV-prioritás",
-    "hint": "Ha egy fancoil és egy klíma ugyanabban a helyiségben van, válaszd ki mindkettőhöz ugyanazt a külső szobahőmérőt. A klímák PV-prioritása határozza meg, milyen sorrendben induljanak el részleges napenergiánál (1 = elsőként).",
+    "title": "Fűtési eszközök, hőmérők és ablakérzékelők",
+    "hint": "Egy helyiséghez több ablak-/ajtóérzékelőt is kijelölhetsz; bármelyik nyitott érzékelő szünetelteti az adott fűtési eszközt a késleltetés után. A külső szobahőmérő a fagyvédelemhez és a választott hőmérsékleti referencia módhoz használható.",
     "col_device": "Eszköz",
     "col_type": "Típus",
     "col_enabled": "Engedélyezve",
@@ -151,7 +152,7 @@
     "col_temperature_source": "Hőmérsékleti referencia",
     "temperature_source_thermostat": "A termosztát saját szenzora",
     "temperature_source_room": "Külső helyiségszenzor",
-    "col_window_sensor": "Ablak/ajtó szenzor (opcionális)"
+    "col_window_sensor": "Ablak-/ajtóérzékelők (több választható)"
   },
   "save_bar": {
     "unsaved": "Mentetlen módosításaid vannak a naptárban / eszközbeállításokban."

@@ -13,6 +13,7 @@
   "select_placeholder": "— select —",
   "device_type_ac": "AC",
   "device_type_fancoil": "Fancoil",
+  "device_type_boiler": "Boiler relay",
   "buttons": {
     "automation": "Automation: {state}",
     "auto_away": "Auto-Away: {state}",
@@ -141,8 +142,8 @@
     "name_placeholder": "New template name..."
   },
   "devices": {
-    "title": "Devices, Room Thermometers (Frost Protection), Window Sensors & PV Priority",
-    "hint": "If a fancoil and an AC are in the same room, assign the exact same external room thermometer to both. AC PV priority controls startup order under partial solar power (1 = first).",
+    "title": "Heating Devices, Room Thermometers & Window Sensors",
+    "hint": "You can assign multiple window/door sensors to each room; any open sensor pauses that device after the configured delay. External room thermometers are used for frost protection and the selected temperature-reference mode.",
     "col_device": "Device",
     "col_type": "Type",
     "col_enabled": "Enabled",
@@ -151,7 +152,7 @@
     "col_temperature_source": "Temperature Reference",
     "temperature_source_thermostat": "Thermostat sensor",
     "temperature_source_room": "External room sensor",
-    "col_window_sensor": "Window / Door Sensor (optional)"
+    "col_window_sensor": "Window / Door Sensors (multiple)"
   },
   "save_bar": {
     "unsaved": "You have unsaved changes in the schedule or device settings."

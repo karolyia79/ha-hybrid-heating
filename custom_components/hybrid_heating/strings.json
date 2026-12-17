@@ -6,23 +6,27 @@
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
       "buffer_min_must_be_lower": "Buffer minimum temperature must be lower than the overheat threshold.",
-      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
+      "heating_device_required": "Select at least one climate thermostat or an on/off heat source.",
+      "buffer_group_incomplete": "Configure both buffer and return temperature sensors together; a circulation pump is required for buffer control.",
+      "switches_must_be_different": "The heat source and circulation pump must use different entities."
     },
     "step": {
       "user": {
         "title": "Hybrid Heating Controller — 1/2: Entities",
-        "description": "Select the buffer, heating circuit, AC, and solar/battery entities. Per-room external thermometers and window sensors can be assigned in the sidebar panel.",
+        "description": "Select one or more heating devices. Buffer/pump and solar/battery entities are optional. Assign room thermometers and multiple window sensors per device in the sidebar panel.",
         "data": {
-          "buffer_temp_sensor": "Buffer tank temperature sensor",
-          "return_temp_sensor": "Return water temperature sensor",
-          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "buffer_temp_sensor": "Optional buffer tank temperature sensor (enable buffer control with return sensor and pump)",
+          "return_temp_sensor": "Optional return water temperature sensor",
+          "indoor_temp_sensor": "Optional indoor reference temperature sensor",
           "outdoor_temp_sensor": "Outdoor temperature sensor or weather (optional, fallback: weather.forecast_home)",
-          "pump_switch": "Heating circulation pump switch",
-          "fancoil_climates": "Fancoil climate entities",
-          "ac_climates": "AC / Heat pump climate entities",
-          "pv_power_sensor": "Total PV power sensor (W)",
-          "load_power_sensor": "House total load power sensor (W)",
-          "battery_soc_sensor": "Battery state of charge (%)",
+          "pump_switch": "Optional circulation pump switch (buffer system or follows heat demand)",
+          "fancoil_climates": "Heating zone climate thermostats (fancoils / central heat pumps)",
+          "ac_climates": "Optional AC / air-to-air heat-pump thermostats (PV staging)",
+          "heat_source_switch": "Optional on/off heat source (e.g. gas boiler relay)",
+          "pv_power_sensor": "Optional total PV power sensor (W)",
+          "load_power_sensor": "Optional house total load power sensor (W)",
+          "battery_soc_sensor": "Optional battery state of charge (%)",
           "presence_entity": "Optional presence entity (e.g. zone.home)"
         }
       },
@@ -62,22 +66,26 @@
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
       "buffer_min_must_be_lower": "Buffer minimum temperature must be lower than the overheat threshold.",
-      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
+      "heating_device_required": "Select at least one climate thermostat or an on/off heat source.",
+      "buffer_group_incomplete": "Configure both buffer and return temperature sensors together; a circulation pump is required for buffer control.",
+      "switches_must_be_different": "The heat source and circulation pump must use different entities."
     },
     "step": {
       "init": {
         "title": "Update Entities (1/2)",
         "data": {
-          "buffer_temp_sensor": "Buffer tank temperature sensor",
-          "return_temp_sensor": "Return water temperature sensor",
-          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "buffer_temp_sensor": "Optional buffer tank temperature sensor (enable buffer control with return sensor and pump)",
+          "return_temp_sensor": "Optional return water temperature sensor",
+          "indoor_temp_sensor": "Optional indoor reference temperature sensor",
           "outdoor_temp_sensor": "Outdoor temperature sensor or weather (optional, fallback: weather.forecast_home)",
-          "pump_switch": "Heating circulation pump switch",
-          "fancoil_climates": "Fancoil climate entities",
-          "ac_climates": "AC / Heat pump climate entities",
-          "pv_power_sensor": "Total PV power sensor (W)",
-          "load_power_sensor": "House total load power sensor (W)",
-          "battery_soc_sensor": "Battery state of charge (%)",
+          "pump_switch": "Optional circulation pump switch (buffer system or follows heat demand)",
+          "fancoil_climates": "Heating zone climate thermostats (fancoils / central heat pumps)",
+          "ac_climates": "Optional AC / air-to-air heat-pump thermostats (PV staging)",
+          "heat_source_switch": "Optional on/off heat source (e.g. gas boiler relay)",
+          "pv_power_sensor": "Optional total PV power sensor (W)",
+          "load_power_sensor": "Optional house total load power sensor (W)",
+          "battery_soc_sensor": "Optional battery state of charge (%)",
           "presence_entity": "Optional presence entity (e.g. zone.home)"
         }
       },
@@ -146,6 +154,7 @@
           "pure_pv_heating": "Direct PV Heating",
           "battery_heating": "Battery AC Heating",
           "fancoil_heating": "Buffer + Fancoil Heating",
+          "scheduled_climate_heating": "Scheduled Climate Heating",
           "away_eco_heating": "Away / Vacation Eco",
           "bivalent_comfort_heating": "Bivalent AC Comfort",
           "min_temp_fallback_heating": "Minimum Temp Fallback",

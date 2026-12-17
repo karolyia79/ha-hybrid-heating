@@ -80,7 +80,7 @@ class HybridHeatingSystemSummarySensor(CoordinatorEntity, SensorEntity):
             for entity_id, info in devices.items()
         }
         heating_active = d.get("fancoil_active", False) or any(
-            info.get("hvac_mode") == "heat" for info in devices.values()
+            info.get("hvac_mode") in ("heat", "on") for info in devices.values()
         )
         return {
             "heating_active": heating_active,

@@ -453,7 +453,7 @@ class HybridHeatingPanel extends HTMLElement {
               ${Object.entries(devs).map(([eid, d]) => `
                 <tr>
                   <td><strong>${esc(d.friendly_name)}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
-                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : d.type === "boiler" ? this.t("device_type_boiler") : this.t("device_type_fancoil"))}</td>
                   <td><span class="badge ${d.enabled ? "badge-ok" : "badge-muted"}">${esc(d.enabled ? this.t("on") : this.t("off"))}</span></td>
                   <td>${esc(d.hvac_mode)}</td>
                   <td>${d.current_target != null ? d.current_target + " °C" : "—"}</td>
@@ -530,7 +530,7 @@ class HybridHeatingPanel extends HTMLElement {
           <span>–</span>
           <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 22 ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
           <select id="q-on"><option value="1">${esc(this.t("on"))}</option><option value="0">${esc(this.t("off"))}</option></select>
-          <input type="number" id="q-temp" step="0.5" value="${dev.type === "ac" ? "20" : "22"}" style="width:80px">
+          <input type="number" id="q-temp" step="0.5" value="${dev.type === "boiler" ? "20" : dev.type === "ac" ? "20" : "22"}" style="width:80px">
           <button class="btn btn-primary btn-sm" id="btn-quick-fill">${esc(this.t("buttons.apply"))}</button>
           <span style="opacity:.4">|</span>
           <button class="btn btn-sm" id="btn-copy-weekdays">${esc(this.t("buttons.copy_weekdays"))}</button>
@@ -730,7 +730,7 @@ class HybridHeatingPanel extends HTMLElement {
               ${Object.entries(devs).map(([eid, d]) => `
                 <tr>
                   <td><strong>${esc(this._devName(eid))}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
-                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : d.type === "boiler" ? this.t("device_type_boiler") : this.t("device_type_fancoil"))}</td>
                   <td><input type="checkbox" data-dev-en="${esc(eid)}" ${d.enabled ? "checked" : ""}></td>
                   <td>
                     ${d.type === "ac"
@@ -744,15 +744,16 @@ class HybridHeatingPanel extends HTMLElement {
                     </select>
                   </td>
                   <td>
-                    <select data-dev-temp-source="${esc(eid)}" style="max-width:220px">
-                      <option value="thermostat" ${d.temperature_source !== "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_thermostat"))}</option>
-                      <option value="room" ${d.temperature_source === "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_room"))}</option>
+                    <select data-dev-temp-source="${esc(eid)}" style="max-width:220px" ${d.type === "boiler" ? "disabled" : ""}>
+                      ${d.type === "boiler"
+                        ? `<option value="room" selected>${esc(this.t("devices.temperature_source_room"))}</option>`
+                        : `<option value="thermostat" ${d.temperature_source !== "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_thermostat"))}</option>
+                           <option value="room" ${d.temperature_source === "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_room"))}</option>`}
                     </select>
                   </td>
                   <td>
-                    <select data-dev-win="${esc(eid)}" style="max-width:260px">
-                      <option value="">${esc(this.t("none"))}</option>
-                      ${winSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.window_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
+                    <select data-dev-win="${esc(eid)}" multiple size="3" style="max-width:260px">
+                      ${winSensors.map((s) => `<option value="${esc(s.entity_id)}" ${(d.window_sensors || []).includes(s.entity_id) ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
                     </select>
                   </td>
                 </tr>
@@ -904,7 +905,7 @@ class HybridHeatingPanel extends HTMLElement {
       const tid = "tpl_" + Date.now();
       const devs = {};
       Object.entries(this._schedule.devices).forEach(([eid, d]) => {
-        const defT = d.type === "ac" ? 19.5 : 22.0;
+        const defT = d.type === "boiler" ? 20.0 : d.type === "ac" ? 19.5 : 22.0;
         devs[eid] = Array.from({ length: 24 }, () => ({ on: true, temp: defT }));
       });
       this._schedule.templates[tid] = { name, devices: devs };
@@ -964,7 +965,7 @@ class HybridHeatingPanel extends HTMLElement {
     );
     r.querySelectorAll("[data-dev-win]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
-        this._schedule.devices[sel.dataset.devWin].window_sensor = e.target.value;
+        this._schedule.devices[sel.dataset.devWin].window_sensors = Array.from(e.target.selectedOptions, (option) => option.value);
         this._markDirty(); this._render();
       })
     );
