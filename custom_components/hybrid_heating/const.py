@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -115,4 +115,6 @@ SIDEBAR_TITLES = {
 }
 
 # Storage
+DEFAULT_WEATHER_FALLBACK = "weather.forecast_home"
+
 STORAGE_VERSION = 1

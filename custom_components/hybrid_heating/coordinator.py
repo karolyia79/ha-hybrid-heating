@@ -137,6 +137,47 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         except ValueError:
             return None
 
+    def _read_weather_temp(self, entity_id: str) -> float | None:
+        state = self.hass.states.get(entity_id)
+        if not state or state.state in ("unknown", "unavailable", "none", ""):
+            return None
+        val = state.attributes.get("temperature")
+        if val is None:
+            return None
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return None
+
+    def _get_outdoor_temp(self) -> tuple[float | None, str | None]:
+        """Reads outdoor temp from configured sensor/weather, falling back to weather.forecast_home."""
+        configured = self.cfg.get(CONF_OUTDOOR_TEMP)
+        if configured:
+            if configured.startswith("weather."):
+                val = self._read_weather_temp(configured)
+                if val is not None:
+                    return val, configured
+            else:
+                val = self._get_float(configured)
+                if val is not None:
+                    return val, configured
+                val = self._read_weather_temp(configured)
+                if val is not None:
+                    return val, configured
+
+        # Automatic fallback #1: weather.forecast_home
+        val = self._read_weather_temp(DEFAULT_WEATHER_FALLBACK)
+        if val is not None:
+            return val, DEFAULT_WEATHER_FALLBACK
+
+        # Automatic fallback #2: any available weather.* entity with temperature attribute
+        for st in self.hass.states.async_all("weather"):
+            val = self._read_weather_temp(st.entity_id)
+            if val is not None:
+                return val, st.entity_id
+
+        return None, None
+
     def _is_someone_home(self) -> bool | None:
         ent = self.cfg.get(CONF_PRESENCE_ENTITY)
         if not ent:
@@ -338,7 +379,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         buffer_temp = self._get_float(self.cfg[CONF_BUFFER_TEMP])
         return_temp = self._get_float(self.cfg[CONF_RETURN_TEMP])
         indoor_temp = self._get_float(self.cfg[CONF_INDOOR_TEMP])
-        outdoor_temp = self._get_float(self.cfg[CONF_OUTDOOR_TEMP])
+        outdoor_temp, outdoor_temp_source = self._get_outdoor_temp()
         pv_watts = self._get_float(self.cfg[CONF_PV_POWER]) or 0.0
         load_watts = self._get_float(self.cfg[CONF_LOAD_POWER]) or 0.0
         soc = self._get_float(self.cfg[CONF_BATTERY_SOC]) or 0.0
@@ -366,6 +407,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
                 pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
                 cycle_week, cycle_day, active_special, sensor_fault=False,
+                outdoor_temp_source=outdoor_temp_source,
             )
 
         if buffer_temp is None or return_temp is None:
@@ -375,6 +417,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
                 pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
                 cycle_week, cycle_day, active_special, sensor_fault=True,
+                outdoor_temp_source=outdoor_temp_source,
             )
 
         if outdoor_temp is not None:
@@ -410,6 +453,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
                 pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
                 cycle_week, cycle_day, active_special, sensor_fault=False,
+                outdoor_temp_source=outdoor_temp_source,
             )
 
         buf_min = float(self.cfg.get(CONF_BUFFER_MIN, DEFAULT_BUFFER_MIN))
@@ -750,6 +794,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         cycle_day: str,
         active_special: dict[str, Any] | None,
         sensor_fault: bool,
+        outdoor_temp_source: str | None = None,
     ) -> dict[str, Any]:
         devices_live = {}
         for dev_id, slot in slots.items():
@@ -789,6 +834,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "return_temp": return_temp,
             "indoor_temp": indoor_temp,
             "outdoor_temp": outdoor_temp,
+            "outdoor_temp_source": outdoor_temp_source,
             "pv_watts": round(pv_watts, 0),
             "load_watts": round(load_watts, 0),
             "soc": round(soc, 1),

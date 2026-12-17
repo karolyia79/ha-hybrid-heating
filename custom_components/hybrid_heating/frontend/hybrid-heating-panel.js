@@ -66,7 +66,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._panel?.config?.version || this._data?.version || "1.1.0";
+    return this._panel?.config?.version || this._data?.version || "1.1.1";
   }
 
   async _fetchLocaleJson(lang) {
@@ -412,7 +412,7 @@ class HybridHeatingPanel extends HTMLElement {
           <div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp ?? "—"} °C</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.return_water"))}</div><div class="val">${s.return_temp ?? "—"} °C</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.buffer_delta"))}</div><div class="val">+${s.buffer_delta_t ?? 0} °C</div></div>
-          <div class="stat"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp ?? "—"} / ${s.outdoor_temp ?? "—"} °C</div></div>
+          <div class="stat" title="${esc(s.outdoor_temp_source || "")}"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp ?? "—"} / ${s.outdoor_temp ?? "—"} °C</div>${s.outdoor_temp_source && s.outdoor_temp_source.startsWith("weather.") ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${esc(s.outdoor_temp_source)}</div>` : ""}</div>
           <div class="stat"><div class="lbl">${esc(this.t("live.pv_load"))}</div><div class="val">${s.pv_watts ?? 0} / ${s.load_watts ?? 0} W</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.pv_coverage"))}</div><div class="val">${s.pv_coverage_pct ?? 0} %</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.battery_soc"))}</div><div class="val">${s.soc ?? 0} %</div></div>

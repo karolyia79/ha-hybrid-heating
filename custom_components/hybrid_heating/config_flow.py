@@ -20,8 +20,16 @@ def _build_entities_schema(defaults: dict) -> vol.Schema:
         vol.Required(CONF_INDOOR_TEMP, default=defaults.get(CONF_INDOOR_TEMP)): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
         ),
-        vol.Required(CONF_OUTDOOR_TEMP, default=defaults.get(CONF_OUTDOOR_TEMP)): selector.EntitySelector(
-            selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+        vol.Optional(
+            CONF_OUTDOOR_TEMP,
+            description={"suggested_value": defaults.get(CONF_OUTDOOR_TEMP)},
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                filter=[
+                    selector.EntityFilterSelectorConfig(domain="sensor", device_class="temperature"),
+                    selector.EntityFilterSelectorConfig(domain="weather"),
+                ]
+            )
         ),
         vol.Required(CONF_PUMP_SWITCH, default=defaults.get(CONF_PUMP_SWITCH)): selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
@@ -166,7 +174,11 @@ class HybridHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         current = {**self.config_entry.data, **self.config_entry.options}
         if user_input is not None:
-            self._pending = dict(user_input)
+            self._pending = {
+                CONF_OUTDOOR_TEMP: None,
+                CONF_PRESENCE_ENTITY: None,
+                **user_input,
+            }
             return await self.async_step_params()
         return self.async_show_form(step_id="init", data_schema=_build_entities_schema(current))
 
