@@ -62,6 +62,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         # Persistent switches & runtime flags
         self.automation_enabled: bool = True
         self.auto_away_enabled: bool = True
+        self.active_template_id: str | None = None
         self._battery_can_discharge: bool = False
         self._away_active: bool = False
         self._away_suppressed_date: str | None = None
@@ -100,6 +101,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if isinstance(saved, dict):
             self.automation_enabled = bool(saved.get("automation_enabled", True))
             self.auto_away_enabled = bool(saved.get("auto_away_enabled", True))
+            template_id = saved.get("active_template_id")
+            if template_id and template_id in self.schedule.data.get("templates", {}):
+                self.active_template_id = str(template_id)
+            else:
+                self.active_template_id = None
             self._battery_can_discharge = bool(saved.get("battery_can_discharge", False))
             self._away_active = bool(saved.get("away_active", False))
             self._away_suppressed_date = saved.get("away_suppressed_date")
@@ -114,6 +120,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         snapshot = {
             "automation_enabled": self.automation_enabled,
             "auto_away_enabled": self.auto_away_enabled,
+            "active_template_id": self.active_template_id,
             "battery_can_discharge": self._battery_can_discharge,
             "away_active": self._away_active,
             "away_suppressed_date": self._away_suppressed_date,
@@ -134,6 +141,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
     def reset_applied_keys(self) -> None:
         self._last_applied_key.clear()
+
+    def set_active_template(self, template_id: str | None) -> bool:
+        if template_id is not None and template_id not in self.schedule.data.get("templates", {}):
+            return False
+        self.active_template_id = template_id
+        self.reset_applied_keys()
+        return True
+
+    def sync_active_template(self) -> None:
+        if (
+            self.active_template_id is not None
+            and self.active_template_id not in self.schedule.data.get("templates", {})
+        ):
+            self.active_template_id = None
+            self.reset_applied_keys()
 
     def _get_float(self, entity_id: str | None) -> float | None:
         if not entity_id:
@@ -401,7 +423,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         window_delay = max(0.0, _safe_float(self.cfg.get(CONF_WINDOW_DELAY_SEC), DEFAULT_WINDOW_DELAY_SEC))
         summer_cutoff = _safe_float(self.cfg.get(CONF_SUMMER_CUTOFF), DEFAULT_SUMMER_CUTOFF)
 
-        slots = {dev: self.schedule.resolve_device_slot(dev, now_local) for dev in all_devices}
+        slots = {
+            dev: self.schedule.resolve_device_slot(
+                dev,
+                now_local,
+                manual_template_id=self.active_template_id,
+            )
+            for dev in all_devices
+        }
         frost_info = self._update_frost_states(all_devices, frost_temp)
         self._update_window_states(all_devices, now, window_delay)
 
@@ -430,6 +459,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             for dev in all_devices:
                 await self._apply_climate(dev, "off", None, "sensor_fault_hard_off", force=True, respect_cooling=True)
             pump_running = False
+            await self._async_persist_runtime()
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
                 pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
@@ -865,5 +895,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "cycle_week": cycle_week,
             "cycle_day": cycle_day,
             "active_special": active_special["name"] if active_special else None,
+            "active_template_id": self.active_template_id,
+            "active_template_name": (
+                self.schedule.data.get("templates", {})
+                .get(self.active_template_id, {})
+                .get("name")
+                if self.active_template_id
+                else None
+            ),
             "devices": devices_live,
         }

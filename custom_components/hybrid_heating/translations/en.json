@@ -162,6 +162,14 @@
       "pv_ac_stage": {
         "name": "PV AC Stage"
       }
+    },
+    "select": {
+      "template_override": {
+        "name": "Custom Template",
+        "state": {
+          "__normal__": "Normal calendar"
+        }
+      }
     }
   }
 }

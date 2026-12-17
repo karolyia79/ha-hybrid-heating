@@ -79,6 +79,7 @@ async def ws_save_schedule(hass: HomeAssistant, connection: websocket_api.Active
         return
 
     saved = await coord.schedule.async_save(msg["schedule"])
+    coord.sync_active_template()
     coord.reset_applied_keys()
     await coord.async_request_refresh()
     connection.send_result(msg["id"], {"schedule": saved, "status": coord.data or {}})
