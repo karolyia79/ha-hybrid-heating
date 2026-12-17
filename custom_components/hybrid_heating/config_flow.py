@@ -59,69 +59,76 @@ def _build_entities_schema(defaults: dict) -> vol.Schema:
 
 
 def _build_params_schema(defaults: dict) -> vol.Schema:
+    try:
+        window_delay_default = min(
+            60,
+            max(0, int(defaults.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_DELAY_SEC))),
+        )
+    except (TypeError, ValueError):
+        window_delay_default = DEFAULT_WINDOW_DELAY_SEC
     return vol.Schema({
         vol.Required(CONF_BUFFER_MIN, default=defaults.get(CONF_BUFFER_MIN, DEFAULT_BUFFER_MIN)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=25, max=65, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=25, max=65, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_BUFFER_MAX_SAFETY, default=defaults.get(CONF_BUFFER_MAX_SAFETY, DEFAULT_BUFFER_MAX_SAFETY)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=60, max=95, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=60, max=95, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_RETURN_MIN, default=defaults.get(CONF_RETURN_MIN, DEFAULT_RETURN_MIN)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=20, max=50, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=20, max=50, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_PV_COVERAGE_PCT, default=defaults.get(CONF_PV_COVERAGE_PCT, DEFAULT_PV_COVERAGE_PCT)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=40, max=150, step=5, unit_of_measurement="%", mode="box")
+            selector.NumberSelectorConfig(min=40, max=150, step=5, unit_of_measurement="%", mode="slider")
         ),
         vol.Required(CONF_AC_UNIT_WATTS, default=defaults.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=200, max=3500, step=50, unit_of_measurement="W", mode="box")
+            selector.NumberSelectorConfig(min=200, max=3500, step=50, unit_of_measurement="W", mode="slider")
         ),
         vol.Required(CONF_PV_START_DELAY, default=defaults.get(CONF_PV_START_DELAY, DEFAULT_PV_START_DELAY)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=30, max=900, step=30, unit_of_measurement="s", mode="box")
+            selector.NumberSelectorConfig(min=30, max=900, step=30, unit_of_measurement="s", mode="slider")
         ),
         vol.Required(CONF_PV_STOP_DELAY, default=defaults.get(CONF_PV_STOP_DELAY, DEFAULT_PV_STOP_DELAY)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=60, max=1800, step=30, unit_of_measurement="s", mode="box")
+            selector.NumberSelectorConfig(min=60, max=1800, step=30, unit_of_measurement="s", mode="slider")
         ),
         vol.Required(CONF_AC_STAGGER_SEC, default=defaults.get(CONF_AC_STAGGER_SEC, DEFAULT_AC_STAGGER_SEC)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="s", mode="box")
+            selector.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="s", mode="slider")
         ),
         vol.Required(CONF_SOC_START, default=defaults.get(CONF_SOC_START, DEFAULT_SOC_START)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=20, max=98, step=1, unit_of_measurement="%", mode="box")
+            selector.NumberSelectorConfig(min=20, max=98, step=1, unit_of_measurement="%", mode="slider")
         ),
         vol.Required(CONF_SOC_STOP, default=defaults.get(CONF_SOC_STOP, DEFAULT_SOC_STOP)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=10, max=90, step=1, unit_of_measurement="%", mode="box")
+            selector.NumberSelectorConfig(min=10, max=90, step=1, unit_of_measurement="%", mode="slider")
         ),
         vol.Required(CONF_SOLAR_PAUSES_FANCOIL, default=defaults.get(CONF_SOLAR_PAUSES_FANCOIL, True)): selector.BooleanSelector(),
         vol.Required(CONF_OUTDOOR_BIVALENT, default=defaults.get(CONF_OUTDOOR_BIVALENT, DEFAULT_OUTDOOR_BIVALENT)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=-15, max=15, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=-15, max=15, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_INDOOR_MIN_TEMP, default=defaults.get(CONF_INDOOR_MIN_TEMP, DEFAULT_INDOOR_MIN_TEMP)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=16, max=25, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=16, max=25, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_AWAY_START_HOUR, default=defaults.get(CONF_AWAY_START_HOUR, DEFAULT_AWAY_START_HOUR)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=12, max=23, step=1, unit_of_measurement="h", mode="box")
+            selector.NumberSelectorConfig(min=12, max=23, step=1, unit_of_measurement="h", mode="slider")
         ),
         vol.Required(CONF_AWAY_BUFFER_DELTA, default=defaults.get(CONF_AWAY_BUFFER_DELTA, DEFAULT_AWAY_BUFFER_DELTA)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.5, max=10.0, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=0.5, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_AC_AWAY_TARGET, default=defaults.get(CONF_AC_AWAY_TARGET, DEFAULT_AC_AWAY_TARGET)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=16, max=22, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=16, max=22, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_AWAY_ONLY_BELOW_BIVALENT, default=defaults.get(CONF_AWAY_ONLY_BELOW_BIVALENT, False)): selector.BooleanSelector(),
         vol.Required(CONF_FROST_TEMP, default=defaults.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=16.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=16.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_AC_MIN_RUN_MIN, default=defaults.get(CONF_AC_MIN_RUN_MIN, DEFAULT_AC_MIN_RUN_MIN)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="box")
+            selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="slider")
         ),
         vol.Required(CONF_AC_MIN_OFF_MIN, default=defaults.get(CONF_AC_MIN_OFF_MIN, DEFAULT_AC_MIN_OFF_MIN)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="box")
+            selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="slider")
         ),
         vol.Required(CONF_SUMMER_CUTOFF, default=defaults.get(CONF_SUMMER_CUTOFF, DEFAULT_SUMMER_CUTOFF)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=12, max=28, step=0.5, unit_of_measurement="°C", mode="box")
+            selector.NumberSelectorConfig(min=12, max=28, step=0.5, unit_of_measurement="°C", mode="slider")
         ),
         vol.Required(CONF_PUMP_ANTISEIZE, default=defaults.get(CONF_PUMP_ANTISEIZE, True)): selector.BooleanSelector(),
-        vol.Required(CONF_WINDOW_DELAY_SEC, default=defaults.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_DELAY_SEC)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=15, max=600, step=15, unit_of_measurement="s", mode="box")
+        vol.Required(CONF_WINDOW_DELAY_SEC, default=window_delay_default): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="s", mode="slider")
         ),
         vol.Required(CONF_ENABLE_DIAGNOSTICS, default=defaults.get(CONF_ENABLE_DIAGNOSTICS, False)): selector.BooleanSelector(),
     })

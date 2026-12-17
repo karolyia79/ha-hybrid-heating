@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import date, datetime, timedelta
 from typing import Any
 from homeassistant.core import HomeAssistant
@@ -41,20 +42,84 @@ class ScheduleManager:
         self.acs = list(acs)
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_schedule_{entry_id}")
         self.data: dict[str, Any] = {}
+        self.active_season = "winter"
+        self.profiles: dict[str, dict[str, Any]] = {}
 
     async def async_load(self) -> dict[str, Any]:
         loaded = await self._store.async_load()
         if not isinstance(loaded, dict):
             loaded = {}
-        self.data = self._normalize(loaded)
-        await self._store.async_save(self.data)
-        return self.data
+        if isinstance(loaded.get("profiles"), dict):
+            self.profiles = {
+                season: self._normalize(loaded["profiles"].get(season, {}))
+                for season in ("winter", "summer")
+            }
+            self.active_season = loaded.get("active_season", "winter")
+            if self.active_season not in self.profiles:
+                self.active_season = "winter"
+        else:
+            legacy_profile = self._normalize(loaded)
+            self.profiles = {
+                "winter": copy.deepcopy(legacy_profile),
+                "summer": copy.deepcopy(legacy_profile),
+            }
+        self.data = self.profiles[self.active_season]
+        await self._persist()
+        return self.get_snapshot()
 
     async def async_save(self, new_data: dict[str, Any] | None = None) -> dict[str, Any]:
         if new_data is not None:
-            self.data = self._normalize(new_data)
-        await self._store.async_save(self.data)
-        return self.data
+            season = new_data.get("active_season", self.active_season)
+            if season in ("winter", "summer"):
+                self.active_season = season
+            incoming_profiles = new_data.get("profiles")
+            if isinstance(incoming_profiles, dict):
+                for profile_season in ("winter", "summer"):
+                    raw_profile = incoming_profiles.get(profile_season)
+                    if isinstance(raw_profile, dict):
+                        self.profiles[profile_season] = self._normalize(raw_profile)
+            active_profile = {
+                key: value
+                for key, value in new_data.items()
+                if key not in ("active_season", "profiles")
+            }
+            if active_profile:
+                self.profiles[self.active_season] = self._normalize(active_profile)
+                shared_device_fields = (
+                    "enabled",
+                    "priority",
+                    "room_temp_sensor",
+                    "window_sensors",
+                )
+                for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
+                    for season in ("winter", "summer"):
+                        target = self.profiles[season]["devices"].get(entity_id)
+                        if target is not None:
+                            for field in shared_device_fields:
+                                target[field] = copy.deepcopy(active_device[field])
+            self.data = self.profiles[self.active_season]
+        await self._persist()
+        return self.get_snapshot()
+
+    async def async_set_active_season(self, season: str) -> None:
+        if season not in ("winter", "summer"):
+            raise ValueError(f"Unknown heating season: {season}")
+        self.active_season = season
+        self.data = self.profiles[season]
+        await self._persist()
+
+    async def _persist(self) -> None:
+        await self._store.async_save({
+            "active_season": self.active_season,
+            "profiles": self.profiles,
+        })
+
+    def get_snapshot(self) -> dict[str, Any]:
+        return {
+            "active_season": self.active_season,
+            "profiles": copy.deepcopy(self.profiles),
+            **copy.deepcopy(self.data),
+        }
 
     def _normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
         cycle_weeks = int(raw.get("cycle_weeks", 1))
@@ -108,7 +173,7 @@ class ScheduleManager:
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
-                "window_sensor": existing.get("window_sensor") or "",
+                "window_sensors": self._normalize_window_sensors(existing),
                 "weeks": weeks,
             }
 
@@ -193,6 +258,14 @@ class ScheduleManager:
             "special_days": special_days,
         }
 
+    @staticmethod
+    def _normalize_window_sensors(device: dict[str, Any]) -> list[str]:
+        sensors = device.get("window_sensors")
+        if isinstance(sensors, list):
+            return list(dict.fromkeys(str(sensor) for sensor in sensors if sensor))
+        legacy_sensor = device.get("window_sensor")
+        return [str(legacy_sensor)] if legacy_sensor else []
+
     def add_hungarian_fixed_holidays(self, lang: str = "en", year: int | None = None) -> int:
         """Adds Hungarian fixed public holidays mapped to Week 1 Sunday."""
         yr = year or date.today().year
@@ -276,7 +349,7 @@ class ScheduleManager:
             "enabled": True,
             "priority": 1,
             "room_temp_sensor": "",
-            "window_sensor": "",
+            "window_sensors": [],
         })
 
     def get_ordered_acs(self) -> list[str]:

@@ -6,7 +6,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN, STATIC_URL_PATH, VERSION
+from .const import CONTROL_MODE_AUTO, CONTROL_MODE_PAUSED, DOMAIN, STATIC_URL_PATH, VERSION
 from .coordinator import HybridHeatingCoordinator
 
 
@@ -59,7 +59,7 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         "version": VERSION,
         "static_url": STATIC_URL_PATH,
         "status": coord.data or {},
-        "schedule": coord.schedule.data,
+        "schedule": coord.schedule.get_snapshot(),
         "config": coord.cfg,
         "available_temp_sensors": temp_sensors,
         "available_window_sensors": window_sensors,
@@ -106,7 +106,9 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     act = msg["action"]
     extra = {}
     if act == "toggle_automation":
-        coord.automation_enabled = not coord.automation_enabled
+        coord.set_control_mode(
+            CONTROL_MODE_PAUSED if coord.automation_enabled else CONTROL_MODE_AUTO
+        )
     elif act == "toggle_auto_away":
         coord.auto_away_enabled = not coord.auto_away_enabled
         if not coord.auto_away_enabled:
@@ -122,6 +124,6 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     await coord.async_request_refresh()
     connection.send_result(msg["id"], {
         "status": coord.data or {},
-        "schedule": coord.schedule.data,
+        "schedule": coord.schedule.get_snapshot(),
         **extra,
     })

@@ -66,7 +66,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._panel?.config?.version || this._data?.version || "1.1.1";
+    return this._panel?.config?.version || this._data?.version || "1.2.0";
   }
 
   async _fetchLocaleJson(lang) {
@@ -114,10 +114,20 @@ class HybridHeatingPanel extends HTMLElement {
       this._loadState(true);
     }
     this._pollTimer = setInterval(() => {
-      if (this._tab === "live" && !this._dirty && this._hass) {
-        this._loadState(false);
+      if (!this._dirty && this._hass) {
+        this._pollState();
       }
     }, 5000);
+  }
+
+  async _pollState() {
+    await this._loadState(false);
+    if (
+      !this._dirty &&
+      this._schedule?.active_season !== this._data?.status?.season_profile
+    ) {
+      await this._loadState(true);
+    }
   }
 
   disconnectedCallback() {
@@ -157,6 +167,7 @@ class HybridHeatingPanel extends HTMLElement {
 
   async _saveSchedule() {
     if (!this._hass || !this._schedule) return;
+    this._storeActiveProfile();
     this._saving = true;
     this._render();
     try {
@@ -225,6 +236,25 @@ class HybridHeatingPanel extends HTMLElement {
 
   _markDirty() {
     this._dirty = true;
+  }
+
+  _storeActiveProfile() {
+    if (!this._schedule?.profiles || !this._schedule.active_season) return;
+    const { active_season, profiles, ...activeData } = this._schedule;
+    profiles[active_season] = JSON.parse(JSON.stringify(activeData));
+  }
+
+  _selectScheduleSeason(season) {
+    if (!this._schedule?.profiles || !this._schedule.profiles[season]) return;
+    this._storeActiveProfile();
+    this._schedule.active_season = season;
+    Object.assign(
+      this._schedule,
+      JSON.parse(JSON.stringify(this._schedule.profiles[season]))
+    );
+    this._selectedTemplate = null;
+    this._markDirty();
+    this._render();
   }
 
   _render() {
@@ -369,6 +399,7 @@ class HybridHeatingPanel extends HTMLElement {
         <button class="tab ${this._tab === "special" ? "active" : ""}" data-tab="special">${esc(this.t("tabs.special"))}</button>
         <button class="tab ${this._tab === "templates" ? "active" : ""}" data-tab="templates">${esc(this.t("tabs.templates"))}</button>
         <button class="tab ${this._tab === "devices" ? "active" : ""}" data-tab="devices">${esc(this.t("tabs.devices"))}</button>
+        <button class="tab ${this._tab === "help" ? "active" : ""}" data-tab="help">${esc(this.t("tabs.help"))}</button>
       </div>
 
       <div class="container">
@@ -378,6 +409,7 @@ class HybridHeatingPanel extends HTMLElement {
         ${sched && this._tab === "special" ? this._renderSpecial(sched) : ""}
         ${sched && this._tab === "templates" ? this._renderTemplates(sched) : ""}
         ${sched && this._tab === "devices" ? this._renderDevices(sched) : ""}
+        ${sched && this._tab === "help" ? this._renderHelp(status) : ""}
 
         ${this._dirty ? `
           <div class="save-bar">
@@ -416,12 +448,18 @@ class HybridHeatingPanel extends HTMLElement {
           <div class="stat"><div class="lbl">${esc(this.t("live.pv_load"))}</div><div class="val">${s.pv_watts ?? 0} / ${s.load_watts ?? 0} W</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.pv_coverage"))}</div><div class="val">${s.pv_coverage_pct ?? 0} %</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.battery_soc"))}</div><div class="val">${s.soc ?? 0} %</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.pv_runtime"))}</div><div class="val">${s.pv_runtime_hours ?? 0} h</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.battery_runtime"))}</div><div class="val">${s.battery_runtime_hours ?? 0} h</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.pv_energy_estimate"))}</div><div class="val">${s.pv_estimated_energy_kwh ?? 0} kWh</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.battery_energy_estimate"))}</div><div class="val">${s.battery_estimated_energy_kwh ?? 0} kWh</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.active_season"))}</div><div class="val">${esc(this.t(`schedule.${s.season_profile}_profile`))}</div></div>
           <div class="stat"><div class="lbl">${esc(this.t("live.active_calendar"))}</div><div class="val" style="font-size:14px">${
             s.active_special
               ? esc(s.active_special)
               : esc(this.t("live.week_day", { week: s.cycle_week || 1, day: dayLabel }))
           }</div></div>
         </div>
+        <p><strong>${esc(this.t("live.mode_reason"))}</strong> ${esc(this.t(`reasons.${s.mode_reason || "no_heating_demand"}`))}</p>
         <div class="row" style="margin-top:12px">
           <span class="badge ${s.pump_running ? "badge-ok" : "badge-muted"}">${esc(this.t("live.pump_badge", { state: s.pump_running ? this.t("on") : this.t("off") }))}</span>
           <span class="badge ${s.pure_pv_active ? "badge-ok" : "badge-muted"}">${esc(s.pure_pv_active ? this.t("live.direct_pv_badge_on", { stage: s.pure_pv_stage }) : this.t("live.direct_pv_badge_off"))}</span>
@@ -462,8 +500,9 @@ class HybridHeatingPanel extends HTMLElement {
                   <td>
                     ${d.frost_active ? `<span class="badge badge-err">${esc(this.t("live.prot_frost"))}</span>` : ""}
                     ${d.window_paused ? `<span class="badge badge-warn">${esc(this.t("live.prot_window"))}</span>` : ""}
+                    ${d.room_sensor_fault || d.window_sensor_fault ? `<span class="badge badge-warn">${esc(this.t("live.prot_sensor_fault"))}</span>` : ""}
                     ${d.cooling_protected ? `<span class="badge badge-info">${esc(this.t("live.prot_cooling"))}</span>` : ""}
-                    ${!d.frost_active && !d.window_paused && !d.cooling_protected ? esc(this.t("normal")) : ""}
+                    ${!d.frost_active && !d.window_paused && !d.room_sensor_fault && !d.window_sensor_fault && !d.cooling_protected ? esc(this.t("normal")) : ""}
                   </td>
                 </tr>
               `).join("")}
@@ -487,6 +526,12 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="card">
         <h2>${esc(this.t("schedule.cycle_title"))}</h2>
         <div class="row">
+          <label>${esc(this.t("schedule.season_profile"))}
+            <select id="sel-season-profile">
+              <option value="winter" ${sched.active_season === "winter" ? "selected" : ""}>${esc(this.t("schedule.winter_profile"))}</option>
+              <option value="summer" ${sched.active_season === "summer" ? "selected" : ""}>${esc(this.t("schedule.summer_profile"))}</option>
+            </select>
+          </label>
           <label>${esc(this.t("schedule.cycle_length"))}
             <select id="sel-cycle-weeks">
               ${[1, 2, 3, 4].map((n) => `<option value="${n}" ${cw === n ? "selected" : ""}>${esc(this.t("schedule.weeks_option", { n }))}</option>`).join("")}
@@ -567,7 +612,15 @@ class HybridHeatingPanel extends HTMLElement {
     return `
       <div class="card">
         <div class="row" style="justify-content:space-between">
-          <h2>${esc(this.t("special.add_title"))}</h2>
+          <div class="row">
+            <h2>${esc(this.t("special.add_title"))}</h2>
+            <label>${esc(this.t("schedule.season_profile"))}
+              <select id="sel-season-profile">
+                <option value="winter" ${sched.active_season === "winter" ? "selected" : ""}>${esc(this.t("schedule.winter_profile"))}</option>
+                <option value="summer" ${sched.active_season === "summer" ? "selected" : ""}>${esc(this.t("schedule.summer_profile"))}</option>
+              </select>
+            </label>
+          </div>
           <button class="btn btn-primary btn-sm" id="btn-add-hu-holidays">${esc(this.t("buttons.add_hu_holidays"))}</button>
         </div>
         <div class="row" style="margin-top:10px">
@@ -663,7 +716,15 @@ class HybridHeatingPanel extends HTMLElement {
 
     return `
       <div class="card">
-        <h2>${esc(this.t("templates.title"))}</h2>
+        <div class="row">
+          <h2>${esc(this.t("templates.title"))}</h2>
+          <label>${esc(this.t("schedule.season_profile"))}
+            <select id="sel-season-profile">
+              <option value="winter" ${sched.active_season === "winter" ? "selected" : ""}>${esc(this.t("schedule.winter_profile"))}</option>
+              <option value="summer" ${sched.active_season === "summer" ? "selected" : ""}>${esc(this.t("schedule.summer_profile"))}</option>
+            </select>
+          </label>
+        </div>
         <div class="row">
           <input type="text" id="inp-new-tpl-name" placeholder="${esc(this.t("templates.name_placeholder"))}">
           <button class="btn btn-primary" id="btn-create-tpl">${esc(this.t("buttons.create_template"))}</button>
@@ -682,6 +743,18 @@ class HybridHeatingPanel extends HTMLElement {
             ${devIds.map((eid) => `
               <button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">${esc(this._devName(eid))}</button>
             `).join("")}
+          </div>
+          <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:10px">
+            <strong style="font-size:12px">${esc(this.t("templates.quick_fill"))}</strong>
+            <label>${esc(this.t("templates.from"))}
+              <select id="tpl-q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 6 ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
+            </label>
+            <label>${esc(this.t("templates.to"))}
+              <select id="tpl-q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 22 ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
+            </label>
+            <select id="tpl-q-on"><option value="1">${esc(this.t("on"))}</option><option value="0">${esc(this.t("off"))}</option></select>
+            <input type="number" id="tpl-q-temp" step="0.5" value="${tpls[selTpl].devices[devId][0].temp}" style="width:80px">
+            <button class="btn btn-primary btn-sm" id="btn-template-quick-fill">${esc(this.t("buttons.apply"))}</button>
           </div>
           <div class="hour-grid">
             ${tpls[selTpl].devices[devId].map((cell, h) => `
@@ -708,6 +781,7 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="card">
         <h2>${esc(this.t("devices.title"))}</h2>
         <p style="font-size:13px; opacity:.8; margin-top:0">${esc(this.t("devices.hint"))}</p>
+        <p style="font-size:13px; opacity:.8">${esc(this.t("devices.window_sensor_hint"))}</p>
         <div style="overflow-x:auto">
           <table>
             <thead>
@@ -738,16 +812,53 @@ class HybridHeatingPanel extends HTMLElement {
                     </select>
                   </td>
                   <td>
-                    <select data-dev-win="${esc(eid)}" style="max-width:260px">
-                      <option value="">${esc(this.t("none"))}</option>
-                      ${winSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.window_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
-                    </select>
+                    <div style="max-height:160px;overflow:auto;min-width:220px">
+                      ${winSensors.map((s) => `<label class="inline-check" style="margin:4px 0">
+                        <input type="checkbox" data-dev-win="${esc(eid)}" value="${esc(s.entity_id)}" ${(d.window_sensors || (d.window_sensor ? [d.window_sensor] : [])).includes(s.entity_id) ? "checked" : ""}>
+                        <span>${esc(s.name)}</span>
+                      </label>`).join("")}
+                      ${!winSensors.length ? `<small>${esc(this.t("none"))}</small>` : ""}
+                    </div>
                   </td>
                 </tr>
               `).join("")}
             </tbody>
           </table>
         </div>
+      </div>
+    `;
+  }
+
+  _renderHelp(status) {
+    const diagnostics = Boolean(this._data?.config?.enable_diagnostics);
+    return `
+      <div class="card">
+        <h2>${esc(this.t("help.title"))}</h2>
+        <p>${esc(this.t("help.description"))}</p>
+        <h3>${esc(this.t("help.reason_title"))}</h3>
+        <p><strong>${esc(this.t(`modes.${status.mode || "standby"}`))}:</strong>
+          ${esc(this.t(`reasons.${status.mode_reason || "no_heating_demand"}`))}</p>
+      </div>
+      <div class="card">
+        <h2>${esc(this.t("help.entities_title"))}</h2>
+        <h3>${esc(this.t("help.core_entities"))}</h3>
+        <ul>
+          <li><strong>${esc(this.t("help.entity_control_mode"))}</strong> — ${esc(this.t("help.mode_select"))}</li>
+          <li><strong>${esc(this.t("help.entity_season_profile"))}</strong> — ${esc(this.t("help.season_select"))}</li>
+          <li><strong>${esc(this.t("help.entity_summary_sensor"))}</strong> — ${esc(this.t("help.summary_sensor"))}</li>
+          <li><strong>${esc(this.t("help.entity_mode_sensor"))}</strong> — ${esc(this.t("help.mode_sensor"))}</li>
+          <li><strong>${esc(this.t("help.entity_runtime_sensors"))}</strong> — ${esc(this.t("help.runtime_sensors"))}</li>
+          <li><strong>${esc(this.t("help.entity_energy_sensors"))}</strong> — ${esc(this.t("help.energy_sensors"))}</li>
+          <li><strong>${esc(this.t("help.entity_switches"))}</strong> — ${esc(this.t("help.switches"))}</li>
+          <li><strong>${esc(this.t("help.entity_away_binary"))}</strong> — ${esc(this.t("help.away_sensor"))}</li>
+        </ul>
+        ${diagnostics ? `
+          <h3>${esc(this.t("help.optional_entities"))}</h3>
+          <ul>
+            <li><strong>${esc(this.t("help.entity_optional_sensors"))}</strong> — ${esc(this.t("help.diagnostics"))}</li>
+            <li><strong>${esc(this.t("help.entity_optional_binary_sensors"))}</strong> — ${esc(this.t("help.safety_sensors"))}</li>
+          </ul>
+        ` : ""}
       </div>
     `;
   }
@@ -784,6 +895,9 @@ class HybridHeatingPanel extends HTMLElement {
     on("#sel-cycle-weeks", "change", (e) => {
       this._schedule.cycle_weeks = parseInt(e.target.value, 10);
       this._markDirty(); this._render();
+    });
+    on("#sel-season-profile", "change", (e) => {
+      this._selectScheduleSeason(e.target.value);
     });
     on("#inp-cycle-start", "change", (e) => {
       this._schedule.cycle_start_monday = e.target.value;
@@ -900,6 +1014,20 @@ class HybridHeatingPanel extends HTMLElement {
       this._markDirty(); this._render();
     });
 
+    on("#btn-template-quick-fill", "click", () => {
+      const from = parseInt(r.querySelector("#tpl-q-from").value, 10);
+      const to = parseInt(r.querySelector("#tpl-q-to").value, 10);
+      const isOn = r.querySelector("#tpl-q-on").value === "1";
+      const temp = parseFloat(r.querySelector("#tpl-q-temp").value);
+      const hours = this._schedule.templates[this._selectedTemplate]
+        .devices[this._selectedDevice];
+      for (let h = Math.min(from, to); h <= Math.max(from, to); h++) {
+        hours[h].on = isOn;
+        if (!Number.isNaN(temp)) hours[h].temp = temp;
+      }
+      this._markDirty(); this._render();
+    });
+
     on("#btn-del-tpl", "click", () => {
       if (!this._selectedTemplate) return;
       delete this._schedule.templates[this._selectedTemplate];
@@ -946,7 +1074,12 @@ class HybridHeatingPanel extends HTMLElement {
     );
     r.querySelectorAll("[data-dev-win]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
-        this._schedule.devices[sel.dataset.devWin].window_sensor = e.target.value;
+        const deviceId = sel.dataset.devWin;
+        const sensors = [...r.querySelectorAll("[data-dev-win]:checked")]
+          .filter((checkbox) => checkbox.dataset.devWin === deviceId)
+          .map((checkbox) => checkbox.value);
+        this._schedule.devices[deviceId].window_sensors = sensors;
+        delete this._schedule.devices[deviceId].window_sensor;
         this._markDirty(); this._render();
       })
     );

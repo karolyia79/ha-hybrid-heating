@@ -37,7 +37,23 @@
     "schedule": "Schedule (1–4 Weeks)",
     "special": "Special Days / Vacation",
     "templates": "Custom Templates",
-    "devices": "Devices & Rooms"
+    "devices": "Devices & Rooms",
+    "help": "About & Entities"
+  },
+  "reasons": {
+    "sensor_fault": "A required temperature sensor is unavailable.",
+    "buffer_overheat": "The buffer overheat protection is active.",
+    "frost_protection": "Room frost protection is overriding normal operation.",
+    "manual_pause": "Normal heating is paused manually; safety protections remain active.",
+    "summer_standby": "Outdoor temperature is above the summer cutoff.",
+    "manual_comfort": "Comfort heating follows the schedule without PV or battery requirements.",
+    "pv_surplus": "Available PV surplus meets the configured heating threshold.",
+    "battery_available": "Battery charge is above the configured discharge threshold.",
+    "buffer_ready": "The buffer and return temperatures allow fancoil heating.",
+    "away_or_vacation": "Away mode or a vacation schedule is active.",
+    "mild_outdoor": "Outdoor conditions allow bivalent comfort heating.",
+    "indoor_below_minimum": "Indoor temperature is below the configured minimum.",
+    "no_heating_demand": "No scheduled heating demand is active."
   },
   "modes": {
     "paused": "Paused (Master OFF)",
@@ -64,6 +80,12 @@
   },
   "live": {
     "snapshot_title": "System Snapshot (Recorder-Free Live WebSocket View)",
+    "mode_reason": "Why this mode?",
+    "active_season": "Schedule profile",
+    "pv_runtime": "PV heating runtime",
+    "battery_runtime": "Battery heating runtime",
+    "pv_energy_estimate": "Estimated PV energy",
+    "battery_energy_estimate": "Estimated battery energy",
     "buffer": "Buffer",
     "return_water": "Return",
     "buffer_delta": "Buffer ΔT (since stop)",
@@ -92,9 +114,13 @@
     "col_state": "Status / Protection",
     "prot_frost": "Frost Protection",
     "prot_window": "Window Open",
+    "prot_sensor_fault": "Sensor unavailable",
     "prot_cooling": "Cooling Protected"
   },
   "schedule": {
+    "season_profile": "Edit profile",
+    "winter_profile": "Winter",
+    "summer_profile": "Summer",
     "no_devices": "No devices configured.",
     "cycle_title": "Rotation Cycle Settings",
     "cycle_length": "Cycle Length",
@@ -138,7 +164,10 @@
   },
   "templates": {
     "title": "Custom 24-Hour Templates (e.g. Home Office, Guests)",
-    "name_placeholder": "New template name..."
+    "name_placeholder": "New template name...",
+    "quick_fill": "Quick range fill:",
+    "from": "From",
+    "to": "To"
   },
   "devices": {
     "title": "Devices, Room Thermometers (Frost Protection), Window Sensors & PV Priority",
@@ -148,7 +177,36 @@
     "col_enabled": "Enabled",
     "col_priority": "PV Priority",
     "col_room_sensor": "External Room Thermometer (for Frost)",
-    "col_window_sensor": "Window / Door Sensor (optional)"
+    "col_window_sensor": "Window / Door Sensors (optional)",
+    "window_sensor_hint": "Any open sensor pauses heating immediately. Heating resumes only after all assigned sensors stay closed for the configured delay."
+  },
+  "help": {
+    "title": "How the integration works",
+    "description": "Hybrid Heating automatically selects heating based on the schedule, buffer temperatures, PV surplus, battery charge, outdoor conditions and safety limits. Comfort mode follows the schedule without requiring PV or battery availability. Pause disables normal heating while frost and overheat protection remain active.",
+    "reason_title": "Mode explanations",
+    "entities_title": "Entities created",
+    "entity_control_mode": "Heating control mode",
+    "entity_season_profile": "Seasonal schedule",
+    "entity_summary_sensor": "Heating system summary",
+    "entity_mode_sensor": "Operating mode",
+    "entity_runtime_sensors": "PV and battery runtime",
+    "entity_energy_sensors": "PV and battery energy estimates",
+    "entity_switches": "Automation switches",
+    "entity_away_binary": "Away active status",
+    "entity_optional_sensors": "PV coverage, buffer Delta-T and PV AC stage sensors",
+    "entity_optional_binary_sensors": "Frost protection and buffer overheat status",
+    "core_entities": "Always available",
+    "optional_entities": "Only when diagnostics are enabled",
+    "mode_select": "Select automatic, comfort heating or paused operation.",
+    "season_select": "Switch between independently saved winter and summer schedules.",
+    "summary_sensor": "Current operating mode and key temperatures, power, protection and runtime details.",
+    "mode_sensor": "Current operating mode, with diagnostic attributes.",
+    "runtime_sensors": "Cumulative time spent heating from PV or battery.",
+    "energy_sensors": "Estimated energy from the configured AC wattage and heating runtime; these are not meter readings.",
+    "switches": "Master automation and Auto-Away controls.",
+    "away_sensor": "Shows whether Auto-Away is currently active.",
+    "diagnostics": "Diagnostic measurements and PV staging.",
+    "safety_sensors": "Optional frost-protection and buffer-overheat binary sensors."
   },
   "save_bar": {
     "unsaved": "You have unsaved changes in the schedule or device settings."
