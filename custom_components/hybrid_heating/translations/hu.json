@@ -162,14 +162,6 @@
       "pv_ac_stage": {
         "name": "PV klíma lépcső"
       }
-    },
-    "select": {
-      "template_override": {
-        "name": "Egyedi sablon",
-        "state": {
-          "__normal__": "Normál naptár"
-        }
-      }
     }
   }
 }

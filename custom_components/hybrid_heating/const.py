@@ -1,11 +1,11 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.1.2"
+VERSION = "1.1.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
-PLATFORMS = ["switch", "binary_sensor", "sensor", "select"]
+PLATFORMS = ["switch", "binary_sensor", "sensor"]
 
 # Core entities
 CONF_BUFFER_TEMP = "buffer_temp_sensor"
