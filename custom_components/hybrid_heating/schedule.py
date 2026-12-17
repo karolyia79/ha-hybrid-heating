@@ -124,6 +124,11 @@ class ScheduleManager:
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": _safe_int(existing.get("priority"), def_prio) if dev_type == "ac" else 0,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
+                "temperature_source": (
+                    "room"
+                    if existing.get("temperature_source") == "room"
+                    else "thermostat"
+                ),
                 "window_sensor": existing.get("window_sensor") or "",
                 "weeks": weeks,
             }
@@ -289,6 +294,7 @@ class ScheduleManager:
             "enabled": True,
             "priority": 1,
             "room_temp_sensor": "",
+            "temperature_source": "thermostat",
             "window_sensor": "",
         })
 
