@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-import math
 from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -32,21 +31,6 @@ def _nearest_monday_iso(ref: date | None = None) -> str:
     return monday.isoformat()
 
 
-def _safe_int(value: Any, default: int) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-
-
-def _safe_float(value: Any, default: float) -> float:
-    try:
-        result = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return result if math.isfinite(result) else default
-
-
 class ScheduleManager:
     """Manages 1-4 week rotation schedules, special days, templates, and device config."""
 
@@ -73,7 +57,7 @@ class ScheduleManager:
         return self.data
 
     def _normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
-        cycle_weeks = _safe_int(raw.get("cycle_weeks"), 1)
+        cycle_weeks = int(raw.get("cycle_weeks", 1))
         if cycle_weeks not in (1, 2, 3, 4):
             cycle_weeks = 1
 
@@ -109,9 +93,9 @@ class ScheduleManager:
                                 is_on = bool(h.get("on", True))
                                 try:
                                     t = float(h.get("temp", def_temp))
-                                except (TypeError, ValueError, OverflowError):
+                                except (TypeError, ValueError):
                                     t = def_temp
-                                norm_hours.append({"on": is_on, "temp": round(_safe_float(t, def_temp) * 2) / 2})
+                                norm_hours.append({"on": is_on, "temp": round(t * 2) / 2})
                             else:
                                 norm_hours.append({"on": True, "temp": def_temp})
                         week_norm[day] = norm_hours
@@ -122,7 +106,7 @@ class ScheduleManager:
             devices[entity_id] = {
                 "type": dev_type,
                 "enabled": bool(existing.get("enabled", True)),
-                "priority": _safe_int(existing.get("priority"), def_prio) if dev_type == "ac" else 0,
+                "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensor": existing.get("window_sensor") or "",
                 "weeks": weeks,
@@ -141,7 +125,7 @@ class ScheduleManager:
                     norm_tpl_devs[entity_id] = [
                         {
                             "on": bool(h.get("on", True)) if isinstance(h, dict) else True,
-                            "temp": round(_safe_float(h.get("temp"), def_temp) * 2) / 2
+                            "temp": round(float(h.get("temp", def_temp)) * 2) / 2
                             if isinstance(h, dict)
                             else def_temp,
                         }
@@ -182,7 +166,10 @@ class ScheduleManager:
                 except (TypeError, ValueError):
                     ret_hour_val = None
 
-            vac_temp = round(_safe_float(sp.get("vacation_temp"), 16.5) * 2) / 2
+            try:
+                vac_temp = round(float(sp.get("vacation_temp", 16.5)) * 2) / 2
+            except (TypeError, ValueError):
+                vac_temp = 16.5
 
             special_days.append({
                 "id": str(sp.get("id") or f"sp_{idx}_{start_s}"),
@@ -191,7 +178,7 @@ class ScheduleManager:
                 "end_date": d2.isoformat(),
                 "repeat_yearly": bool(sp.get("repeat_yearly", False)),
                 "type": sp_type,
-                "cycle_week": max(1, min(4, _safe_int(sp.get("cycle_week"), 1))),
+                "cycle_week": max(1, min(4, int(sp.get("cycle_week", 1)))),
                 "cycle_day": sp.get("cycle_day") if sp.get("cycle_day") in DAY_KEYS else "sun",
                 "vacation_temp": vac_temp,
                 "return_hour": ret_hour_val,

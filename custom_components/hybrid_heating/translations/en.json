@@ -5,7 +5,6 @@
     },
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
-      "buffer_min_must_be_lower": "Buffer minimum temperature must be lower than the overheat threshold.",
       "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
     },
     "step": {
@@ -61,7 +60,6 @@
   "options": {
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
-      "buffer_min_must_be_lower": "Buffer minimum temperature must be lower than the overheat threshold.",
       "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
     },
     "step": {
@@ -133,9 +131,6 @@
       }
     },
     "sensor": {
-      "system_summary": {
-        "name": "Heating System Summary"
-      },
       "operating_mode": {
         "name": "Operating Mode",
         "state": {
