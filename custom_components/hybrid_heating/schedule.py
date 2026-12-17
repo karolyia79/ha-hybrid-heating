@@ -10,6 +10,7 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN, STORAGE_VERSION
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+NORMAL_SCHEDULE_OPTION = "__normal_schedule__"
 
 HUNGARIAN_FIXED_HOLIDAYS = [
     {"id": "hu_01_01", "name_hu": "Újév", "name_en": "New Year's Day", "month": 1, "day": 1, "end_month": 1, "end_day": 1},
@@ -44,6 +45,7 @@ class ScheduleManager:
         self.data: dict[str, Any] = {}
         self.active_season = "winter"
         self.profiles: dict[str, dict[str, Any]] = {}
+        self.selected_template_id: str | None = None
 
     async def async_load(self) -> dict[str, Any]:
         loaded = await self._store.async_load()
@@ -57,13 +59,20 @@ class ScheduleManager:
             self.active_season = loaded.get("active_season", "winter")
             if self.active_season not in self.profiles:
                 self.active_season = "winter"
+            selected_template_id = loaded.get("selected_template_id")
+            self.selected_template_id = (
+                str(selected_template_id) if selected_template_id is not None else None
+            )
         else:
             legacy_profile = self._normalize(loaded)
             self.profiles = {
                 "winter": copy.deepcopy(legacy_profile),
                 "summer": copy.deepcopy(legacy_profile),
             }
+            self.selected_template_id = None
         self.data = self.profiles[self.active_season]
+        if self._find_template(self.selected_template_id) is None:
+            self.selected_template_id = None
         await self._persist()
         return self.get_snapshot()
 
@@ -98,6 +107,8 @@ class ScheduleManager:
                             for field in shared_device_fields:
                                 target[field] = copy.deepcopy(active_device[field])
             self.data = self.profiles[self.active_season]
+            if self._find_template(self.selected_template_id) is None:
+                self.selected_template_id = None
         await self._persist()
         return self.get_snapshot()
 
@@ -108,15 +119,82 @@ class ScheduleManager:
         self.data = self.profiles[season]
         await self._persist()
 
+    @property
+    def data_templates(self) -> dict[str, dict[str, Any]]:
+        return self.data.get("templates", {})
+
+    def get_template_select_options(self) -> list[str]:
+        return [
+            NORMAL_SCHEDULE_OPTION,
+            *(option for option, _ in self._available_template_options()),
+        ]
+
+    def get_selected_template_option(self) -> str:
+        if self._find_template(self.selected_template_id) is None:
+            return NORMAL_SCHEDULE_OPTION
+        return next(
+            option
+            for option, template_id in self._available_template_options()
+            if template_id == self.selected_template_id
+        )
+
+    def get_selected_template_name(self) -> str | None:
+        selected = self._find_template(self.selected_template_id)
+        return selected[1]["name"] if selected else None
+
+    async def async_select_template_option(self, option: str) -> None:
+        if option == NORMAL_SCHEDULE_OPTION:
+            self.selected_template_id = None
+        else:
+            template_id = next(
+                (template_id for label, template_id in self._available_template_options() if label == option),
+                None,
+            )
+            if template_id is None:
+                raise ValueError(f"Unknown template option: {option}")
+            self.selected_template_id = template_id
+        await self._persist()
+
+    def _available_template_options(self) -> list[tuple[str, str]]:
+        templates = dict(self.data_templates)
+        if self.selected_template_id and self.selected_template_id not in templates:
+            selected = self._find_template(self.selected_template_id)
+            if selected:
+                templates[self.selected_template_id] = selected[1]
+
+        name_counts: dict[str, int] = {}
+        for template in templates.values():
+            name_counts[template["name"]] = name_counts.get(template["name"], 0) + 1
+        return [
+            (
+                template["name"]
+                if name_counts[template["name"]] == 1
+                else f"{template['name']} ({template_id})",
+                template_id,
+            )
+            for template_id, template in templates.items()
+        ]
+
+    def _find_template(self, template_id: str | None) -> tuple[str, dict[str, Any]] | None:
+        if template_id is None:
+            return None
+        for season, profile in self.profiles.items():
+            template = profile.get("templates", {}).get(template_id)
+            if template is not None:
+                return season, template
+        return None
+
     async def _persist(self) -> None:
         await self._store.async_save({
             "active_season": self.active_season,
+            "selected_template_id": self.selected_template_id,
             "profiles": self.profiles,
         })
 
     def get_snapshot(self) -> dict[str, Any]:
         return {
             "active_season": self.active_season,
+            "selected_template_id": self.selected_template_id,
             "profiles": copy.deepcopy(self.profiles),
             **copy.deepcopy(self.data),
         }
@@ -363,6 +441,24 @@ class ScheduleManager:
         enabled = bool(dev.get("enabled", True))
         hour = now_local.hour
         week_num, day_key = self.get_cycle_position(now_local.date())
+        selected_template_entry = self._find_template(self.selected_template_id)
+        selected_template = selected_template_entry[1] if selected_template_entry else None
+        if selected_template and entity_id in selected_template.get("devices", {}):
+            cell = selected_template["devices"][entity_id][hour]
+            return {
+                "enabled": enabled,
+                "on": enabled and bool(cell["on"]),
+                "temp": float(cell["temp"]),
+                "slot_key": (
+                    f"selected_template:{self.selected_template_id}:"
+                    f"{hour}:{cell['on']}:{cell['temp']}"
+                ),
+                "source": "selected_template",
+                "is_vacation": False,
+                "special_name": selected_template["name"],
+                "cycle_week": week_num,
+                "cycle_day": day_key,
+            }
         special = self.get_active_special(now_local)
 
         if special is not None:

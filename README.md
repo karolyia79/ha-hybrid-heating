@@ -18,6 +18,7 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
   * `custom_components/hybrid_heating/translations/en.json` — English
   * `custom_components/hybrid_heating/translations/hu.json` — Hungarian (Magyar)
   * Native selectors provide automatic/comfort/paused control and the active winter/summer schedule.
+  * A schedule-template selector can hold a selected custom template active until normal scheduling is explicitly restored.
   * The operating-mode and heating-system summary sensors are always available; optional diagnostic entities remain controlled by the diagnostics setting.
   * Entities use `_attr_has_entity_name = True` and `_attr_translation_key`, including translated enum states.
 * **Sidebar Panel UI (Dictionary-Based):**
@@ -37,7 +38,7 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
 * **Bivalent & Minimum Fallback Heating:** When no fire is burning, ACs take over regardless of SOC (`20%` included) — comfort schedule above the outdoor bivalent point, indoor minimum fallback (`20 °C`) below it.
 * **Auto-Away (17:00+ buffer ΔT + optional presence):** Steps active ACs down to eco temp when no fire was lit; clears automatically on firing or manual override.
 * **Per-Room Frost Protection (hard min `16 °C`):** Uses external room temperature sensors per device and overrides all other schedules/states.
-* **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates).
+* **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates). Export and import a JSON backup of both seasonal schedules, templates, special days, and device settings; imported data is applied after Save & Apply.
 * **Seasonal Schedules:** Independently saved winter and summer cycles, templates, and special days, selected from Home Assistant or the panel.
 * **Window/Door Protection:** Multiple sensors per device; any open sensor pauses the device after a configurable 0–60 second delay.
 * **Mode Insight & Statistics:** The system summary explains the active mode and exposes key live values; cumulative PV/battery heating time and estimated energy sensors are recorded. Energy is estimated from configured per-AC wattage, not a meter reading.

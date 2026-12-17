@@ -134,6 +134,12 @@
           "winter": "Téli",
           "summer": "Nyári"
         }
+      },
+      "schedule_template": {
+        "name": "Aktív fűtési órarend",
+        "state": {
+          "__normal_schedule__": "Normál órarend"
+        }
       }
     },
     "binary_sensor": {

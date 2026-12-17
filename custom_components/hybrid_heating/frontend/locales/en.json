@@ -20,6 +20,8 @@
     "refresh": "Refresh",
     "save_apply": "Save & Apply",
     "saving": "Saving...",
+    "export_schedule": "Download schedule backup",
+    "import_schedule": "Load schedule backup",
     "discard": "Discard",
     "apply": "Apply",
     "copy": "Copy",
@@ -53,7 +55,8 @@
     "away_or_vacation": "Away mode or a vacation schedule is active.",
     "mild_outdoor": "Outdoor conditions allow bivalent comfort heating.",
     "indoor_below_minimum": "Indoor temperature is below the configured minimum.",
-    "no_heating_demand": "No scheduled heating demand is active."
+    "no_heating_demand": "No scheduled heating demand is active.",
+    "selected_schedule_template": "The selected custom schedule template is active."
   },
   "modes": {
     "paused": "Paused (Master OFF)",
@@ -129,7 +132,10 @@
     "device_enabled": "Device enabled in automation",
     "week_tab": "Week {w}",
     "quick_fill": "Quick Range Fill:",
-    "copy_device_placeholder": "Copy schedule to device..."
+    "copy_device_placeholder": "Copy schedule to device...",
+    "backup_title": "Schedule Backup",
+    "backup_hint": "The file includes both seasonal schedules, custom templates, special days and device settings.",
+    "import_confirm": "Loading this file will replace the schedule currently being edited. Continue? After loading, use Save & Apply to commit it."
   },
   "special": {
     "add_title": "Add Special Day / Date Range",
@@ -182,11 +188,12 @@
   },
   "help": {
     "title": "How the integration works",
-    "description": "Hybrid Heating automatically selects heating based on the schedule, buffer temperatures, PV surplus, battery charge, outdoor conditions and safety limits. Comfort mode follows the schedule without requiring PV or battery availability. Pause disables normal heating while frost and overheat protection remain active.",
+    "description": "Hybrid Heating automatically selects heating based on the schedule, buffer temperatures, PV surplus, battery charge, outdoor conditions and safety limits. Comfort mode follows the schedule without requiring PV or battery availability. Pause disables normal heating while frost and overheat protection remain active. The active schedule selector can replace the normal schedule with a custom template until Normal schedule is selected again.",
     "reason_title": "Mode explanations",
     "entities_title": "Entities created",
     "entity_control_mode": "Heating control mode",
     "entity_season_profile": "Seasonal schedule",
+    "entity_schedule_template": "Active heating schedule",
     "entity_summary_sensor": "Heating system summary",
     "entity_mode_sensor": "Operating mode",
     "entity_runtime_sensors": "PV and battery runtime",
@@ -199,6 +206,7 @@
     "optional_entities": "Only when diagnostics are enabled",
     "mode_select": "Select automatic, comfort heating or paused operation.",
     "season_select": "Switch between independently saved winter and summer schedules.",
+    "schedule_template_select": "Choose the normal schedule or a custom template. A selected template stays active until Normal schedule is chosen.",
     "summary_sensor": "Current operating mode and key temperatures, power, protection and runtime details.",
     "mode_sensor": "Current operating mode, with diagnostic attributes.",
     "runtime_sensors": "Cumulative time spent heating from PV or battery.",
@@ -214,7 +222,15 @@
   "toasts": {
     "load_error": "Error loading data: {err}",
     "saved": "Settings and schedule saved!",
+    "saved_with_pending_changes": "Changes saved. Newer edits are still unsaved.",
     "save_error": "Save failed: {err}",
+    "backup_exported": "Schedule backup downloaded.",
+    "backup_imported": "Schedule loaded. Use Save & Apply to activate it.",
+    "backup_import_error": "Could not load schedule backup: {err}",
+    "backup_error": "Could not save schedule backup: {err}",
+    "backup_invalid": "This is not a valid or supported Hybrid Heating schedule backup.",
+    "backup_too_large": "The backup file is too large (maximum 5 MB).",
+    "backup_busy": "A schedule cannot be loaded while saving is in progress.",
     "action_done": "Action executed.",
     "action_error": "Error: {err}",
     "holidays_added": "{count} Hungarian fixed holidays added.",

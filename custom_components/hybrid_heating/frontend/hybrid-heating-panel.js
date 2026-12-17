@@ -36,6 +36,8 @@ class HybridHeatingPanel extends HTMLElement {
     this._selectedTemplate = null;
     this._pollTimer = null;
     this._loadedOnce = false;
+    this._draftRevision = 0;
+    this._loadSequence = 0;
   }
 
   set hass(hass) {
@@ -66,7 +68,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._panel?.config?.version || this._data?.version || "1.2.0";
+    return this._panel?.config?.version || this._data?.version || "1.2.3";
   }
 
   async _fetchLocaleJson(lang) {
@@ -137,16 +139,23 @@ class HybridHeatingPanel extends HTMLElement {
     }
   }
 
-  async _loadState(overwriteSchedule = false) {
+  async _loadState(overwriteSchedule = false, discardDraft = false) {
     if (!this._hass) return;
+    const requestId = ++this._loadSequence;
+    const draftRevision = this._draftRevision;
     try {
       const entryId = this._panel?.config?.entry_id;
       const res = await this._hass.callWS({
         type: "hybrid_heating/get_state",
         ...(entryId ? { entry_id: entryId } : {}),
       });
+      if (requestId !== this._loadSequence) return;
       this._data = res;
-      if (overwriteSchedule || !this._schedule) {
+      if (
+        (overwriteSchedule || !this._schedule) &&
+        draftRevision === this._draftRevision &&
+        (discardDraft || !this._dirty)
+      ) {
         this._schedule = JSON.parse(JSON.stringify(res.schedule));
         const devIds = Object.keys(this._schedule.devices || {});
         if (!this._selectedDevice || !devIds.includes(this._selectedDevice)) {
@@ -168,6 +177,8 @@ class HybridHeatingPanel extends HTMLElement {
   async _saveSchedule() {
     if (!this._hass || !this._schedule) return;
     this._storeActiveProfile();
+    const saveRevision = this._draftRevision;
+    const scheduleSnapshot = JSON.parse(JSON.stringify(this._schedule));
     this._saving = true;
     this._render();
     try {
@@ -175,17 +186,135 @@ class HybridHeatingPanel extends HTMLElement {
       const res = await this._hass.callWS({
         type: "hybrid_heating/save_schedule",
         ...(entryId ? { entry_id: entryId } : {}),
-        schedule: this._schedule,
+        schedule: scheduleSnapshot,
       });
-      this._schedule = JSON.parse(JSON.stringify(res.schedule));
       if (this._data) this._data.status = res.status;
-      this._dirty = false;
-      this._showToast(this.t("toasts.saved"));
+      if (saveRevision === this._draftRevision) {
+        this._schedule = JSON.parse(JSON.stringify(res.schedule));
+        this._dirty = false;
+        this._showToast(this.t("toasts.saved"));
+      } else {
+        this._dirty = true;
+        this._showToast(this.t("toasts.saved_with_pending_changes"));
+      }
     } catch (err) {
       this._showToast(this.t("toasts.save_error", { err: err.message || err }));
     } finally {
       this._saving = false;
       this._render();
+    }
+  }
+
+  _isRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  _isValidBackupProfile(profile) {
+    if (
+      !this._isRecord(profile) ||
+      !Number.isInteger(profile.cycle_weeks) ||
+      profile.cycle_weeks < 1 ||
+      profile.cycle_weeks > 4 ||
+      !this._isRecord(profile.devices) ||
+      !this._isRecord(profile.templates) ||
+      !Array.isArray(profile.special_days)
+    ) return false;
+
+    const isHourList = (hours) =>
+      Array.isArray(hours) &&
+      hours.length === 24 &&
+      hours.every((cell) =>
+        this._isRecord(cell) &&
+        typeof cell.on === "boolean" &&
+        Number.isFinite(cell.temp)
+      );
+
+    for (const device of Object.values(profile.devices)) {
+      if (!this._isRecord(device) || !this._isRecord(device.weeks)) return false;
+      for (let week = 1; week <= profile.cycle_weeks; week += 1) {
+        const days = device.weeks[String(week)];
+        if (!this._isRecord(days) || !DAY_KEYS.every((day) => isHourList(days[day]))) return false;
+      }
+    }
+
+    for (const template of Object.values(profile.templates)) {
+      if (!this._isRecord(template) || typeof template.name !== "string" || !this._isRecord(template.devices)) return false;
+      const deviceIds = Object.keys(profile.devices);
+      if (
+        Object.keys(template.devices).length !== deviceIds.length ||
+        !deviceIds.every((deviceId) => isHourList(template.devices[deviceId]))
+      ) return false;
+    }
+
+    return profile.special_days.every((day) => this._isRecord(day));
+  }
+
+  async _exportSchedule() {
+    if (!this._schedule || this._saving) return;
+    try {
+      this._storeActiveProfile();
+      const backup = {
+        format: "hybrid_heating_schedule",
+        version: 1,
+        exported_at: new Date().toISOString(),
+        schedule: JSON.parse(JSON.stringify(this._schedule)),
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `hybrid-heating-schedule-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this._showToast(this.t("toasts.backup_exported"));
+    } catch (err) {
+      this._showToast(this.t("toasts.backup_error", { err: err.message || err }));
+    }
+  }
+
+  async _importScheduleFile(file) {
+    if (!file) return;
+    if (this._saving) {
+      this._showToast(this.t("toasts.backup_busy"));
+      return;
+    }
+    if (!window.confirm(this.t("schedule.import_confirm"))) return;
+
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error(this.t("toasts.backup_too_large"));
+      const backup = JSON.parse(await file.text());
+      const season = backup?.schedule?.active_season;
+      const profiles = backup?.schedule?.profiles;
+      if (
+        backup?.format !== "hybrid_heating_schedule" ||
+        backup?.version !== 1 ||
+        !["winter", "summer"].includes(season) ||
+        !this._isRecord(profiles) ||
+        !this._isValidBackupProfile(profiles.winter) ||
+        !this._isValidBackupProfile(profiles.summer)
+      ) {
+        throw new Error(this.t("toasts.backup_invalid"));
+      }
+
+      const importedProfiles = JSON.parse(JSON.stringify(profiles));
+      this._schedule = {
+        ...importedProfiles[season],
+        active_season: season,
+        selected_template_id: backup.schedule.selected_template_id ?? null,
+        profiles: importedProfiles,
+      };
+      const deviceIds = Object.keys(this._schedule.devices);
+      if (!deviceIds.includes(this._selectedDevice)) this._selectedDevice = deviceIds[0] || null;
+      const templateIds = Object.keys(this._schedule.templates);
+      if (!templateIds.includes(this._selectedTemplate)) this._selectedTemplate = templateIds[0] || null;
+      this._selectedWeek = "1";
+      this._draftRevision += 1;
+      this._loadSequence += 1;
+      this._dirty = true;
+      this._render();
+      this._showToast(this.t("toasts.backup_imported"));
+    } catch (err) {
+      this._showToast(this.t("toasts.backup_import_error", { err: err.message || err }));
     }
   }
 
@@ -235,6 +364,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _markDirty() {
+    this._draftRevision += 1;
     this._dirty = true;
   }
 
@@ -515,7 +645,18 @@ class HybridHeatingPanel extends HTMLElement {
 
   _renderSchedule(sched) {
     const devIds = Object.keys(sched.devices || {});
-    if (!devIds.length) return `<div class="card">${esc(this.t("schedule.no_devices"))}</div>`;
+    const backupControls = `
+      <div class="card">
+        <h2>${esc(this.t("schedule.backup_title"))}</h2>
+        <p style="font-size:13px; opacity:.8">${esc(this.t("schedule.backup_hint"))}</p>
+        <div class="row">
+          <button class="btn btn-primary" id="btn-export-schedule" ${this._saving ? "disabled" : ""}>${esc(this.t("buttons.export_schedule"))}</button>
+          <button class="btn" id="btn-import-schedule" ${this._saving ? "disabled" : ""}>${esc(this.t("buttons.import_schedule"))}</button>
+          <input type="file" id="inp-import-schedule" accept=".json,application/json" hidden>
+        </div>
+      </div>
+    `;
+    if (!devIds.length) return `${backupControls}<div class="card">${esc(this.t("schedule.no_devices"))}</div>`;
     const devId = this._selectedDevice || devIds[0];
     const dev = sched.devices[devId];
     const cw = sched.cycle_weeks || 1;
@@ -523,6 +664,7 @@ class HybridHeatingPanel extends HTMLElement {
     const hours = dev.weeks[this._selectedWeek][this._selectedDay];
 
     return `
+      ${backupControls}
       <div class="card">
         <h2>${esc(this.t("schedule.cycle_title"))}</h2>
         <div class="row">
@@ -845,6 +987,7 @@ class HybridHeatingPanel extends HTMLElement {
         <ul>
           <li><strong>${esc(this.t("help.entity_control_mode"))}</strong> — ${esc(this.t("help.mode_select"))}</li>
           <li><strong>${esc(this.t("help.entity_season_profile"))}</strong> — ${esc(this.t("help.season_select"))}</li>
+          <li><strong>${esc(this.t("help.entity_schedule_template"))}</strong> — ${esc(this.t("help.schedule_template_select"))}</li>
           <li><strong>${esc(this.t("help.entity_summary_sensor"))}</strong> — ${esc(this.t("help.summary_sensor"))}</li>
           <li><strong>${esc(this.t("help.entity_mode_sensor"))}</strong> — ${esc(this.t("help.mode_sensor"))}</li>
           <li><strong>${esc(this.t("help.entity_runtime_sensors"))}</strong> — ${esc(this.t("help.runtime_sensors"))}</li>
@@ -872,7 +1015,13 @@ class HybridHeatingPanel extends HTMLElement {
     on("#btn-clear-away", "click", () => this._runAction("clear_away_today"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty));
     on("#btn-save", "click", () => this._saveSchedule());
-    on("#btn-discard", "click", () => this._loadState(true));
+    on("#btn-discard", "click", () => this._loadState(true, true));
+    on("#btn-export-schedule", "click", () => this._exportSchedule());
+    on("#btn-import-schedule", "click", () => r.querySelector("#inp-import-schedule")?.click());
+    on("#inp-import-schedule", "change", (e) => {
+      this._importScheduleFile(e.target.files?.[0]);
+      e.target.value = "";
+    });
 
     r.querySelectorAll(".tab").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); })

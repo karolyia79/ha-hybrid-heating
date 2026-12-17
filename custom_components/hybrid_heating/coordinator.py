@@ -933,6 +933,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "mode": self.current_mode,
             "control_mode": self.control_mode,
             "season_profile": self.schedule.active_season,
+            "selected_template": self.schedule.get_selected_template_name(),
             "mode_reason": self._get_mode_reason(sensor_fault),
             "automation_enabled": self.automation_enabled,
             "auto_away_enabled": self.auto_away_enabled,
@@ -986,6 +987,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             and self.current_mode == MODE_BIVALENT_COMFORT
         ):
             return "manual_comfort"
+        if self.schedule.selected_template_id:
+            return "selected_schedule_template"
         return {
             MODE_PURE_PV: "pv_surplus",
             MODE_BATTERY: "battery_available",

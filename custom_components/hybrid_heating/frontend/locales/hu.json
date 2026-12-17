@@ -20,6 +20,8 @@
     "refresh": "Frissítés",
     "save_apply": "Mentés és alkalmazás",
     "saving": "Mentés...",
+    "export_schedule": "Órarend mentése fájlba",
+    "import_schedule": "Órarend betöltése fájlból",
     "discard": "Elvetés",
     "apply": "Alkalmaz",
     "copy": "Másol",
@@ -53,7 +55,8 @@
     "away_or_vacation": "A távolléti mód vagy a nyaralási órarend aktív.",
     "mild_outdoor": "A külső körülmények bivalens komfortfűtést tesznek lehetővé.",
     "indoor_below_minimum": "A belső hőmérséklet a beállított minimum alatt van.",
-    "no_heating_demand": "Jelenleg nincs órarend szerinti fűtési igény."
+    "no_heating_demand": "Jelenleg nincs órarend szerinti fűtési igény.",
+    "selected_schedule_template": "A kiválasztott egyedi órarendsablon aktív."
   },
   "modes": {
     "paused": "Szüneteltetve (Főkapcsoló KI)",
@@ -129,7 +132,10 @@
     "device_enabled": "Eszköz engedélyezve az automatikában",
     "week_tab": "{w}. hét",
     "quick_fill": "Gyors sávkitöltés:",
-    "copy_device_placeholder": "Eszköz másolása ide..."
+    "copy_device_placeholder": "Eszköz másolása ide...",
+    "backup_title": "Órarend biztonsági mentése",
+    "backup_hint": "A fájl mindkét szezon órarendjét, az egyedi sablonokat, a különleges napokat és az eszközbeállításokat tartalmazza.",
+    "import_confirm": "A fájlból betöltött órarend lecseréli a jelenlegi szerkesztett adatokat. Folytatod? A betöltés után a Mentés és alkalmazás gombbal véglegesítheted."
   },
   "special": {
     "add_title": "Új különleges nap / időszak felvétele",
@@ -182,11 +188,12 @@
   },
   "help": {
     "title": "A rendszer működése",
-    "description": "A Hibrid Fűtésvezérlő az órarend, a pufferhőmérsékletek, a PV-felesleg, az akkumulátor töltöttsége, a külső hőmérséklet és a biztonsági korlátok alapján választ fűtési módot. Komfort módban az órarend szerinti fűtés PV- vagy akku-feltétel nélkül működik. Szüneteltetéskor a normál fűtés leáll, de a fagy- és túlmelegedés-védelem aktív marad.",
+    "description": "A Hibrid Fűtésvezérlő az órarend, a pufferhőmérsékletek, a PV-felesleg, az akkumulátor töltöttsége, a külső hőmérséklet és a biztonsági korlátok alapján választ fűtési módot. Komfort módban az órarend szerinti fűtés PV- vagy akku-feltétel nélkül működik. Szüneteltetéskor a normál fűtés leáll, de a fagy- és túlmelegedés-védelem aktív marad. Az aktív órarend választóval egyedi sablon választható ki, amely a normál órarend visszaválasztásáig marad érvényben.",
     "reason_title": "Üzemmód-magyarázat",
     "entities_title": "Létrehozott entitások",
     "entity_control_mode": "Fűtési vezérlési mód",
     "entity_season_profile": "Szezonális órarend",
+    "entity_schedule_template": "Aktív fűtési órarend",
     "entity_summary_sensor": "Fűtési rendszer összefoglaló",
     "entity_mode_sensor": "Üzemmód",
     "entity_runtime_sensors": "PV- és akkumulátoros fűtési idő",
@@ -199,6 +206,7 @@
     "optional_entities": "Csak bekapcsolt diagnosztikánál",
     "mode_select": "Automatikus, komfortfűtés vagy szüneteltetett működés választása.",
     "season_select": "Váltás a külön elmentett téli és nyári órarend között.",
+    "schedule_template_select": "Normál órarend vagy egyedi sablon választása. A sablon a normál órarend visszaválasztásáig marad aktív.",
     "summary_sensor": "Aktuális mód, fő hőmérsékletek, teljesítmények, védelmi állapotok és működési idők.",
     "mode_sensor": "Aktuális üzemmód diagnosztikai attribútumokkal.",
     "runtime_sensors": "PV-ről és akkumulátorról történő fűtés összesített időtartama.",
@@ -214,7 +222,15 @@
   "toasts": {
     "load_error": "Hiba az adatok betöltésekor: {err}",
     "saved": "Beállítások és naptár elmentve!",
+    "saved_with_pending_changes": "A módosítások mentve. Újabb, még nem mentett változtatások vannak.",
     "save_error": "Mentési hiba: {err}",
+    "backup_exported": "Az órarend biztonsági mentése letöltve.",
+    "backup_imported": "Az órarend betöltve. Mentés és alkalmazás szükséges az aktiválásához.",
+    "backup_import_error": "Nem sikerült betölteni az órarendfájlt: {err}",
+    "backup_error": "Nem sikerült elmenteni az órarendfájlt: {err}",
+    "backup_invalid": "A fájl nem érvényes vagy nem támogatott Hybrid Heating órarend-mentés.",
+    "backup_too_large": "A mentésfájl túl nagy (maximum 5 MB).",
+    "backup_busy": "Mentés közben nem lehet órarendet betölteni.",
     "action_done": "Művelet végrehajtva.",
     "action_error": "Hiba: {err}",
     "holidays_added": "{count} magyar fix ünnepnap hozzáadva.",
