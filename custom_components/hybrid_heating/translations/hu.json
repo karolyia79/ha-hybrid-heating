@@ -51,7 +51,7 @@
           "ac_min_off_minutes": "Klíma minimum pihenőidő (perc)",
           "summer_outdoor_cutoff": "Nyári leállási külső hőmérséklet",
           "pump_antiseize_enabled": "Heti szivattyú-megjáratás (anti-seize)",
-          "window_open_delay_sec": "Ablaknyitás szüneteltetési késleltetés (mp)",
+          "window_open_delay_sec": "Ablak bezárása utáni újraindítási késleltetés (0–60 mp)",
           "enable_diagnostics": "Diagnosztikai entitások és történet mentése (Recorder)"
         }
       }
@@ -104,7 +104,7 @@
           "ac_min_off_minutes": "Klíma minimum pihenőidő (perc)",
           "summer_outdoor_cutoff": "Nyári leállási külső hőmérséklet",
           "pump_antiseize_enabled": "Heti szivattyú-megjáratás (anti-seize)",
-          "window_open_delay_sec": "Ablaknyitás szüneteltetési késleltetés (mp)",
+          "window_open_delay_sec": "Ablak bezárása utáni újraindítási késleltetés (0–60 mp)",
           "enable_diagnostics": "Diagnosztikai entitások és történet mentése (Recorder)"
         }
       }
@@ -117,6 +117,23 @@
       },
       "auto_away_enabled": {
         "name": "Auto-Away"
+      }
+    },
+    "select": {
+      "control_mode": {
+        "name": "Fűtési vezérlési mód",
+        "state": {
+          "automatic": "Automatikus",
+          "comfort": "Komfortfűtés",
+          "paused": "Szüneteltetve"
+        }
+      },
+      "season_profile": {
+        "name": "Szezonális órarend",
+        "state": {
+          "winter": "Téli",
+          "summer": "Nyári"
+        }
       }
     },
     "binary_sensor": {
@@ -147,6 +164,35 @@
           "frost_protection_only": "Fagyvédelem aktív",
           "standby": "Készenlét"
         }
+      },
+      "system_summary": {
+        "name": "Fűtési rendszer összefoglaló",
+        "state": {
+          "paused": "Szüneteltetve",
+          "summer_standby": "Nyári készenlét",
+          "sensor_fault": "Szenzorhiba",
+          "buffer_overheat_cooling": "Puffer vészhűtés",
+          "pure_pv_heating": "Direkt PV fűtés",
+          "battery_heating": "Akkumulátoros klímafűtés",
+          "fancoil_heating": "Puffer + fancoil fűtés",
+          "away_eco_heating": "Távolléti / nyaralás Eco",
+          "bivalent_comfort_heating": "Bivalens klíma komfort",
+          "min_temp_fallback_heating": "Minimum hőfok pótfűtés",
+          "frost_protection_only": "Fagyvédelem",
+          "standby": "Készenlét"
+        }
+      },
+      "pv_runtime": {
+        "name": "PV-fűtési idő"
+      },
+      "battery_runtime": {
+        "name": "Akkumulátoros fűtési idő"
+      },
+      "pv_energy_estimate": {
+        "name": "Becsült PV-fűtési energia"
+      },
+      "battery_energy_estimate": {
+        "name": "Becsült akkumulátoros fűtési energia"
       },
       "pv_coverage": {
         "name": "PV fedezet"

@@ -1,11 +1,11 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
-PLATFORMS = ["switch", "binary_sensor", "sensor"]
+PLATFORMS = ["switch", "binary_sensor", "sensor", "select"]
 
 # Core entities
 CONF_BUFFER_TEMP = "buffer_temp_sensor"
@@ -74,7 +74,7 @@ DEFAULT_FROST_TEMP = 16.0
 DEFAULT_AC_MIN_RUN_MIN = 15
 DEFAULT_AC_MIN_OFF_MIN = 10
 DEFAULT_SUMMER_CUTOFF = 18.0
-DEFAULT_WINDOW_DELAY_SEC = 120
+DEFAULT_WINDOW_DELAY_SEC = 10
 
 # Modes (canonical translation keys)
 MODE_PAUSED = "paused"
@@ -89,6 +89,15 @@ MODE_BIVALENT_COMFORT = "bivalent_comfort_heating"
 MODE_MIN_TEMP_FALLBACK = "min_temp_fallback_heating"
 MODE_FROST_ONLY = "frost_protection_only"
 MODE_STANDBY = "standby"
+
+CONTROL_MODE_AUTO = "automatic"
+CONTROL_MODE_COMFORT = "comfort"
+CONTROL_MODE_PAUSED = "paused"
+CONTROL_MODES = [CONTROL_MODE_AUTO, CONTROL_MODE_COMFORT, CONTROL_MODE_PAUSED]
+
+SEASON_WINTER = "winter"
+SEASON_SUMMER = "summer"
+SEASONS = [SEASON_WINTER, SEASON_SUMMER]
 
 ALL_MODES = [
     MODE_PAUSED,

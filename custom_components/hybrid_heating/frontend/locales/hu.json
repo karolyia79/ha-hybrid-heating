@@ -37,7 +37,23 @@
     "schedule": "Órarend (1–4 hét)",
     "special": "Különleges napok / Nyaralás",
     "templates": "Egyedi sablonok",
-    "devices": "Eszközök & Szobák"
+    "devices": "Eszközök & Szobák",
+    "help": "Működés és entitások"
+  },
+  "reasons": {
+    "sensor_fault": "Egy kötelező hőmérséklet-érzékelő nem érhető el.",
+    "buffer_overheat": "Aktív a puffertúlmelegedés elleni védelem.",
+    "frost_protection": "A helyiségenkénti fagyvédelem felülírja a normál működést.",
+    "manual_pause": "A normál fűtés kézzel szünetel; a biztonsági védelmek működnek.",
+    "summer_standby": "A külső hőmérséklet meghaladja a nyári leállási küszöböt.",
+    "manual_comfort": "A komfortfűtés órarend szerint működik PV- vagy akku-feltétel nélkül.",
+    "pv_surplus": "A rendelkezésre álló PV-felesleg eléri a fűtési küszöböt.",
+    "battery_available": "Az akkumulátor töltöttsége meghaladja a merítési küszöböt.",
+    "buffer_ready": "A puffer és a visszatérő hőmérséklet lehetővé teszi a fancoil-fűtést.",
+    "away_or_vacation": "A távolléti mód vagy a nyaralási órarend aktív.",
+    "mild_outdoor": "A külső körülmények bivalens komfortfűtést tesznek lehetővé.",
+    "indoor_below_minimum": "A belső hőmérséklet a beállított minimum alatt van.",
+    "no_heating_demand": "Jelenleg nincs órarend szerinti fűtési igény."
   },
   "modes": {
     "paused": "Szüneteltetve (Főkapcsoló KI)",
@@ -64,6 +80,12 @@
   },
   "live": {
     "snapshot_title": "Rendszer pillanatkép (Recorder-mentes élő WebSocket nézet)",
+    "mode_reason": "Miért ez az üzemmód?",
+    "active_season": "Aktív órarend",
+    "pv_runtime": "PV-fűtési idő",
+    "battery_runtime": "Akkumulátoros fűtési idő",
+    "pv_energy_estimate": "Becsült PV-energia",
+    "battery_energy_estimate": "Becsült akkumulátoros energia",
     "buffer": "Puffer",
     "return_water": "Visszatérő",
     "buffer_delta": "Puffer ΔT (leállás óta)",
@@ -92,9 +114,13 @@
     "col_state": "Állapot / Védelem",
     "prot_frost": "Fagyvédelem",
     "prot_window": "Ablak nyitva",
+    "prot_sensor_fault": "Érzékelő nem elérhető",
     "prot_cooling": "Hűtés védett"
   },
   "schedule": {
+    "season_profile": "Szerkesztett profil",
+    "winter_profile": "Téli",
+    "summer_profile": "Nyári",
     "no_devices": "Nincs konfigurált eszköz.",
     "cycle_title": "Ismétlési ciklus beállítása",
     "cycle_length": "Ciklus hossza",
@@ -138,7 +164,10 @@
   },
   "templates": {
     "title": "Egyedi 24 órás sablonok (pl. Home Office, Vendégek)",
-    "name_placeholder": "Új sablon neve..."
+    "name_placeholder": "Új sablon neve...",
+    "quick_fill": "Gyors sávkitöltés:",
+    "from": "Kezdőóra",
+    "to": "Záróóra"
   },
   "devices": {
     "title": "Eszközök, szobahőmérők (fagyvédelem), ablakérzékelők és PV-prioritás",
@@ -148,7 +177,36 @@
     "col_enabled": "Engedélyezve",
     "col_priority": "PV prioritás",
     "col_room_sensor": "Külső szobahőmérő (fagyvédelemhez)",
-    "col_window_sensor": "Ablak/ajtó szenzor (opcionális)"
+    "col_window_sensor": "Ablak-/ajtóérzékelők (opcionális)",
+    "window_sensor_hint": "Bármely nyitott érzékelő azonnal szünetelteti a fűtést. Csak akkor indul újra, ha minden hozzárendelt érzékelő a beállított késleltetésig zárva marad."
+  },
+  "help": {
+    "title": "A rendszer működése",
+    "description": "A Hibrid Fűtésvezérlő az órarend, a pufferhőmérsékletek, a PV-felesleg, az akkumulátor töltöttsége, a külső hőmérséklet és a biztonsági korlátok alapján választ fűtési módot. Komfort módban az órarend szerinti fűtés PV- vagy akku-feltétel nélkül működik. Szüneteltetéskor a normál fűtés leáll, de a fagy- és túlmelegedés-védelem aktív marad.",
+    "reason_title": "Üzemmód-magyarázat",
+    "entities_title": "Létrehozott entitások",
+    "entity_control_mode": "Fűtési vezérlési mód",
+    "entity_season_profile": "Szezonális órarend",
+    "entity_summary_sensor": "Fűtési rendszer összefoglaló",
+    "entity_mode_sensor": "Üzemmód",
+    "entity_runtime_sensors": "PV- és akkumulátoros fűtési idő",
+    "entity_energy_sensors": "PV- és akkumulátoros energia-becslés",
+    "entity_switches": "Automatikavezérlők",
+    "entity_away_binary": "Távollét állapota",
+    "entity_optional_sensors": "PV-fedezet, puffer DeltaT és PV-klímalépcső szenzorok",
+    "entity_optional_binary_sensors": "Fagyvédelem és puffer-túlmelegedés állapota",
+    "core_entities": "Mindig elérhető",
+    "optional_entities": "Csak bekapcsolt diagnosztikánál",
+    "mode_select": "Automatikus, komfortfűtés vagy szüneteltetett működés választása.",
+    "season_select": "Váltás a külön elmentett téli és nyári órarend között.",
+    "summary_sensor": "Aktuális mód, fő hőmérsékletek, teljesítmények, védelmi állapotok és működési idők.",
+    "mode_sensor": "Aktuális üzemmód diagnosztikai attribútumokkal.",
+    "runtime_sensors": "PV-ről és akkumulátorról történő fűtés összesített időtartama.",
+    "energy_sensors": "A beállított klímafogyasztásból és a fűtési időből becsült érték; nem mérőóra-adat.",
+    "switches": "Fő automatika- és Auto-Away-vezérlés.",
+    "away_sensor": "Jelzi, hogy aktív-e az Auto-Away mód.",
+    "diagnostics": "Diagnosztikai mérések és PV-lépcsőzés.",
+    "safety_sensors": "Opcionális fagyvédelmi és puffer-túlmelegedési bináris szenzorok."
   },
   "save_bar": {
     "unsaved": "Mentetlen módosításaid vannak a naptárban / eszközbeállításokban."

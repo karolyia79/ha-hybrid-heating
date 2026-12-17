@@ -17,7 +17,9 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
   * `custom_components/hybrid_heating/strings.json` — canonical English source
   * `custom_components/hybrid_heating/translations/en.json` — English
   * `custom_components/hybrid_heating/translations/hu.json` — Hungarian (Magyar)
-  * All switches, binary sensors, and diagnostic sensors use `_attr_has_entity_name = True` and `_attr_translation_key`, including `SensorDeviceClass.ENUM` translated operating mode states.
+  * Native selectors provide automatic/comfort/paused control and the active winter/summer schedule.
+  * The operating-mode and heating-system summary sensors are always available; optional diagnostic entities remain controlled by the diagnostics setting.
+  * Entities use `_attr_has_entity_name = True` and `_attr_translation_key`, including translated enum states.
 * **Sidebar Panel UI (Dictionary-Based):**
   * `custom_components/hybrid_heating/frontend/locales/en.json` — English UI dictionary
   * `custom_components/hybrid_heating/frontend/locales/hu.json` — Hungarian UI dictionary
@@ -36,6 +38,9 @@ Multilanguage Home Assistant custom integration for automating hybrid heating sy
 * **Auto-Away (17:00+ buffer ΔT + optional presence):** Steps active ACs down to eco temp when no fire was lit; clears automatically on firing or manual override.
 * **Per-Room Frost Protection (hard min `16 °C`):** Uses external room temperature sensors per device and overrides all other schedules/states.
 * **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates).
+* **Seasonal Schedules:** Independently saved winter and summer cycles, templates, and special days, selected from Home Assistant or the panel.
+* **Window/Door Protection:** Multiple sensors per device; any open sensor pauses the device after a configurable 0–60 second delay.
+* **Mode Insight & Statistics:** The system summary explains the active mode and exposes key live values; cumulative PV/battery heating time and estimated energy sensors are recorded. Energy is estimated from configured per-AC wattage, not a meter reading.
 * **Protections:** Compressor short-cycle guard, summer/`cool` mode protection, weekly pump anti-seize, optional window-open pause, restart-safe runtime state persistence, sensor fault fail-safe.
 * **Recorder-Friendly:** By default, only Auto-Away state is recorded; live view runs over WebSocket with zero DB overhead. Full diagnostic entities can be toggled on/off in Options.
 

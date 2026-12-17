@@ -8,6 +8,7 @@ import logging
 import time
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.storage import Store
@@ -52,6 +53,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # Persistent switches & runtime flags
         self.automation_enabled: bool = True
+        self.control_mode: str = CONTROL_MODE_AUTO
         self.auto_away_enabled: bool = True
         self._battery_can_discharge: bool = False
         self._away_active: bool = False
@@ -75,7 +77,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # Per-device tracking
         self._frost_active: dict[str, bool] = {}
-        self._window_open_since: dict[str, float] = {}
+        self._window_closed_since: dict[str, float] = {}
         self._window_paused: dict[str, bool] = {}
         self._ac_last_on_ts: dict[str, float] = {}
         self._ac_last_off_ts: dict[str, float] = {}
@@ -84,16 +86,45 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         self.current_mode: str = MODE_STANDBY
         self._last_saved_snapshot: dict[str, Any] = {}
+        self._mode_runtime_seconds: dict[str, float] = {"pv": 0.0, "battery": 0.0}
+        self._mode_energy_kwh: dict[str, float] = {"pv": 0.0, "battery": 0.0}
+        self._stats_last_update: float | None = None
+        self._stats_last_mode: str | None = None
+        self._stats_last_power_watts = 0.0
+        self._stats_last_persist = time.monotonic()
+        self._active_notifications: dict[str, str] = {}
+        self._notifications_initialized = False
 
     async def async_initialize(self) -> None:
         await self.schedule.async_load()
         saved = await self._state_store.async_load()
         if isinstance(saved, dict):
             self.automation_enabled = bool(saved.get("automation_enabled", True))
+            saved_mode = saved.get("control_mode")
+            self.control_mode = (
+                saved_mode
+                if saved_mode in CONTROL_MODES
+                else (CONTROL_MODE_AUTO if self.automation_enabled else CONTROL_MODE_PAUSED)
+            )
+            self.automation_enabled = self.control_mode != CONTROL_MODE_PAUSED
             self.auto_away_enabled = bool(saved.get("auto_away_enabled", True))
             self._battery_can_discharge = bool(saved.get("battery_can_discharge", False))
             self._away_active = bool(saved.get("away_active", False))
             self._away_suppressed_date = saved.get("away_suppressed_date")
+            stats = saved.get("mode_runtime_seconds", {})
+            energy_stats = saved.get("mode_energy_kwh", {})
+            if isinstance(stats, dict):
+                for key in self._mode_runtime_seconds:
+                    try:
+                        self._mode_runtime_seconds[key] = max(0.0, float(stats.get(key, 0.0)))
+                    except (TypeError, ValueError):
+                        continue
+            if isinstance(energy_stats, dict):
+                for key in self._mode_energy_kwh:
+                    try:
+                        self._mode_energy_kwh[key] = max(0.0, float(energy_stats.get(key, 0.0)))
+                    except (TypeError, ValueError):
+                        continue
             bmin = saved.get("buffer_min_since_stop")
             self._buffer_min_since_stop = float(bmin) if bmin is not None else None
             lp = saved.get("last_pump_run_ts")
@@ -104,6 +135,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     async def _async_persist_runtime(self) -> None:
         snapshot = {
             "automation_enabled": self.automation_enabled,
+            "control_mode": self.control_mode,
             "auto_away_enabled": self.auto_away_enabled,
             "battery_can_discharge": self._battery_can_discharge,
             "away_active": self._away_active,
@@ -111,9 +143,37 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "buffer_min_since_stop": self._buffer_min_since_stop,
             "last_pump_run_ts": round(self._last_pump_run_ts, 0),
         }
+        now = time.monotonic()
+        if (
+            now - self._stats_last_persist >= 900
+            or "mode_runtime_seconds" not in self._last_saved_snapshot
+            or "mode_energy_kwh" not in self._last_saved_snapshot
+        ):
+            snapshot["mode_runtime_seconds"] = {
+                key: round(value, 1)
+                for key, value in self._mode_runtime_seconds.items()
+            }
+            snapshot["mode_energy_kwh"] = {
+                key: round(value, 4)
+                for key, value in self._mode_energy_kwh.items()
+            }
+            self._stats_last_persist = now
+        elif (
+            "mode_runtime_seconds" in self._last_saved_snapshot
+            and "mode_energy_kwh" in self._last_saved_snapshot
+        ):
+            snapshot["mode_runtime_seconds"] = self._last_saved_snapshot["mode_runtime_seconds"]
+            snapshot["mode_energy_kwh"] = self._last_saved_snapshot["mode_energy_kwh"]
         if snapshot != self._last_saved_snapshot:
             self._last_saved_snapshot = snapshot
             await self._state_store.async_save(snapshot)
+
+    def set_control_mode(self, mode: str) -> None:
+        if mode not in CONTROL_MODES:
+            raise ValueError(f"Unknown control mode: {mode}")
+        self.control_mode = mode
+        self.automation_enabled = mode != CONTROL_MODE_PAUSED
+        self.reset_applied_keys()
 
     def clear_away_for_today(self) -> None:
         today_str = dt_util.now().date().isoformat()
@@ -256,24 +316,30 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     def _update_window_states(self, all_devices: list[str], now: float, delay_sec: float) -> None:
         for dev_id in all_devices:
             dcfg = self.schedule.get_device_config(dev_id)
-            win_ent = dcfg.get("window_sensor")
-            if not win_ent:
-                self._window_open_since.pop(dev_id, None)
+            window_sensors = dcfg.get("window_sensors", [])
+            if not window_sensors and dcfg.get("window_sensor"):
+                window_sensors = [dcfg["window_sensor"]]
+            if not window_sensors:
+                self._window_closed_since.pop(dev_id, None)
                 self._window_paused[dev_id] = False
                 continue
-            st = self.hass.states.get(win_ent)
-            if not st or st.state in ("unknown", "unavailable"):
-                self._window_open_since.pop(dev_id, None)
-                self._window_paused[dev_id] = False
-                continue
-            is_open = st.state == "on"
+            is_open = any(
+                (st := self.hass.states.get(entity_id)) is not None and st.state == "on"
+                for entity_id in window_sensors
+            )
             if is_open:
-                if dev_id not in self._window_open_since:
-                    self._window_open_since[dev_id] = now
-                self._window_paused[dev_id] = (now - self._window_open_since[dev_id]) >= delay_sec
+                self._window_closed_since.pop(dev_id, None)
+                self._window_paused[dev_id] = True
             else:
-                self._window_open_since.pop(dev_id, None)
-                self._window_paused[dev_id] = False
+                if self._window_paused.get(dev_id, False):
+                    if dev_id not in self._window_closed_since:
+                        self._window_closed_since[dev_id] = now
+                    if (now - self._window_closed_since[dev_id]) >= delay_sec:
+                        self._window_paused[dev_id] = False
+                        self._window_closed_since.pop(dev_id, None)
+                else:
+                    self._window_closed_since.pop(dev_id, None)
+                    self._window_paused[dev_id] = False
 
     def _update_frost_states(self, all_devices: list[str], frost_temp: float) -> dict[str, dict[str, Any]]:
         info: dict[str, dict[str, Any]] = {}
@@ -385,7 +451,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         soc = self._get_float(self.cfg[CONF_BATTERY_SOC]) or 0.0
 
         frost_temp = max(16.0, float(self.cfg.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP)))
-        window_delay = float(self.cfg.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_DELAY_SEC))
+        window_delay = min(
+            60.0,
+            max(0.0, float(self.cfg.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_DELAY_SEC))),
+        )
         summer_cutoff = float(self.cfg.get(CONF_SUMMER_CUTOFF, DEFAULT_SUMMER_CUTOFF))
 
         slots = {dev: self.schedule.resolve_device_slot(dev, now_local) for dev in all_devices}
@@ -397,18 +466,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         pump_state = self.hass.states.get(pump_id)
         pump_currently_on = pump_state is not None and pump_state.state == "on"
+        any_fc_frost = any(frost_info[fc]["frost"] for fc in fancoils)
         if pump_currently_on:
             self._last_pump_run_ts = now_ts
-
-        if not self.automation_enabled:
-            self.current_mode = MODE_PAUSED
-            await self._async_persist_runtime()
-            return self._build_status(
-                slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
-                pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
-                cycle_week, cycle_day, active_special, sensor_fault=False,
-                outdoor_temp_source=outdoor_temp_source,
-            )
 
         if buffer_temp is None or return_temp is None:
             _LOGGER.warning("Buffer or return temperature sensor unavailable; holding last safe state.")
@@ -446,16 +506,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             await self._set_switch(pump_id, True)
             pump_currently_on = True
 
-        if self._summer_standby:
-            self.current_mode = MODE_SUMMER_STANDBY
-            await self._async_persist_runtime()
-            return self._build_status(
-                slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
-                pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
-                cycle_week, cycle_day, active_special, sensor_fault=False,
-                outdoor_temp_source=outdoor_temp_source,
-            )
-
         buf_min = float(self.cfg.get(CONF_BUFFER_MIN, DEFAULT_BUFFER_MIN))
         buf_max_safety = float(self.cfg.get(CONF_BUFFER_MAX_SAFETY, DEFAULT_BUFFER_MAX_SAFETY))
         ret_min = float(self.cfg.get(CONF_RETURN_MIN, DEFAULT_RETURN_MIN))
@@ -468,6 +518,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         soc_start = float(self.cfg.get(CONF_SOC_START, DEFAULT_SOC_START))
         soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
         solar_pauses_fancoil = bool(self.cfg.get(CONF_SOLAR_PAUSES_FANCOIL, True))
+        normal_heating_allowed = (
+            self.control_mode != CONTROL_MODE_PAUSED and not self._summer_standby
+        )
 
         outdoor_bivalent = float(self.cfg.get(CONF_OUTDOOR_BIVALENT, DEFAULT_OUTDOOR_BIVALENT))
         indoor_min_temp = float(self.cfg.get(CONF_INDOOR_MIN_TEMP, DEFAULT_INDOOR_MIN_TEMP))
@@ -503,7 +556,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
         )
 
-        if not self._pure_pv_active:
+        if self.control_mode != CONTROL_MODE_AUTO or not normal_heating_allowed:
+            self._pure_pv_active = False
+            self._pure_pv_stage = 0
+            self._pv_on_since = None
+            self._pv_off_since = None
+        elif not self._pure_pv_active:
             if supported_ac_count > 0:
                 if self._pv_on_since is None:
                     self._pv_on_since = now
@@ -570,7 +628,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # 4. Battery discharge heating
         self._battery_heating_active = (
-            (not self._pure_pv_active)
+            normal_heating_allowed
+            and self.control_mode == CONTROL_MODE_AUTO
+            and (not self._pure_pv_active)
             and self._battery_can_discharge
             and (soc > soc_stop)
             and (not self._away_active)
@@ -580,12 +640,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         )
 
         solar_priority_active = (
-            (self._pure_pv_active or self._battery_heating_active)
+            normal_heating_allowed
+            and self.control_mode == CONTROL_MODE_AUTO
+            and (self._pure_pv_active or self._battery_heating_active)
             and (not self._buffer_overheat)
         )
 
         # 5. Buffer + Pump + Fancoil
-        any_fc_frost = any(frost_info[fc]["frost"] for fc in fancoils)
         pause_fancoil_for_solar = solar_priority_active and solar_pauses_fancoil and (not any_fc_frost)
 
         pump_running = pump_currently_on
@@ -593,6 +654,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if self._buffer_overheat:
                 await self._set_switch(pump_id, True)
                 pump_running = True
+            elif not normal_heating_allowed and not any_fc_frost:
+                await self._set_switch(pump_id, False)
+                pump_running = False
             elif pause_fancoil_for_solar or buffer_temp < buf_min:
                 await self._set_switch(pump_id, False)
                 pump_running = False
@@ -625,6 +689,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     any_fancoil_heating = True
                 elif win_paused:
                     await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
+                elif not normal_heating_allowed:
+                    await self._apply_climate(fc, "off", None, "fc_control_paused", force=True, respect_cooling=False)
                 elif slot["on"]:
                     cmd_key = f"fc_sched:{slot['slot_key']}"
                     await self._apply_climate(
@@ -640,6 +706,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         if self._buffer_overheat:
             ac_mode_group = MODE_BUFFER_OVERHEAT
+            self._min_temp_active = False
+        elif not normal_heating_allowed:
+            ac_mode_group = MODE_STANDBY
+            self._min_temp_active = False
+        elif self.control_mode == CONTROL_MODE_COMFORT:
+            if any_vacation or self._away_active:
+                ac_mode_group = MODE_AWAY_ECO
+            elif fancoil_water_ready and any_fancoil_heating:
+                ac_mode_group = MODE_FANCOIL
+            else:
+                ac_mode_group = MODE_BIVALENT_COMFORT
             self._min_temp_active = False
         elif self._pure_pv_active:
             ac_mode_group = MODE_PURE_PV
@@ -761,8 +838,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             elif not want_on and was_heating:
                 self._ac_last_off_ts[ac] = time.monotonic()
 
-        if any_ac_frost and ac_mode_group == MODE_STANDBY:
+        if self._buffer_overheat:
+            self.current_mode = MODE_BUFFER_OVERHEAT
+        elif any_ac_frost or any_fc_frost:
             self.current_mode = MODE_FROST_ONLY
+        elif self.control_mode == CONTROL_MODE_PAUSED:
+            self.current_mode = MODE_PAUSED
+        elif self._summer_standby:
+            self.current_mode = MODE_SUMMER_STANDBY
         else:
             self.current_mode = ac_mode_group
 
@@ -799,10 +882,24 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         devices_live = {}
         for dev_id, slot in slots.items():
             st = self.hass.states.get(dev_id)
+            device_config = self.schedule.get_device_config(dev_id)
+            configured_window_sensors = device_config.get("window_sensors", [])
+            if not configured_window_sensors and device_config.get("window_sensor"):
+                configured_window_sensors = [device_config["window_sensor"]]
+            window_sensor_fault = any(
+                (window_state := self.hass.states.get(sensor_id)) is None
+                or window_state.state in ("unknown", "unavailable")
+                for sensor_id in configured_window_sensors
+            )
             devices_live[dev_id] = {
                 "friendly_name": st.attributes.get("friendly_name", dev_id) if st else dev_id,
-                "type": self.schedule.get_device_config(dev_id).get("type", "unknown"),
+                "type": device_config.get("type", "unknown"),
                 "hvac_mode": st.state if st else "unavailable",
+                "active_heating": (
+                    st.attributes.get("hvac_action") == "heating"
+                    if st and "hvac_action" in st.attributes
+                    else bool(st and st.state == "heat")
+                ),
                 "current_target": st.attributes.get("temperature") if st else None,
                 "enabled": slot["enabled"],
                 "scheduled_on": slot["on"],
@@ -811,12 +908,32 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "frost_active": frost_info.get(dev_id, {}).get("frost", False),
                 "room_temp": frost_info.get(dev_id, {}).get("temp"),
                 "room_sensor_fault": frost_info.get(dev_id, {}).get("fault", False),
+                "window_sensor_fault": window_sensor_fault,
                 "window_paused": self._window_paused.get(dev_id, False),
                 "cooling_protected": self._is_climate_in_cooling(dev_id),
             }
+        active_ac_count = sum(
+            1
+            for device in devices_live.values()
+            if device["type"] == "ac" and device["active_heating"]
+        )
+        runtime_mode = None
+        if active_ac_count and self.current_mode == MODE_PURE_PV:
+            runtime_mode = "pv"
+        elif active_ac_count and self.current_mode == MODE_BATTERY:
+            runtime_mode = "battery"
+        estimated_watts = (
+            active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+            if runtime_mode
+            else 0.0
+        )
+        self._update_mode_statistics(runtime_mode, estimated_watts)
 
-        return {
+        status = {
             "mode": self.current_mode,
+            "control_mode": self.control_mode,
+            "season_profile": self.schedule.active_season,
+            "mode_reason": self._get_mode_reason(sensor_fault),
             "automation_enabled": self.automation_enabled,
             "auto_away_enabled": self.auto_away_enabled,
             "away_active": self._away_active,
@@ -844,5 +961,133 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "cycle_week": cycle_week,
             "cycle_day": cycle_day,
             "active_special": active_special["name"] if active_special else None,
+            "pv_runtime_hours": round(self._mode_runtime_seconds["pv"] / 3600, 2),
+            "battery_runtime_hours": round(self._mode_runtime_seconds["battery"] / 3600, 2),
+            "pv_estimated_energy_kwh": round(self._mode_energy_kwh["pv"], 4),
+            "battery_estimated_energy_kwh": round(self._mode_energy_kwh["battery"], 4),
             "devices": devices_live,
         }
+        self.hass.async_create_task(self._sync_notifications(status))
+        return status
+
+    def _get_mode_reason(self, sensor_fault: bool) -> str:
+        if sensor_fault:
+            return "sensor_fault"
+        if self._buffer_overheat:
+            return "buffer_overheat"
+        if self.current_mode == MODE_FROST_ONLY:
+            return "frost_protection"
+        if self.control_mode == CONTROL_MODE_PAUSED:
+            return "manual_pause"
+        if self._summer_standby:
+            return "summer_standby"
+        if (
+            self.control_mode == CONTROL_MODE_COMFORT
+            and self.current_mode == MODE_BIVALENT_COMFORT
+        ):
+            return "manual_comfort"
+        return {
+            MODE_PURE_PV: "pv_surplus",
+            MODE_BATTERY: "battery_available",
+            MODE_FANCOIL: "buffer_ready",
+            MODE_AWAY_ECO: "away_or_vacation",
+            MODE_BIVALENT_COMFORT: "mild_outdoor",
+            MODE_MIN_TEMP_FALLBACK: "indoor_below_minimum",
+            MODE_STANDBY: "no_heating_demand",
+            MODE_PAUSED: "manual_pause",
+            MODE_SUMMER_STANDBY: "summer_standby",
+            MODE_SENSOR_FAULT: "sensor_fault",
+            MODE_BUFFER_OVERHEAT: "buffer_overheat",
+        }.get(self.current_mode, "no_heating_demand")
+
+    def _update_mode_statistics(self, runtime_mode: str | None, active_power_watts: float) -> None:
+        now = time.monotonic()
+        previous_mode = self._stats_last_mode
+        if self._stats_last_update is not None:
+            elapsed = min(max(now - self._stats_last_update, 0.0), 90.0)
+            if previous_mode == "pv":
+                self._mode_runtime_seconds["pv"] += elapsed
+                self._mode_energy_kwh["pv"] += (
+                    self._stats_last_power_watts * elapsed / 3_600_000
+                )
+            elif previous_mode == "battery":
+                self._mode_runtime_seconds["battery"] += elapsed
+                self._mode_energy_kwh["battery"] += (
+                    self._stats_last_power_watts * elapsed / 3_600_000
+                )
+        self._stats_last_update = now
+        mode_changed = self._stats_last_mode != runtime_mode
+        self._stats_last_mode = runtime_mode
+        self._stats_last_power_watts = active_power_watts
+        if (
+            mode_changed
+            or now - self._stats_last_persist >= 900
+            or "mode_runtime_seconds" not in self._last_saved_snapshot
+            or "mode_energy_kwh" not in self._last_saved_snapshot
+        ):
+            self._stats_last_persist = now - 901
+            self.hass.async_create_task(self._async_persist_runtime())
+
+    async def _sync_notifications(self, status: dict[str, Any]) -> None:
+        is_hungarian = (self.hass.config.language or "en").lower().startswith("hu")
+        title = "Hibrid fűtésvezérlő" if is_hungarian else "Hybrid Heating Controller"
+        desired: dict[str, str] = {}
+        if status["sensor_fault"]:
+            desired["sensor_fault"] = (
+                "A puffertartály vagy a visszatérő ág hőmérséklet-érzékelője nem érhető el."
+                if is_hungarian
+                else "The buffer or return-water temperature sensor is unavailable."
+            )
+        if status["buffer_overheat"]:
+            desired["buffer_overheat"] = (
+                f"Puffertúlmelegedés-védelem aktív ({status['buffer_temp']} °C)."
+                if is_hungarian
+                else f"Buffer overheat protection is active ({status['buffer_temp']} °C)."
+            )
+        unavailable = [
+            device["friendly_name"]
+            for device in status["devices"].values()
+            if device["hvac_mode"] in ("unknown", "unavailable")
+        ]
+        if unavailable:
+            desired["unavailable_devices"] = (
+                ("Nem elérhető fűtőeszközök: " if is_hungarian else "Unavailable heating devices: ")
+                + ", ".join(unavailable)
+            )
+        sensor_issues = [
+            device["friendly_name"]
+            for device in status["devices"].values()
+            if device["room_sensor_fault"] or device["window_sensor_fault"]
+        ]
+        if sensor_issues:
+            desired["room_sensor_fault"] = (
+                (
+                    "Helyiségi hőmérő vagy ablak-/ajtóérzékelő nem érhető el: "
+                    if is_hungarian
+                    else "Room temperature or window/door sensor unavailable: "
+                )
+                + ", ".join(sensor_issues)
+            )
+
+        for key, message in desired.items():
+            if self._active_notifications.get(key) != message:
+                persistent_notification.async_create(
+                    self.hass,
+                    message,
+                    title=title,
+                    notification_id=f"{DOMAIN}_{self.entry_id}_{key}",
+                )
+                self._active_notifications[key] = message
+        notification_keys = {
+            "sensor_fault",
+            "buffer_overheat",
+            "unavailable_devices",
+            "room_sensor_fault",
+        }
+        stale = set(self._active_notifications) - set(desired)
+        if not self._notifications_initialized:
+            stale.update(notification_keys - set(desired))
+            self._notifications_initialized = True
+        for key in stale:
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{self.entry_id}_{key}")
+            self._active_notifications.pop(key, None)
