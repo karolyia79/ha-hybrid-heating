@@ -722,7 +722,6 @@ class HybridHeatingPanel extends HTMLElement {
                 <th>${esc(this.t("devices.col_enabled"))}</th>
                 <th>${esc(this.t("devices.col_priority"))}</th>
                 <th>${esc(this.t("devices.col_room_sensor"))}</th>
-                <th>${esc(this.t("devices.col_temperature_source"))}</th>
                 <th>${esc(this.t("devices.col_window_sensor"))}</th>
               </tr>
             </thead>
@@ -741,12 +740,6 @@ class HybridHeatingPanel extends HTMLElement {
                     <select data-dev-room="${esc(eid)}" style="max-width:260px">
                       <option value="">${esc(this.t("none_selected"))}</option>
                       ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.room_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
-                    </select>
-                  </td>
-                  <td>
-                    <select data-dev-temp-source="${esc(eid)}" style="max-width:220px">
-                      <option value="thermostat" ${d.temperature_source !== "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_thermostat"))}</option>
-                      <option value="room" ${d.temperature_source === "room" ? "selected" : ""}>${esc(this.t("devices.temperature_source_room"))}</option>
                     </select>
                   </td>
                   <td>
@@ -953,12 +946,6 @@ class HybridHeatingPanel extends HTMLElement {
     r.querySelectorAll("[data-dev-room]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         this._schedule.devices[sel.dataset.devRoom].room_temp_sensor = e.target.value;
-        this._markDirty(); this._render();
-      })
-    );
-    r.querySelectorAll("[data-dev-temp-source]").forEach((sel) =>
-      sel.addEventListener("change", (e) => {
-        this._schedule.devices[sel.dataset.devTempSource].temperature_source = e.target.value;
         this._markDirty(); this._render();
       })
     );
