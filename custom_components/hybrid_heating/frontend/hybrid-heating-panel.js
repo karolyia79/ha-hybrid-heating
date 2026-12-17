@@ -1,0 +1,956 @@
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel */
+
+const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function getNested(obj, path) {
+  if (!obj) return undefined;
+  return path.split(".").reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
+}
+
+class HybridHeatingPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._panel = null;
+    this._lang = null;
+    this._dict = null;
+    this._fallbackDict = null;
+    this._tab = "live";
+    this._data = null;
+    this._schedule = null;
+    this._dirty = false;
+    this._saving = false;
+    this._toast = "";
+    this._selectedDevice = null;
+    this._selectedWeek = "1";
+    this._selectedDay = "mon";
+    this._selectedTemplate = null;
+    this._pollTimer = null;
+    this._loadedOnce = false;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!hass) return;
+    const nextLang = this._detectLanguage(hass);
+    if (nextLang !== this._lang) {
+      this._lang = nextLang;
+      this._loadLocale(nextLang);
+    }
+    if (!this._loadedOnce) {
+      this._loadedOnce = true;
+      this._loadState(true);
+    }
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+  }
+
+  _detectLanguage(hass) {
+    const raw = hass?.locale?.language || hass?.language || navigator.language || "en";
+    return String(raw).split("-")[0].toLowerCase();
+  }
+
+  _staticBase() {
+    return this._panel?.config?.static_url || this._data?.static_url || "/hybrid_heating_static";
+  }
+
+  _versionTag() {
+    return this._panel?.config?.version || this._data?.version || "1.1.0";
+  }
+
+  async _fetchLocaleJson(lang) {
+    const url = `${this._staticBase()}/locales/${encodeURIComponent(lang)}.json?v=${encodeURIComponent(this._versionTag())}`;
+    const resp = await fetch(url, { cache: "no-cache" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.json();
+  }
+
+  async _loadLocale(lang) {
+    try {
+      if (!this._fallbackDict) {
+        this._fallbackDict = await this._fetchLocaleJson("en");
+      }
+    } catch (e) {
+      console.error("Failed to load fallback en.json:", e);
+    }
+
+    if (lang === "en") {
+      this._dict = this._fallbackDict || {};
+      this._render();
+      return;
+    }
+
+    try {
+      this._dict = await this._fetchLocaleJson(lang);
+    } catch (_err) {
+      // Gracefully fall back to English if no locale file exists for the user's HA language
+      this._dict = this._fallbackDict || {};
+    }
+    this._render();
+  }
+
+  t(key, vars = {}) {
+    let text = getNested(this._dict, key);
+    if (text === undefined) text = getNested(this._fallbackDict, key);
+    if (text === undefined) return key;
+    return String(text).replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
+  }
+
+  connectedCallback() {
+    this._render();
+    if (this._hass && !this._loadedOnce) {
+      this._loadedOnce = true;
+      this._loadState(true);
+    }
+    this._pollTimer = setInterval(() => {
+      if (this._tab === "live" && !this._dirty && this._hass) {
+        this._loadState(false);
+      }
+    }, 5000);
+  }
+
+  disconnectedCallback() {
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
+    }
+  }
+
+  async _loadState(overwriteSchedule = false) {
+    if (!this._hass) return;
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/get_state",
+        ...(entryId ? { entry_id: entryId } : {}),
+      });
+      this._data = res;
+      if (overwriteSchedule || !this._schedule) {
+        this._schedule = JSON.parse(JSON.stringify(res.schedule));
+        const devIds = Object.keys(this._schedule.devices || {});
+        if (!this._selectedDevice || !devIds.includes(this._selectedDevice)) {
+          this._selectedDevice = devIds[0] || null;
+        }
+        const tIds = Object.keys(this._schedule.templates || {});
+        if (!this._selectedTemplate || !tIds.includes(this._selectedTemplate)) {
+          this._selectedTemplate = tIds[0] || null;
+        }
+        this._dirty = false;
+      }
+      this._render();
+    } catch (err) {
+      console.error("Hybrid Heating WS error:", err);
+      this._showToast(this.t("toasts.load_error", { err: err.message || err }));
+    }
+  }
+
+  async _saveSchedule() {
+    if (!this._hass || !this._schedule) return;
+    this._saving = true;
+    this._render();
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/save_schedule",
+        ...(entryId ? { entry_id: entryId } : {}),
+        schedule: this._schedule,
+      });
+      this._schedule = JSON.parse(JSON.stringify(res.schedule));
+      if (this._data) this._data.status = res.status;
+      this._dirty = false;
+      this._showToast(this.t("toasts.saved"));
+    } catch (err) {
+      this._showToast(this.t("toasts.save_error", { err: err.message || err }));
+    } finally {
+      this._saving = false;
+      this._render();
+    }
+  }
+
+  async _runAction(action) {
+    if (!this._hass) return;
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/action",
+        ...(entryId ? { entry_id: entryId } : {}),
+        lang: this._lang || "en",
+        action,
+      });
+      if (this._data) {
+        this._data.status = res.status;
+        this._data.schedule = res.schedule;
+      }
+      if (action === "add_hu_holidays") {
+        this._schedule = JSON.parse(JSON.stringify(res.schedule));
+        this._dirty = false;
+        this._showToast(this.t("toasts.holidays_added", { count: res.added || 0 }));
+      } else {
+        this._showToast(this.t("toasts.action_done"));
+      }
+      this._render();
+    } catch (err) {
+      this._showToast(this.t("toasts.action_error", { err: err.message || err }));
+    }
+  }
+
+  _showToast(msg) {
+    this._toast = msg;
+    this._render();
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this._toast = "";
+      this._render();
+    }, 3500);
+  }
+
+  _devName(entityId) {
+    return (
+      this._data?.status?.devices?.[entityId]?.friendly_name ||
+      this._hass?.states?.[entityId]?.attributes?.friendly_name ||
+      entityId
+    );
+  }
+
+  _markDirty() {
+    this._dirty = true;
+  }
+
+  _render() {
+    const root = this.shadowRoot;
+    if (!this._dict && !this._fallbackDict) {
+      root.innerHTML = `<div style="padding:24px;font-family:Roboto,sans-serif;color:var(--primary-text-color,#eee)">Loading...</div>`;
+      return;
+    }
+
+    const status = this._data?.status || {};
+    const sched = this._schedule;
+    const modeLabel = status.mode ? this.t(`modes.${status.mode}`) : this.t("loading");
+
+    root.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          min-height: 100vh;
+          background: var(--primary-background-color, #111);
+          color: var(--primary-text-color, #eee);
+          font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+          box-sizing: border-box;
+        }
+        * { box-sizing: border-box; }
+        .topbar {
+          display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+          padding: 14px 20px;
+          background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+          color: var(--app-header-text-color, #fff);
+        }
+        .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .badge {
+          display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          background: rgba(255,255,255,0.2);
+        }
+        .badge-ok { background: #2e7d32; color: #fff; }
+        .badge-warn { background: #ef6c00; color: #fff; }
+        .badge-err { background: #c62828; color: #fff; }
+        .badge-info { background: #1565c0; color: #fff; }
+        .badge-muted { background: var(--divider-color, #444); color: var(--primary-text-color, #eee); }
+
+        .tabs {
+          display: flex; gap: 4px; padding: 0 16px; overflow-x: auto;
+          background: var(--card-background-color, #1c1c1c);
+          border-bottom: 1px solid var(--divider-color, #333);
+        }
+        .tab {
+          padding: 12px 16px; cursor: pointer; border: none; background: transparent;
+          color: var(--secondary-text-color, #aaa); font-size: 14px; font-weight: 500;
+          border-bottom: 3px solid transparent; white-space: nowrap;
+        }
+        .tab.active {
+          color: var(--primary-color, #03a9f4);
+          border-bottom-color: var(--primary-color, #03a9f4);
+        }
+        .container { max-width: 1280px; margin: 0 auto; padding: 18px; }
+        .card {
+          background: var(--card-background-color, #1e1e1e);
+          border: 1px solid var(--divider-color, #333);
+          border-radius: 12px; padding: 16px; margin-bottom: 16px;
+        }
+        .card h2 { margin: 0 0 12px 0; font-size: 16px; font-weight: 600; }
+        .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+        .stat {
+          background: var(--secondary-background-color, rgba(128,128,128,0.08));
+          border-radius: 8px; padding: 10px 12px;
+        }
+        .stat .lbl { font-size: 11px; color: var(--secondary-text-color, #aaa); text-transform: uppercase; }
+        .stat .val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+        .btn {
+          padding: 8px 14px; border-radius: 8px; border: 1px solid var(--divider-color, #444);
+          background: var(--secondary-background-color, #2a2a2a); color: var(--primary-text-color, #eee);
+          cursor: pointer; font-size: 13px; font-weight: 500;
+        }
+        .btn:hover { filter: brightness(1.12); }
+        .btn-primary { background: var(--primary-color, #03a9f4); color: #fff; border-color: transparent; }
+        .btn-danger { background: #c62828; color: #fff; border-color: transparent; }
+        .btn-ok { background: #2e7d32; color: #fff; border-color: transparent; }
+        .btn-sm { padding: 5px 10px; font-size: 12px; }
+        .pill {
+          padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color, #444);
+          background: transparent; color: var(--primary-text-color, #eee); cursor: pointer; font-size: 13px;
+        }
+        .pill.active { background: var(--primary-color, #03a9f4); color: #fff; border-color: transparent; }
+        input, select {
+          padding: 7px 10px; border-radius: 6px; border: 1px solid var(--divider-color, #555);
+          background: var(--primary-background-color, #111); color: var(--primary-text-color, #eee);
+          font-size: 13px;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--divider-color, #333); }
+        th { color: var(--secondary-text-color, #aaa); font-weight: 600; font-size: 12px; }
+
+        .hour-grid {
+          display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 8px; margin-top: 12px;
+        }
+        .hour-cell {
+          border: 1px solid var(--divider-color, #444); border-radius: 8px; padding: 8px;
+          background: var(--secondary-background-color, rgba(128,128,128,0.06));
+          display: flex; flex-direction: column; gap: 6px;
+        }
+        .hour-cell.off { opacity: 0.55; }
+        .hour-hdr { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; }
+        .hour-cell input[type="number"] { width: 100%; text-align: center; font-weight: 600; }
+        .save-bar {
+          position: sticky; bottom: 12px; z-index: 20;
+          display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+          padding: 12px 16px; border-radius: 10px;
+          background: #1565c0; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+          margin-top: 14px;
+        }
+        .toast {
+          position: fixed; right: 20px; bottom: 20px; z-index: 99;
+          background: #323232; color: #fff; padding: 10px 16px; border-radius: 8px;
+          box-shadow: 0 4px 14px rgba(0,0,0,0.4); font-size: 13px;
+        }
+        label { font-size: 12px; color: var(--secondary-text-color, #aaa); display: flex; flex-direction: column; gap: 4px; }
+        .inline-check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--primary-text-color, #eee); cursor: pointer; }
+      </style>
+
+      <div class="topbar">
+        <h1>
+          <span>${esc(this.t("app_title"))}</span>
+          <span class="badge">${esc(modeLabel)}</span>
+        </h1>
+        <div class="row">
+          <button class="btn ${status.automation_enabled ? "btn-ok" : "btn-danger"}" id="btn-toggle-auto">
+            ${esc(this.t("buttons.automation", { state: status.automation_enabled ? this.t("on") : this.t("off") }))}
+          </button>
+          <button class="btn ${status.auto_away_enabled ? "btn-primary" : ""}" id="btn-toggle-away">
+            ${esc(this.t("buttons.auto_away", { state: status.auto_away_enabled ? this.t("on") : this.t("off") }))}
+          </button>
+          ${status.away_active ? `<button class="btn btn-danger" id="btn-clear-away">${esc(this.t("buttons.clear_away_today"))}</button>` : ""}
+          <button class="btn" id="btn-refresh">${esc(this.t("buttons.refresh"))}</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab ${this._tab === "live" ? "active" : ""}" data-tab="live">${esc(this.t("tabs.live"))}</button>
+        <button class="tab ${this._tab === "schedule" ? "active" : ""}" data-tab="schedule">${esc(this.t("tabs.schedule"))}</button>
+        <button class="tab ${this._tab === "special" ? "active" : ""}" data-tab="special">${esc(this.t("tabs.special"))}</button>
+        <button class="tab ${this._tab === "templates" ? "active" : ""}" data-tab="templates">${esc(this.t("tabs.templates"))}</button>
+        <button class="tab ${this._tab === "devices" ? "active" : ""}" data-tab="devices">${esc(this.t("tabs.devices"))}</button>
+      </div>
+
+      <div class="container">
+        ${!sched ? `<div class="card">${esc(this.t("loading_data"))}</div>` : ""}
+        ${sched && this._tab === "live" ? this._renderLive(status) : ""}
+        ${sched && this._tab === "schedule" ? this._renderSchedule(sched) : ""}
+        ${sched && this._tab === "special" ? this._renderSpecial(sched) : ""}
+        ${sched && this._tab === "templates" ? this._renderTemplates(sched) : ""}
+        ${sched && this._tab === "devices" ? this._renderDevices(sched) : ""}
+
+        ${this._dirty ? `
+          <div class="save-bar">
+            <span>${esc(this.t("save_bar.unsaved"))}</span>
+            <div class="row">
+              <button class="btn" id="btn-discard">${esc(this.t("buttons.discard"))}</button>
+              <button class="btn btn-ok" id="btn-save" ${this._saving ? "disabled" : ""}>
+                ${esc(this._saving ? this.t("buttons.saving") : this.t("buttons.save_apply"))}
+              </button>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+
+      ${this._toast ? `<div class="toast">${esc(this._toast)}</div>` : ""}
+    `;
+
+    this._bindEvents();
+  }
+
+  _renderLive(s) {
+    const devs = s.devices || {};
+    const dayLabel = s.cycle_day ? this.t(`days.${s.cycle_day}`) : "";
+    const battState = s.battery_heating_active
+      ? this.t("active")
+      : (s.battery_can_discharge ? this.t("ready") : this.t("off"));
+
+    return `
+      <div class="card">
+        <h2>${esc(this.t("live.snapshot_title"))}</h2>
+        <div class="grid-stats">
+          <div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp ?? "—"} °C</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.return_water"))}</div><div class="val">${s.return_temp ?? "—"} °C</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.buffer_delta"))}</div><div class="val">+${s.buffer_delta_t ?? 0} °C</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp ?? "—"} / ${s.outdoor_temp ?? "—"} °C</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.pv_load"))}</div><div class="val">${s.pv_watts ?? 0} / ${s.load_watts ?? 0} W</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.pv_coverage"))}</div><div class="val">${s.pv_coverage_pct ?? 0} %</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.battery_soc"))}</div><div class="val">${s.soc ?? 0} %</div></div>
+          <div class="stat"><div class="lbl">${esc(this.t("live.active_calendar"))}</div><div class="val" style="font-size:14px">${
+            s.active_special
+              ? esc(s.active_special)
+              : esc(this.t("live.week_day", { week: s.cycle_week || 1, day: dayLabel }))
+          }</div></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <span class="badge ${s.pump_running ? "badge-ok" : "badge-muted"}">${esc(this.t("live.pump_badge", { state: s.pump_running ? this.t("on") : this.t("off") }))}</span>
+          <span class="badge ${s.pure_pv_active ? "badge-ok" : "badge-muted"}">${esc(s.pure_pv_active ? this.t("live.direct_pv_badge_on", { stage: s.pure_pv_stage }) : this.t("live.direct_pv_badge_off"))}</span>
+          <span class="badge ${s.battery_can_discharge ? "badge-info" : "badge-muted"}">${esc(this.t("live.battery_badge", { state: battState }))}</span>
+          <span class="badge ${s.away_active ? "badge-warn" : "badge-muted"}">${esc(this.t("live.away_badge", { state: s.away_active ? this.t("active") : this.t("off") }))}</span>
+          ${s.buffer_overheat ? `<span class="badge badge-err">${esc(this.t("live.overheat_badge"))}</span>` : ""}
+          ${s.frost_any_active ? `<span class="badge badge-err">${esc(this.t("live.frost_badge"))}</span>` : ""}
+          ${s.sensor_fault ? `<span class="badge badge-err">${esc(this.t("live.fault_badge"))}</span>` : ""}
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>${esc(this.t("live.devices_title"))}</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>${esc(this.t("live.col_device"))}</th>
+                <th>${esc(this.t("live.col_type"))}</th>
+                <th>${esc(this.t("live.col_enabled"))}</th>
+                <th>${esc(this.t("live.col_mode"))}</th>
+                <th>${esc(this.t("live.col_target"))}</th>
+                <th>${esc(this.t("live.col_schedule"))}</th>
+                <th>${esc(this.t("live.col_room_temp"))}</th>
+                <th>${esc(this.t("live.col_state"))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Object.entries(devs).map(([eid, d]) => `
+                <tr>
+                  <td><strong>${esc(d.friendly_name)}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
+                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                  <td><span class="badge ${d.enabled ? "badge-ok" : "badge-muted"}">${esc(d.enabled ? this.t("on") : this.t("off"))}</span></td>
+                  <td>${esc(d.hvac_mode)}</td>
+                  <td>${d.current_target != null ? d.current_target + " °C" : "—"}</td>
+                  <td>${d.scheduled_on ? d.scheduled_temp + " °C" : esc(this.t("off"))}</td>
+                  <td>${d.room_temp != null ? d.room_temp + " °C" : (d.room_sensor_fault ? esc(this.t("fault")) : "—")}</td>
+                  <td>
+                    ${d.frost_active ? `<span class="badge badge-err">${esc(this.t("live.prot_frost"))}</span>` : ""}
+                    ${d.window_paused ? `<span class="badge badge-warn">${esc(this.t("live.prot_window"))}</span>` : ""}
+                    ${d.cooling_protected ? `<span class="badge badge-info">${esc(this.t("live.prot_cooling"))}</span>` : ""}
+                    ${!d.frost_active && !d.window_paused && !d.cooling_protected ? esc(this.t("normal")) : ""}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderSchedule(sched) {
+    const devIds = Object.keys(sched.devices || {});
+    if (!devIds.length) return `<div class="card">${esc(this.t("schedule.no_devices"))}</div>`;
+    const devId = this._selectedDevice || devIds[0];
+    const dev = sched.devices[devId];
+    const cw = sched.cycle_weeks || 1;
+    if (parseInt(this._selectedWeek, 10) > cw) this._selectedWeek = "1";
+    const hours = dev.weeks[this._selectedWeek][this._selectedDay];
+
+    return `
+      <div class="card">
+        <h2>${esc(this.t("schedule.cycle_title"))}</h2>
+        <div class="row">
+          <label>${esc(this.t("schedule.cycle_length"))}
+            <select id="sel-cycle-weeks">
+              ${[1, 2, 3, 4].map((n) => `<option value="${n}" ${cw === n ? "selected" : ""}>${esc(this.t("schedule.weeks_option", { n }))}</option>`).join("")}
+            </select>
+          </label>
+          <label>${esc(this.t("schedule.cycle_start"))}
+            <input type="date" id="inp-cycle-start" value="${esc(sched.cycle_start_monday)}">
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:10px">
+          <div class="row">
+            ${devIds.map((eid) => {
+              const d = sched.devices[eid];
+              return `<button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">
+                ${d.type === "ac" ? "❄" : "🔥"} ${esc(this._devName(eid))} ${d.enabled ? "" : `(${esc(this.t("off"))})`}
+              </button>`;
+            }).join("")}
+          </div>
+          <label class="inline-check">
+            <input type="checkbox" id="chk-dev-enabled" ${dev.enabled ? "checked" : ""}>
+            <strong>${esc(this.t("schedule.device_enabled"))}</strong>
+          </label>
+        </div>
+
+        <div class="row" style="margin-bottom:10px">
+          ${Array.from({ length: cw }, (_, i) => String(i + 1)).map((w) =>
+            `<button class="pill ${this._selectedWeek === w ? "active" : ""}" data-sel-week="${w}">${esc(this.t("schedule.week_tab", { w }))}</button>`
+          ).join("")}
+          <span style="opacity:.4">|</span>
+          ${DAY_KEYS.map((dk) =>
+            `<button class="pill ${this._selectedDay === dk ? "active" : ""}" data-sel-day="${dk}">${esc(this.t(`days.${dk}`))}</button>`
+          ).join("")}
+        </div>
+
+        <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:10px">
+          <strong style="font-size:12px">${esc(this.t("schedule.quick_fill"))}</strong>
+          <select id="q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 6 ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
+          <span>–</span>
+          <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 22 ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
+          <select id="q-on"><option value="1">${esc(this.t("on"))}</option><option value="0">${esc(this.t("off"))}</option></select>
+          <input type="number" id="q-temp" step="0.5" value="${dev.type === "ac" ? "20" : "22"}" style="width:80px">
+          <button class="btn btn-primary btn-sm" id="btn-quick-fill">${esc(this.t("buttons.apply"))}</button>
+          <span style="opacity:.4">|</span>
+          <button class="btn btn-sm" id="btn-copy-weekdays">${esc(this.t("buttons.copy_weekdays"))}</button>
+          <button class="btn btn-sm" id="btn-copy-alldays">${esc(this.t("buttons.copy_alldays"))}</button>
+          ${cw > 1 ? `<button class="btn btn-sm" id="btn-copy-allweeks">${esc(this.t("buttons.copy_allweeks"))}</button>` : ""}
+          <select id="sel-copy-target-dev">
+            <option value="">${esc(this.t("schedule.copy_device_placeholder"))}</option>
+            ${devIds.filter((e) => e !== devId).map((e) => `<option value="${esc(e)}">${esc(this._devName(e))}</option>`).join("")}
+          </select>
+          <button class="btn btn-sm" id="btn-copy-dev">${esc(this.t("buttons.copy"))}</button>
+        </div>
+
+        <div class="hour-grid">
+          ${hours.map((cell, h) => `
+            <div class="hour-cell ${cell.on ? "" : "off"}">
+              <div class="hour-hdr">
+                <span>${String(h).padStart(2, "0")}:00</span>
+                <button class="btn btn-sm ${cell.on ? "btn-ok" : ""}" data-toggle-hour="${h}">${esc(cell.on ? this.t("on") : this.t("off"))}</button>
+              </div>
+              <input type="number" step="0.5" data-temp-hour="${h}" value="${cell.temp}" ${cell.on ? "" : "disabled"}>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderSpecial(sched) {
+    const tpls = sched.templates || {};
+    const specials = sched.special_days || [];
+    const cw = sched.cycle_weeks || 1;
+    const today = new Date().toISOString().slice(0, 10);
+
+    return `
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>${esc(this.t("special.add_title"))}</h2>
+          <button class="btn btn-primary btn-sm" id="btn-add-hu-holidays">${esc(this.t("buttons.add_hu_holidays"))}</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label>${esc(this.t("special.name"))} <input type="text" id="sp-name" placeholder="${esc(this.t("special.name_placeholder"))}"></label>
+          <label>${esc(this.t("special.start_date"))} <input type="date" id="sp-start" value="${today}"></label>
+          <label>${esc(this.t("special.end_date"))} <input type="date" id="sp-end" value="${today}"></label>
+          <label>${esc(this.t("special.type"))}
+            <select id="sp-type">
+              <option value="use_cycle_day">${esc(this.t("special.type_cycle_day"))}</option>
+              <option value="vacation">${esc(this.t("special.type_vacation"))}</option>
+              <option value="template">${esc(this.t("special.type_template"))}</option>
+            </select>
+          </label>
+          <label class="inline-check" style="margin-top:16px">
+            <input type="checkbox" id="sp-repeat"> ${esc(this.t("special.repeat_yearly"))}
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:10px">
+          <label>${esc(this.t("special.cycle_week"))}
+            <select id="sp-week">
+              ${Array.from({ length: cw }, (_, i) => `<option value="${i + 1}">${esc(this.t("schedule.week_tab", { w: i + 1 }))}</option>`).join("")}
+            </select>
+          </label>
+          <label>${esc(this.t("special.cycle_day"))}
+            <select id="sp-day">
+              ${DAY_KEYS.map((dk) => `<option value="${dk}" ${dk === "sun" ? "selected" : ""}>${esc(this.t(`days.${dk}`))}</option>`).join("")}
+            </select>
+          </label>
+          <label>${esc(this.t("special.vacation_temp"))}
+            <input type="number" id="sp-vac-temp" step="0.5" min="16" value="16.5" style="width:100px">
+          </label>
+          <label>${esc(this.t("special.return_hour"))}
+            <input type="number" id="sp-ret-hour" min="0" max="23" placeholder="${esc(this.t("special.return_hour_placeholder"))}" style="width:110px">
+          </label>
+          <label>${esc(this.t("special.template"))}
+            <select id="sp-tpl">
+              <option value="">${esc(this.t("select_placeholder"))}</option>
+              ${Object.entries(tpls).map(([tid, t]) => `<option value="${esc(tid)}">${esc(t.name)}</option>`).join("")}
+            </select>
+          </label>
+          <button class="btn btn-ok" id="btn-add-special" style="margin-top:16px">${esc(this.t("buttons.add"))}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>${esc(this.t("special.list_title", { count: specials.length }))}</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>${esc(this.t("special.col_name"))}</th>
+              <th>${esc(this.t("special.col_range"))}</th>
+              <th>${esc(this.t("special.col_repeat"))}</th>
+              <th>${esc(this.t("special.col_details"))}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${specials.length === 0 ? `<tr><td colspan="5">${esc(this.t("special.empty"))}</td></tr>` : ""}
+            ${specials.map((sp, i) => {
+              let desc = "";
+              if (sp.type === "use_cycle_day") {
+                desc = this.t("special.desc_cycle_day", { week: sp.cycle_week, day: this.t(`days.${sp.cycle_day}`) });
+              } else if (sp.type === "vacation") {
+                desc = sp.return_hour != null
+                  ? this.t("special.desc_vacation_return", { temp: sp.vacation_temp, hour: sp.return_hour })
+                  : this.t("special.desc_vacation", { temp: sp.vacation_temp });
+              } else {
+                desc = this.t("special.desc_template", { name: tpls[sp.template_id]?.name || sp.template_id });
+              }
+              return `
+                <tr>
+                  <td><strong>${esc(sp.name)}</strong></td>
+                  <td>${esc(sp.start_date)} → ${esc(sp.end_date)}</td>
+                  <td>${esc(sp.repeat_yearly ? this.t("special.yearly") : this.t("special.once"))}</td>
+                  <td>${esc(desc)}</td>
+                  <td><button class="btn btn-danger btn-sm" data-del-special="${i}">${esc(this.t("buttons.delete"))}</button></td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  _renderTemplates(sched) {
+    const tpls = sched.templates || {};
+    const tIds = Object.keys(tpls);
+    const devIds = Object.keys(sched.devices || {});
+    const selTpl = this._selectedTemplate && tpls[this._selectedTemplate] ? this._selectedTemplate : (tIds[0] || null);
+    const devId = this._selectedDevice || devIds[0];
+
+    return `
+      <div class="card">
+        <h2>${esc(this.t("templates.title"))}</h2>
+        <div class="row">
+          <input type="text" id="inp-new-tpl-name" placeholder="${esc(this.t("templates.name_placeholder"))}">
+          <button class="btn btn-primary" id="btn-create-tpl">${esc(this.t("buttons.create_template"))}</button>
+        </div>
+        <div class="row" style="margin-top:12px">
+          ${tIds.map((tid) => `
+            <button class="pill ${tid === selTpl ? "active" : ""}" data-sel-tpl="${esc(tid)}">${esc(tpls[tid].name)}</button>
+          `).join("")}
+          ${selTpl ? `<button class="btn btn-danger btn-sm" id="btn-del-tpl">${esc(this.t("buttons.delete_template"))}</button>` : ""}
+        </div>
+      </div>
+
+      ${selTpl && devId ? `
+        <div class="card">
+          <div class="row" style="margin-bottom:10px">
+            ${devIds.map((eid) => `
+              <button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">${esc(this._devName(eid))}</button>
+            `).join("")}
+          </div>
+          <div class="hour-grid">
+            ${tpls[selTpl].devices[devId].map((cell, h) => `
+              <div class="hour-cell ${cell.on ? "" : "off"}">
+                <div class="hour-hdr">
+                  <span>${String(h).padStart(2, "0")}:00</span>
+                  <button class="btn btn-sm ${cell.on ? "btn-ok" : ""}" data-tpl-toggle="${h}">${esc(cell.on ? this.t("on") : this.t("off"))}</button>
+                </div>
+                <input type="number" step="0.5" data-tpl-temp="${h}" value="${cell.temp}" ${cell.on ? "" : "disabled"}>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `;
+  }
+
+  _renderDevices(sched) {
+    const devs = sched.devices || {};
+    const tempSensors = this._data?.available_temp_sensors || [];
+    const winSensors = this._data?.available_window_sensors || [];
+
+    return `
+      <div class="card">
+        <h2>${esc(this.t("devices.title"))}</h2>
+        <p style="font-size:13px; opacity:.8; margin-top:0">${esc(this.t("devices.hint"))}</p>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>${esc(this.t("devices.col_device"))}</th>
+                <th>${esc(this.t("devices.col_type"))}</th>
+                <th>${esc(this.t("devices.col_enabled"))}</th>
+                <th>${esc(this.t("devices.col_priority"))}</th>
+                <th>${esc(this.t("devices.col_room_sensor"))}</th>
+                <th>${esc(this.t("devices.col_window_sensor"))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Object.entries(devs).map(([eid, d]) => `
+                <tr>
+                  <td><strong>${esc(this._devName(eid))}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
+                  <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                  <td><input type="checkbox" data-dev-en="${esc(eid)}" ${d.enabled ? "checked" : ""}></td>
+                  <td>
+                    ${d.type === "ac"
+                      ? `<input type="number" min="1" max="10" style="width:65px" data-dev-prio="${esc(eid)}" value="${d.priority || 1}">`
+                      : "—"}
+                  </td>
+                  <td>
+                    <select data-dev-room="${esc(eid)}" style="max-width:260px">
+                      <option value="">${esc(this.t("none_selected"))}</option>
+                      ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.room_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
+                    </select>
+                  </td>
+                  <td>
+                    <select data-dev-win="${esc(eid)}" style="max-width:260px">
+                      <option value="">${esc(this.t("none"))}</option>
+                      ${winSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.window_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
+                    </select>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  _bindEvents() {
+    const r = this.shadowRoot;
+    const on = (sel, ev, fn) => { const el = r.querySelector(sel); if (el) el.addEventListener(ev, fn); };
+
+    on("#btn-toggle-auto", "click", () => this._runAction("toggle_automation"));
+    on("#btn-toggle-away", "click", () => this._runAction("toggle_auto_away"));
+    on("#btn-clear-away", "click", () => this._runAction("clear_away_today"));
+    on("#btn-refresh", "click", () => this._loadState(!this._dirty));
+    on("#btn-save", "click", () => this._saveSchedule());
+    on("#btn-discard", "click", () => this._loadState(true));
+
+    r.querySelectorAll(".tab").forEach((b) =>
+      b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); })
+    );
+    r.querySelectorAll("[data-sel-dev]").forEach((b) =>
+      b.addEventListener("click", () => { this._selectedDevice = b.dataset.selDev; this._render(); })
+    );
+    r.querySelectorAll("[data-sel-week]").forEach((b) =>
+      b.addEventListener("click", () => { this._selectedWeek = b.dataset.selWeek; this._render(); })
+    );
+    r.querySelectorAll("[data-sel-day]").forEach((b) =>
+      b.addEventListener("click", () => { this._selectedDay = b.dataset.selDay; this._render(); })
+    );
+    r.querySelectorAll("[data-sel-tpl]").forEach((b) =>
+      b.addEventListener("click", () => { this._selectedTemplate = b.dataset.selTpl; this._render(); })
+    );
+
+    if (!this._schedule) return;
+
+    on("#sel-cycle-weeks", "change", (e) => {
+      this._schedule.cycle_weeks = parseInt(e.target.value, 10);
+      this._markDirty(); this._render();
+    });
+    on("#inp-cycle-start", "change", (e) => {
+      this._schedule.cycle_start_monday = e.target.value;
+      this._markDirty(); this._render();
+    });
+    on("#chk-dev-enabled", "change", (e) => {
+      this._schedule.devices[this._selectedDevice].enabled = e.target.checked;
+      this._markDirty(); this._render();
+    });
+
+    r.querySelectorAll("[data-toggle-hour]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const h = parseInt(b.dataset.toggleHour, 10);
+        const cell = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay][h];
+        cell.on = !cell.on;
+        this._markDirty(); this._render();
+      })
+    );
+    r.querySelectorAll("[data-temp-hour]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const h = parseInt(inp.dataset.tempHour, 10);
+        const val = parseFloat(e.target.value);
+        if (!Number.isNaN(val)) {
+          this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay][h].temp = val;
+          this._markDirty(); this._render();
+        }
+      })
+    );
+
+    on("#btn-quick-fill", "click", () => {
+      const from = parseInt(r.querySelector("#q-from").value, 10);
+      const to = parseInt(r.querySelector("#q-to").value, 10);
+      const isOn = r.querySelector("#q-on").value === "1";
+      const temp = parseFloat(r.querySelector("#q-temp").value);
+      const hrs = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay];
+      for (let h = Math.min(from, to); h <= Math.max(from, to); h++) {
+        hrs[h].on = isOn;
+        if (!Number.isNaN(temp)) hrs[h].temp = temp;
+      }
+      this._markDirty(); this._render();
+    });
+
+    on("#btn-copy-weekdays", "click", () => {
+      const wk = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek];
+      const src = wk[this._selectedDay];
+      ["mon", "tue", "wed", "thu", "fri"].forEach((d) => { wk[d] = JSON.parse(JSON.stringify(src)); });
+      this._markDirty(); this._showToast(this.t("toasts.copied_weekdays"));
+    });
+
+    on("#btn-copy-alldays", "click", () => {
+      const wk = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek];
+      const src = wk[this._selectedDay];
+      DAY_KEYS.forEach((d) => { wk[d] = JSON.parse(JSON.stringify(src)); });
+      this._markDirty(); this._showToast(this.t("toasts.copied_alldays"));
+    });
+
+    on("#btn-copy-allweeks", "click", () => {
+      const weeks = this._schedule.devices[this._selectedDevice].weeks;
+      const src = weeks[this._selectedWeek];
+      for (let w = 1; w <= 4; w++) weeks[String(w)] = JSON.parse(JSON.stringify(src));
+      this._markDirty(); this._showToast(this.t("toasts.copied_allweeks"));
+    });
+
+    on("#btn-copy-dev", "click", () => {
+      const target = r.querySelector("#sel-copy-target-dev")?.value;
+      if (!target) return;
+      this._schedule.devices[target].weeks = JSON.parse(
+        JSON.stringify(this._schedule.devices[this._selectedDevice].weeks)
+      );
+      this._markDirty(); this._showToast(this.t("toasts.copied_device"));
+    });
+
+    on("#btn-add-hu-holidays", "click", () => this._runAction("add_hu_holidays"));
+    on("#btn-add-special", "click", () => {
+      const name = r.querySelector("#sp-name").value.trim() || this.t("special.default_name");
+      const start = r.querySelector("#sp-start").value;
+      const end = r.querySelector("#sp-end").value || start;
+      if (!start) return;
+      const retRaw = r.querySelector("#sp-ret-hour").value;
+      this._schedule.special_days.push({
+        id: "sp_" + Date.now(),
+        name,
+        start_date: start,
+        end_date: end,
+        repeat_yearly: r.querySelector("#sp-repeat").checked,
+        type: r.querySelector("#sp-type").value,
+        cycle_week: parseInt(r.querySelector("#sp-week").value, 10) || 1,
+        cycle_day: r.querySelector("#sp-day").value || "sun",
+        vacation_temp: Math.max(16, parseFloat(r.querySelector("#sp-vac-temp").value) || 16.5),
+        return_hour: retRaw === "" ? null : parseInt(retRaw, 10),
+        template_id: r.querySelector("#sp-tpl").value || "",
+      });
+      this._markDirty(); this._render();
+    });
+
+    r.querySelectorAll("[data-del-special]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._schedule.special_days.splice(parseInt(b.dataset.delSpecial, 10), 1);
+        this._markDirty(); this._render();
+      })
+    );
+
+    on("#btn-create-tpl", "click", () => {
+      const name = r.querySelector("#inp-new-tpl-name").value.trim();
+      if (!name) return;
+      const tid = "tpl_" + Date.now();
+      const devs = {};
+      Object.entries(this._schedule.devices).forEach(([eid, d]) => {
+        const defT = d.type === "ac" ? 19.5 : 22.0;
+        devs[eid] = Array.from({ length: 24 }, () => ({ on: true, temp: defT }));
+      });
+      this._schedule.templates[tid] = { name, devices: devs };
+      this._selectedTemplate = tid;
+      this._markDirty(); this._render();
+    });
+
+    on("#btn-del-tpl", "click", () => {
+      if (!this._selectedTemplate) return;
+      delete this._schedule.templates[this._selectedTemplate];
+      this._selectedTemplate = Object.keys(this._schedule.templates)[0] || null;
+      this._markDirty(); this._render();
+    });
+
+    r.querySelectorAll("[data-tpl-toggle]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const h = parseInt(b.dataset.tplToggle, 10);
+        const cell = this._schedule.templates[this._selectedTemplate].devices[this._selectedDevice][h];
+        cell.on = !cell.on;
+        this._markDirty(); this._render();
+      })
+    );
+    r.querySelectorAll("[data-tpl-temp]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const h = parseInt(inp.dataset.tplTemp, 10);
+        const val = parseFloat(e.target.value);
+        if (!Number.isNaN(val)) {
+          this._schedule.templates[this._selectedTemplate].devices[this._selectedDevice][h].temp = val;
+          this._markDirty(); this._render();
+        }
+      })
+    );
+
+    r.querySelectorAll("[data-dev-en]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        this._schedule.devices[chk.dataset.devEn].enabled = e.target.checked;
+        this._markDirty(); this._render();
+      })
+    );
+    r.querySelectorAll("[data-dev-prio]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        this._schedule.devices[inp.dataset.devPrio].priority = parseInt(e.target.value, 10) || 1;
+        this._markDirty(); this._render();
+      })
+    );
+    r.querySelectorAll("[data-dev-room]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        this._schedule.devices[sel.dataset.devRoom].room_temp_sensor = e.target.value;
+        this._markDirty(); this._render();
+      })
+    );
+    r.querySelectorAll("[data-dev-win]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        this._schedule.devices[sel.dataset.devWin].window_sensor = e.target.value;
+        this._markDirty(); this._render();
+      })
+    );
+  }
+}
+
+customElements.define("hybrid-heating-panel", HybridHeatingPanel);

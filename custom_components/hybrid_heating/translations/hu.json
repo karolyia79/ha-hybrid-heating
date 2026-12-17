@@ -1,0 +1,162 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Már létezik egy Hibrid Fűtésvezérlő példány."
+    },
+    "error": {
+      "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+    },
+    "step": {
+      "user": {
+        "title": "Hibrid Fűtésvezérlő — 1/2: Entitások",
+        "description": "Válaszd ki a fűtési kör, a klímák és a napelemes rendszer entitásait. A szobánkénti külső hőmérőket és ablakérzékelőket az oldalsávos panelen tudod hozzárendelni.",
+        "data": {
+          "buffer_temp_sensor": "Puffertartály hőmérséklet",
+          "return_temp_sensor": "Visszatérő ág hőmérséklet",
+          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "outdoor_temp_sensor": "Külső hőmérséklet",
+          "pump_switch": "Fűtőköri szivattyú kapcsoló",
+          "fancoil_climates": "Fancoil termosztátok",
+          "ac_climates": "Klíma termosztátok",
+          "pv_power_sensor": "Napelem össztermelés (W)",
+          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
+          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)"
+        }
+      },
+      "params": {
+        "title": "Hibrid Fűtésvezérlő — 2/2: Paraméterek",
+        "description": "Állítsd be a fizikai, energetikai és biztonsági küszöbértékeket. Célhőfok-plafon nincs; az órarendi hőfokokat az oldalsávos panelen állíthatod.",
+        "data": {
+          "buffer_min_temp": "Puffer minimum (alatta szivattyú KI)",
+          "buffer_max_safety_temp": "Puffer vészhőelvonási küszöb (kényszerített fancoil)",
+          "return_min_temp": "Visszatérő minimum (fancoil override)",
+          "pv_coverage_percent": "Szükséges PV-fedezet átváltáshoz (%)",
+          "ac_unit_watts": "Becsült induló fogyasztás klímánként (W)",
+          "pv_start_delay_sec": "Direkt PV bekapcsolási késleltetés (mp)",
+          "pv_stop_delay_sec": "Direkt PV kikapcsolási / felhőszűrő késleltetés (mp)",
+          "ac_stagger_sec": "Lépcsőzetes klímaindítási csúsztatás (mp)",
+          "soc_start_percent": "Akku merítés indítási SOC (%)",
+          "soc_stop_percent": "Akku merítés leállítási SOC (%)",
+          "solar_pauses_fancoil": "PV / akkus klímamód alatt szüneteltesse a fancoilokat",
+          "outdoor_bivalent_temp": "Külső bivalens küszöb (felette klíma komfort)",
+          "indoor_min_temp": "Minimum belső hőfok garancia (fagyban)",
+          "away_start_hour": "Auto-Away ellenőrzés kezdete (óra)",
+          "away_buffer_delta_t": "Begyújtás-érzékelés puffer deltaT (+°C)",
+          "ac_away_target_temp": "Auto-Away távolléti klíma célhőfok",
+          "away_only_below_bivalent": "Auto-Away csak a bivalens küszöb alatt aktiválódjon",
+          "frost_protection_temp": "Helyiségenkénti fagyvédelmi hőfok (min. 16 °C)",
+          "ac_min_run_minutes": "Klíma minimum futási idő (perc)",
+          "ac_min_off_minutes": "Klíma minimum pihenőidő (perc)",
+          "summer_outdoor_cutoff": "Nyári leállási külső hőmérséklet",
+          "pump_antiseize_enabled": "Heti szivattyú-megjáratás (anti-seize)",
+          "window_open_delay_sec": "Ablaknyitás szüneteltetési késleltetés (mp)",
+          "enable_diagnostics": "Diagnosztikai entitások és történet mentése (Recorder)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+    },
+    "step": {
+      "init": {
+        "title": "Entitások módosítása (1/2)",
+        "data": {
+          "buffer_temp_sensor": "Puffertartály hőmérséklet",
+          "return_temp_sensor": "Visszatérő ág hőmérséklet",
+          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "outdoor_temp_sensor": "Külső hőmérséklet",
+          "pump_switch": "Fűtőköri szivattyú kapcsoló",
+          "fancoil_climates": "Fancoil termosztátok",
+          "ac_climates": "Klíma termosztátok",
+          "pv_power_sensor": "Napelem össztermelés (W)",
+          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
+          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)"
+        }
+      },
+      "params": {
+        "title": "Paraméterek módosítása (2/2)",
+        "data": {
+          "buffer_min_temp": "Puffer minimum (alatta szivattyú KI)",
+          "buffer_max_safety_temp": "Puffer vészhőelvonási küszöb",
+          "return_min_temp": "Visszatérő minimum (fancoil override)",
+          "pv_coverage_percent": "Szükséges PV-fedezet átváltáshoz (%)",
+          "ac_unit_watts": "Becsült induló fogyasztás klímánként (W)",
+          "pv_start_delay_sec": "Direkt PV bekapcsolási késleltetés (mp)",
+          "pv_stop_delay_sec": "Direkt PV kikapcsolási / felhőszűrő késleltetés (mp)",
+          "ac_stagger_sec": "Lépcsőzetes klímaindítási csúsztatás (mp)",
+          "soc_start_percent": "Akku merítés indítási SOC (%)",
+          "soc_stop_percent": "Akku merítés leállítási SOC (%)",
+          "solar_pauses_fancoil": "PV / akkus klímamód alatt szüneteltesse a fancoilokat",
+          "outdoor_bivalent_temp": "Külső bivalens küszöb",
+          "indoor_min_temp": "Minimum belső hőfok garancia",
+          "away_start_hour": "Auto-Away ellenőrzés kezdete (óra)",
+          "away_buffer_delta_t": "Begyújtás-érzékelés puffer deltaT (+°C)",
+          "ac_away_target_temp": "Auto-Away távolléti klíma célhőfok",
+          "away_only_below_bivalent": "Auto-Away csak a bivalens küszöb alatt aktiválódjon",
+          "frost_protection_temp": "Helyiségenkénti fagyvédelmi hőfok (min. 16 °C)",
+          "ac_min_run_minutes": "Klíma minimum futási idő (perc)",
+          "ac_min_off_minutes": "Klíma minimum pihenőidő (perc)",
+          "summer_outdoor_cutoff": "Nyári leállási külső hőmérséklet",
+          "pump_antiseize_enabled": "Heti szivattyú-megjáratás (anti-seize)",
+          "window_open_delay_sec": "Ablaknyitás szüneteltetési késleltetés (mp)",
+          "enable_diagnostics": "Diagnosztikai entitások és történet mentése (Recorder)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automation_enabled": {
+        "name": "Automatika"
+      },
+      "auto_away_enabled": {
+        "name": "Auto-Away"
+      }
+    },
+    "binary_sensor": {
+      "away_active": {
+        "name": "Távollét aktív"
+      },
+      "frost_active": {
+        "name": "Fagyvédelem aktív"
+      },
+      "buffer_overheat": {
+        "name": "Puffer vészhűtés"
+      }
+    },
+    "sensor": {
+      "operating_mode": {
+        "name": "Üzemmód",
+        "state": {
+          "paused": "Szüneteltetve (Főkapcsoló KI)",
+          "summer_standby": "Nyári készenlét",
+          "sensor_fault": "Szenzorhiba (Fail-safe)",
+          "buffer_overheat_cooling": "Puffer vészhűtés",
+          "pure_pv_heating": "Direkt PV ingyenfűtés",
+          "battery_heating": "Akkumulátoros klímafűtés",
+          "fancoil_heating": "Puffer + Fancoil fűtés",
+          "away_eco_heating": "Távolléti / Nyaralás mód",
+          "bivalent_comfort_heating": "Bivalens klíma (enyhe idő)",
+          "min_temp_fallback_heating": "Minimum hőfok pótfűtés",
+          "frost_protection_only": "Fagyvédelem aktív",
+          "standby": "Készenlét"
+        }
+      },
+      "pv_coverage": {
+        "name": "PV fedezet"
+      },
+      "buffer_delta_t": {
+        "name": "Puffer DeltaT"
+      },
+      "pv_ac_stage": {
+        "name": "PV klíma lépcső"
+      }
+    }
+  }
+}

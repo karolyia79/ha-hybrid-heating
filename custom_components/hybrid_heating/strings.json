@@ -1,0 +1,162 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Only a single instance of Hybrid Heating Controller is allowed."
+    },
+    "error": {
+      "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+    },
+    "step": {
+      "user": {
+        "title": "Hybrid Heating Controller — 1/2: Entities",
+        "description": "Select the buffer, heating circuit, AC, and solar/battery entities. Per-room external thermometers and window sensors can be assigned in the sidebar panel.",
+        "data": {
+          "buffer_temp_sensor": "Buffer tank temperature sensor",
+          "return_temp_sensor": "Return water temperature sensor",
+          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "outdoor_temp_sensor": "Outdoor temperature sensor",
+          "pump_switch": "Heating circulation pump switch",
+          "fancoil_climates": "Fancoil climate entities",
+          "ac_climates": "AC / Heat pump climate entities",
+          "pv_power_sensor": "Total PV power sensor (W)",
+          "load_power_sensor": "House total load power sensor (W)",
+          "battery_soc_sensor": "Battery state of charge (%)",
+          "presence_entity": "Optional presence entity (e.g. zone.home)"
+        }
+      },
+      "params": {
+        "title": "Hybrid Heating Controller — 2/2: Parameters",
+        "description": "Configure physical, energetic, and safety thresholds. There is no artificial upper temperature cap; set device schedules in the sidebar panel.",
+        "data": {
+          "buffer_min_temp": "Buffer minimum temperature (pump OFF below)",
+          "buffer_max_safety_temp": "Buffer overheat dump threshold (forced fancoils)",
+          "return_min_temp": "Return water minimum temperature (fancoil override)",
+          "pv_coverage_percent": "Required PV coverage to switch to AC (%)",
+          "ac_unit_watts": "Estimated startup power per AC unit (W)",
+          "pv_start_delay_sec": "Direct PV start delay (s)",
+          "pv_stop_delay_sec": "Direct PV stop / cloud filter delay (s)",
+          "ac_stagger_sec": "Stagger delay between starting multiple ACs (s)",
+          "soc_start_percent": "Battery discharge heating start SOC (%)",
+          "soc_stop_percent": "Battery discharge heating stop SOC (%)",
+          "solar_pauses_fancoil": "Pause fancoils during PV / battery AC heating",
+          "outdoor_bivalent_temp": "Outdoor bivalent threshold (AC comfort above)",
+          "indoor_min_temp": "Minimum indoor fallback temperature (below bivalent)",
+          "away_start_hour": "Auto-Away check start hour",
+          "away_buffer_delta_t": "Fire detection buffer deltaT (+°C)",
+          "ac_away_target_temp": "Auto-Away AC target temperature",
+          "away_only_below_bivalent": "Only trigger Auto-Away below bivalent threshold",
+          "frost_protection_temp": "Per-room frost protection temperature (min 16 °C)",
+          "ac_min_run_minutes": "AC compressor minimum run time (min)",
+          "ac_min_off_minutes": "AC compressor minimum off time (min)",
+          "summer_outdoor_cutoff": "Summer standby outdoor temperature cutoff",
+          "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
+          "window_open_delay_sec": "Window open pause delay (s)",
+          "enable_diagnostics": "Enable diagnostic entities & Recorder history"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+    },
+    "step": {
+      "init": {
+        "title": "Update Entities (1/2)",
+        "data": {
+          "buffer_temp_sensor": "Buffer tank temperature sensor",
+          "return_temp_sensor": "Return water temperature sensor",
+          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "outdoor_temp_sensor": "Outdoor temperature sensor",
+          "pump_switch": "Heating circulation pump switch",
+          "fancoil_climates": "Fancoil climate entities",
+          "ac_climates": "AC / Heat pump climate entities",
+          "pv_power_sensor": "Total PV power sensor (W)",
+          "load_power_sensor": "House total load power sensor (W)",
+          "battery_soc_sensor": "Battery state of charge (%)",
+          "presence_entity": "Optional presence entity (e.g. zone.home)"
+        }
+      },
+      "params": {
+        "title": "Update Parameters (2/2)",
+        "data": {
+          "buffer_min_temp": "Buffer minimum temperature (pump OFF below)",
+          "buffer_max_safety_temp": "Buffer overheat dump threshold",
+          "return_min_temp": "Return water minimum temperature (fancoil override)",
+          "pv_coverage_percent": "Required PV coverage to switch to AC (%)",
+          "ac_unit_watts": "Estimated startup power per AC unit (W)",
+          "pv_start_delay_sec": "Direct PV start delay (s)",
+          "pv_stop_delay_sec": "Direct PV stop / cloud filter delay (s)",
+          "ac_stagger_sec": "Stagger delay between starting multiple ACs (s)",
+          "soc_start_percent": "Battery discharge heating start SOC (%)",
+          "soc_stop_percent": "Battery discharge heating stop SOC (%)",
+          "solar_pauses_fancoil": "Pause fancoils during PV / battery AC heating",
+          "outdoor_bivalent_temp": "Outdoor bivalent threshold",
+          "indoor_min_temp": "Minimum indoor fallback temperature",
+          "away_start_hour": "Auto-Away check start hour",
+          "away_buffer_delta_t": "Fire detection buffer deltaT (+°C)",
+          "ac_away_target_temp": "Auto-Away AC target temperature",
+          "away_only_below_bivalent": "Only trigger Auto-Away below bivalent threshold",
+          "frost_protection_temp": "Per-room frost protection temperature (min 16 °C)",
+          "ac_min_run_minutes": "AC compressor minimum run time (min)",
+          "ac_min_off_minutes": "AC compressor minimum off time (min)",
+          "summer_outdoor_cutoff": "Summer standby outdoor temperature cutoff",
+          "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
+          "window_open_delay_sec": "Window open pause delay (s)",
+          "enable_diagnostics": "Enable diagnostic entities & Recorder history"
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automation_enabled": {
+        "name": "Automation"
+      },
+      "auto_away_enabled": {
+        "name": "Auto-Away"
+      }
+    },
+    "binary_sensor": {
+      "away_active": {
+        "name": "Away Mode Active"
+      },
+      "frost_active": {
+        "name": "Frost Protection Active"
+      },
+      "buffer_overheat": {
+        "name": "Buffer Overheat Dump"
+      }
+    },
+    "sensor": {
+      "operating_mode": {
+        "name": "Operating Mode",
+        "state": {
+          "paused": "Paused (Master OFF)",
+          "summer_standby": "Summer Standby",
+          "sensor_fault": "Sensor Fault (Fail-Safe)",
+          "buffer_overheat_cooling": "Buffer Overheat Dump",
+          "pure_pv_heating": "Direct PV Heating",
+          "battery_heating": "Battery AC Heating",
+          "fancoil_heating": "Buffer + Fancoil Heating",
+          "away_eco_heating": "Away / Vacation Eco",
+          "bivalent_comfort_heating": "Bivalent AC Comfort",
+          "min_temp_fallback_heating": "Minimum Temp Fallback",
+          "frost_protection_only": "Frost Protection",
+          "standby": "Standby"
+        }
+      },
+      "pv_coverage": {
+        "name": "PV Coverage"
+      },
+      "buffer_delta_t": {
+        "name": "Buffer Delta-T"
+      },
+      "pv_ac_stage": {
+        "name": "PV AC Stage"
+      }
+    }
+  }
+}
