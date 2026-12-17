@@ -562,12 +562,7 @@ class HybridHeatingPanel extends HTMLElement {
     const tpls = sched.templates || {};
     const specials = sched.special_days || [];
     const cw = sched.cycle_weeks || 1;
-    const now = new Date();
-    const today = [
-      String(now.getFullYear()),
-      String(now.getMonth() + 1).padStart(2, "0"),
-      String(now.getDate()).padStart(2, "0"),
-    ].join("-");
+    const today = new Date().toISOString().slice(0, 10);
 
     return `
       <div class="card">

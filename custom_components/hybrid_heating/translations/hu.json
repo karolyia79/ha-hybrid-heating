@@ -5,7 +5,6 @@
     },
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
-      "buffer_min_must_be_lower": "A puffer minimum hőmérséklete kisebb kell legyen, mint a túlmelegedési küszöb.",
       "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
     },
     "step": {
@@ -61,7 +60,6 @@
   "options": {
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
-      "buffer_min_must_be_lower": "A puffer minimum hőmérséklete kisebb kell legyen, mint a túlmelegedési küszöb.",
       "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
     },
     "step": {
@@ -133,9 +131,6 @@
       }
     },
     "sensor": {
-      "system_summary": {
-        "name": "Fűtési rendszer összefoglaló"
-      },
       "operating_mode": {
         "name": "Üzemmód",
         "state": {

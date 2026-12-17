@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 import logging
-import math
 import time
 from typing import Any
 
@@ -29,14 +28,6 @@ def build_device_info(entry_id: str) -> DeviceInfo:
         model="Hybrid Heating Controller",
         sw_version=VERSION,
     )
-
-
-def _safe_float(value: Any, default: float | None = 0.0) -> float | None:
-    try:
-        result = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return result if math.isfinite(result) else default
 
 
 class HybridHeatingCoordinator(DataUpdateCoordinator):
@@ -142,10 +133,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if not state or state.state in ("unknown", "unavailable", "none", ""):
             return None
         try:
-            result = float(state.state)
-        except (TypeError, ValueError, OverflowError):
+            return float(state.state)
+        except ValueError:
             return None
-        return result if math.isfinite(result) else None
 
     def _read_weather_temp(self, entity_id: str) -> float | None:
         state = self.hass.states.get(entity_id)
@@ -155,10 +145,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if val is None:
             return None
         try:
-            result = float(val)
-        except (TypeError, ValueError, OverflowError):
+            return float(val)
+        except (TypeError, ValueError):
             return None
-        return result if math.isfinite(result) else None
 
     def _get_outdoor_temp(self) -> tuple[float | None, str | None]:
         """Reads outdoor temp from configured sensor/weather, falling back to weather.forecast_home."""
@@ -254,8 +243,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 turned_on = True
             if desired_temp is not None:
                 cur_temp = state.attributes.get("temperature")
-                cur_temp_float = _safe_float(cur_temp, None)
-                if cur_temp_float is None or abs(cur_temp_float - desired_temp) >= 0.1:
+                if cur_temp is None or abs(float(cur_temp) - desired_temp) >= 0.1:
                     await self.hass.services.async_call(
                         "climate",
                         "set_temperature",
@@ -323,8 +311,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if not st or st.state != "heat":
                 continue
             temp = st.attributes.get("temperature")
-            temp_float = _safe_float(temp, None)
-            if temp_float is not None and temp_float > (away_target + 0.5):
+            if temp is not None and float(temp) > (away_target + 0.5):
                 return True
         return False
 
@@ -397,9 +384,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         load_watts = self._get_float(self.cfg[CONF_LOAD_POWER]) or 0.0
         soc = self._get_float(self.cfg[CONF_BATTERY_SOC]) or 0.0
 
-        frost_temp = max(16.0, _safe_float(self.cfg.get(CONF_FROST_TEMP), DEFAULT_FROST_TEMP))
-        window_delay = max(0.0, _safe_float(self.cfg.get(CONF_WINDOW_DELAY_SEC), DEFAULT_WINDOW_DELAY_SEC))
-        summer_cutoff = _safe_float(self.cfg.get(CONF_SUMMER_CUTOFF), DEFAULT_SUMMER_CUTOFF)
+        frost_temp = max(16.0, float(self.cfg.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP)))
+        window_delay = float(self.cfg.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_DELAY_SEC))
+        summer_cutoff = float(self.cfg.get(CONF_SUMMER_CUTOFF, DEFAULT_SUMMER_CUTOFF))
 
         slots = {dev: self.schedule.resolve_device_slot(dev, now_local) for dev in all_devices}
         frost_info = self._update_frost_states(all_devices, frost_temp)
@@ -426,10 +413,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if buffer_temp is None or return_temp is None:
             _LOGGER.warning("Buffer or return temperature sensor unavailable; holding last safe state.")
             self.current_mode = MODE_SENSOR_FAULT
-            await self._set_switch(pump_id, False)
-            for dev in all_devices:
-                await self._apply_climate(dev, "off", None, "sensor_fault_hard_off", force=True, respect_cooling=True)
-            pump_running = False
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
                 pv_watts, load_watts, soc, 0.0, 0.0, pump_currently_on, False,
@@ -465,10 +448,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         if self._summer_standby:
             self.current_mode = MODE_SUMMER_STANDBY
-            await self._set_switch(pump_id, False)
-            for dev in all_devices:
-                await self._apply_climate(dev, "off", None, "summer_standby_hard_off", force=True, respect_cooling=True)
-            pump_running = False
             await self._async_persist_runtime()
             return self._build_status(
                 slots, frost_info, buffer_temp, return_temp, indoor_temp, outdoor_temp,
@@ -477,28 +456,28 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 outdoor_temp_source=outdoor_temp_source,
             )
 
-        buf_min = _safe_float(self.cfg.get(CONF_BUFFER_MIN), DEFAULT_BUFFER_MIN)
-        buf_max_safety = _safe_float(self.cfg.get(CONF_BUFFER_MAX_SAFETY), DEFAULT_BUFFER_MAX_SAFETY)
-        ret_min = _safe_float(self.cfg.get(CONF_RETURN_MIN), DEFAULT_RETURN_MIN)
+        buf_min = float(self.cfg.get(CONF_BUFFER_MIN, DEFAULT_BUFFER_MIN))
+        buf_max_safety = float(self.cfg.get(CONF_BUFFER_MAX_SAFETY, DEFAULT_BUFFER_MAX_SAFETY))
+        ret_min = float(self.cfg.get(CONF_RETURN_MIN, DEFAULT_RETURN_MIN))
 
-        pv_cov_pct = max(1.0, _safe_float(self.cfg.get(CONF_PV_COVERAGE_PCT), DEFAULT_PV_COVERAGE_PCT))
-        ac_unit_watts = max(1.0, _safe_float(self.cfg.get(CONF_AC_UNIT_WATTS), DEFAULT_AC_UNIT_WATTS))
-        pv_start_delay = max(0.0, _safe_float(self.cfg.get(CONF_PV_START_DELAY), DEFAULT_PV_START_DELAY))
-        pv_stop_delay = max(0.0, _safe_float(self.cfg.get(CONF_PV_STOP_DELAY), DEFAULT_PV_STOP_DELAY))
-        ac_stagger_sec = max(0.0, _safe_float(self.cfg.get(CONF_AC_STAGGER_SEC), DEFAULT_AC_STAGGER_SEC))
-        soc_start = _safe_float(self.cfg.get(CONF_SOC_START), DEFAULT_SOC_START)
-        soc_stop = _safe_float(self.cfg.get(CONF_SOC_STOP), DEFAULT_SOC_STOP)
+        pv_cov_pct = float(self.cfg.get(CONF_PV_COVERAGE_PCT, DEFAULT_PV_COVERAGE_PCT))
+        ac_unit_watts = float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+        pv_start_delay = float(self.cfg.get(CONF_PV_START_DELAY, DEFAULT_PV_START_DELAY))
+        pv_stop_delay = float(self.cfg.get(CONF_PV_STOP_DELAY, DEFAULT_PV_STOP_DELAY))
+        ac_stagger_sec = float(self.cfg.get(CONF_AC_STAGGER_SEC, DEFAULT_AC_STAGGER_SEC))
+        soc_start = float(self.cfg.get(CONF_SOC_START, DEFAULT_SOC_START))
+        soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
         solar_pauses_fancoil = bool(self.cfg.get(CONF_SOLAR_PAUSES_FANCOIL, True))
 
-        outdoor_bivalent = _safe_float(self.cfg.get(CONF_OUTDOOR_BIVALENT), DEFAULT_OUTDOOR_BIVALENT)
-        indoor_min_temp = _safe_float(self.cfg.get(CONF_INDOOR_MIN_TEMP), DEFAULT_INDOOR_MIN_TEMP)
-        away_start_hour = max(0, min(23, int(_safe_float(self.cfg.get(CONF_AWAY_START_HOUR), DEFAULT_AWAY_START_HOUR))))
-        away_delta_t = max(0.0, _safe_float(self.cfg.get(CONF_AWAY_BUFFER_DELTA), DEFAULT_AWAY_BUFFER_DELTA))
-        ac_away_target = _safe_float(self.cfg.get(CONF_AC_AWAY_TARGET), DEFAULT_AC_AWAY_TARGET)
+        outdoor_bivalent = float(self.cfg.get(CONF_OUTDOOR_BIVALENT, DEFAULT_OUTDOOR_BIVALENT))
+        indoor_min_temp = float(self.cfg.get(CONF_INDOOR_MIN_TEMP, DEFAULT_INDOOR_MIN_TEMP))
+        away_start_hour = int(self.cfg.get(CONF_AWAY_START_HOUR, DEFAULT_AWAY_START_HOUR))
+        away_delta_t = float(self.cfg.get(CONF_AWAY_BUFFER_DELTA, DEFAULT_AWAY_BUFFER_DELTA))
+        ac_away_target = float(self.cfg.get(CONF_AC_AWAY_TARGET, DEFAULT_AC_AWAY_TARGET))
         away_only_below_biv = bool(self.cfg.get(CONF_AWAY_ONLY_BELOW_BIVALENT, False))
 
-        min_run_sec = max(0.0, _safe_float(self.cfg.get(CONF_AC_MIN_RUN_MIN), DEFAULT_AC_MIN_RUN_MIN)) * 60.0
-        min_off_sec = max(0.0, _safe_float(self.cfg.get(CONF_AC_MIN_OFF_MIN), DEFAULT_AC_MIN_OFF_MIN)) * 60.0
+        min_run_sec = float(self.cfg.get(CONF_AC_MIN_RUN_MIN, DEFAULT_AC_MIN_RUN_MIN)) * 60.0
+        min_off_sec = float(self.cfg.get(CONF_AC_MIN_OFF_MIN, DEFAULT_AC_MIN_OFF_MIN)) * 60.0
 
         # 0/A. Buffer overheat protection
         if buffer_temp >= buf_max_safety:
