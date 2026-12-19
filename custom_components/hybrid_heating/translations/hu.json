@@ -9,37 +9,76 @@
     },
     "step": {
       "user": {
-        "title": "Hibrid Fűtésvezérlő — 1/3: Fűtési és energia alrendszerek",
-        "description": "Válaszd ki, milyen elemek találhatók a rendszeredben. Semmi nem kötelező — a következő lépésekben csak a bepipált részeket kell megadni.",
+        "title": "Hibrid Fűtésvezérlő — 1/3: Miből áll a rendszered?",
+        "description": "Kapcsold be, milyen elemek találhatók az otthonodban. **Semmi nem kötelező** — a következő lépésekben csak a bekapcsolt részekhez kér be szenzorokat és beállításokat.\n\n• **1. lépés:** Rendszerelemek kiválasztása\n• **2. lépés:** Szenzorok és termosztátok hozzárendelése (bármelyik kihagyható)\n• **3. lépés:** Alap hőfokok és késleltetések (később a bal oldalsávos **Hibrid Fűtés → Beállítások** fülön is bármikor módosíthatók)",
         "data": {
           "has_buffer": "Puffertartály / vegyestüzelésű kazán",
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
           "has_battery": "Akkumulátoros energiatároló"
+        },
+        "data_description": {
+          "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
+          "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
+          "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
+          "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+        }
+      },
+      "subsystems": {
+        "title": "Hibrid Fűtésvezérlő — 1/3: Miből áll a rendszered?",
+        "description": "Kapcsold be, milyen elemek találhatók az otthonodban. **Semmi nem kötelező** — a következő lépésekben csak a bekapcsolt részekhez kér be szenzorokat és beállításokat.\n\n• **1. lépés:** Rendszerelemek kiválasztása\n• **2. lépés:** Szenzorok és termosztátok hozzárendelése (bármelyik kihagyható)\n• **3. lépés:** Alap hőfokok és késleltetések (később a bal oldalsávos **Hibrid Fűtés → Beállítások** fülön is bármikor módosíthatók)",
+        "data": {
+          "has_buffer": "Puffertartály / vegyestüzelésű kazán",
+          "has_fancoils": "Fancoilok / vizes fűtőkörök",
+          "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
+          "has_pv": "Napelemes rendszer (PV)",
+          "has_battery": "Akkumulátoros energiatároló"
+        },
+        "data_description": {
+          "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
+          "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
+          "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
+          "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
         }
       },
       "entities": {
-        "title": "Hibrid Fűtésvezérlő — 2/3: Entitások",
-        "description": "Rendeld hozzá a kiválasztott alrendszerek entitásait (egyik mező sem kötelező). A több fűtőkört, a szobahőmérőket és az ablakérzékelőket az oldalsávos panelen tudod részletesen beállítani.",
+        "title": "Hibrid Fűtésvezérlő — 2/3: Szenzorok és eszközök",
+        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, a fizikai fali (Zigbee) termosztátokat, az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
         "data": {
-          "buffer_temp_sensor": "Puffertartály hőmérséklet szenzor (opcionális)",
-          "return_temp_sensor": "Visszatérő ág hőmérséklet szenzor (opcionális)",
-          "indoor_temp_sensor": "Belső referencia hőmérséklet (opcionális)",
-          "outdoor_temp_sensor": "Külső hőmérő vagy időjárás entitás (opcionális, alapból: weather.forecast_home)",
-          "pump_switch": "Fűtőköri szivattyú kapcsoló (opcionális)",
-          "fancoil_climates": "Fancoil / vizes termosztátok (opcionális)",
-          "ac_climates": "Klíma termosztátok (opcionális)",
-          "pv_power_sensor": "Napelem össztermelés (W, opcionális)",
-          "load_power_sensor": "Ház aktuális fogyasztása / Load (W, opcionális)",
-          "battery_soc_sensor": "Akkumulátor töltöttség (%, opcionális)",
-          "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)",
-          "legacy_automations": "Átveendő régi fűtés/termosztát automatizációk (opcionális)"
+          "buffer_temp_sensor": "Puffertartály hőmérséklet",
+          "return_temp_sensor": "Visszatérő ág hőmérséklet",
+          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "outdoor_temp_sensor": "Külső hőmérséklet vagy időjárás",
+          "pump_switch": "Fűtőköri szivattyú kapcsoló",
+          "fancoil_climates": "Fancoil / vizes termosztátok",
+          "ac_climates": "Klíma termosztátok",
+          "pv_power_sensor": "Napelem össztermelés (W)",
+          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
+          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "presence_entity": "Otthonlét / jelenlét entitás",
+          "legacy_automations": "Átveendő régi automatizációk"
+        },
+        "data_description": {
+          "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",
+          "return_temp_sensor": "A fűtőkör visszatérő hőmérője (30 °C alatt nem engedi hideget fújni a fancoilokat). Opcionális.",
+          "indoor_temp_sensor": "Központi belső hőmérő. Ha üresen hagyod, a szobahőmérők átlagát használja.",
+          "outdoor_temp_sensor": "Külső hőmérő vagy weather entitás. Ha üresen hagyod, automatikusan a weather.forecast_home értékét veszi.",
+          "pump_switch": "A központi fűtőköri szivattyú reléje. Az automatikus lekapcsolása alapból KI van kapcsolva (3. lépésben engedélyezhető).",
+          "fancoil_climates": "Válaszd ki a vizes fancoil / fűtőköri climate entitásokat (mindegyik külön órarendet kap).",
+          "ac_climates": "Válaszd ki a fűtésre használt klíma climate entitásokat (mindegyik külön órarendet, PV-prioritást és eltolást kap).",
+          "pv_power_sensor": "Aktuális összes napelemes termelés Wattban (W).",
+          "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
+          "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
+          "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
+          "legacy_automations": "Opcionális (pl. régi fali ZB termosztát-tükröző automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
         }
       },
       "params": {
-        "title": "Hibrid Fűtésvezérlő — 3/3: Paraméterek",
-        "description": "Állítsd be a küszöbértékeket és késleltetéseket. Minden beállítás bármikor módosítható később az oldalsávos panel Beállítások fülén is.",
+        "title": "Hibrid Fűtésvezérlő — 3/3: Határértékek és működés",
+        "description": "Az alapértékek a legtöbb rendszerhez azonnal jók, és később a **Hibrid Fűtés → Beállítások** fülön bármikor finomhangolhatók.\n**Tipp:** Első próbához kapcsold be legalul a **Száraz teszt (Dry-Run)** módot — így élőben látod a döntéseket anélkül, hogy bármit átkapcsolna.",
         "data": {
           "buffer_min_temp": "Puffer minimum hőmérséklet",
           "buffer_max_safety_temp": "Puffer vészhőelvonási küszöb (kényszerített fancoil/kör)",
@@ -75,6 +114,42 @@
           "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
           "pause_behavior": "Alapértelmezett művelet a HA főkapcsoló kikapcsolásakor",
           "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül"
+        },
+        "data_description": {
+          "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
+          "buffer_max_safety_temp": "Biztonsági küszöb: kényszerítve elindítja a szivattyút, köröket és fancoilokat, hogy lehűtse a puffert (-4 °C-ig).",
+          "return_min_temp": "Ez alatti visszatérő víznél tiltja a fancoilokat, hogy ne fújjanak hideg levegőt.",
+          "pump_auto_shutoff": "Alapból KI, hogy ne akadjon össze külső kazánvezérléssel. Kapcsold be, ha a HA állítsa le a szivattyút.",
+          "pump_antiseize_enabled": "Ha a szivattyú 7 napig nem ment, délben 2 percre megjáratja beragadás ellen.",
+          "pv_coverage_percent": "A várható összterhelés hány százalékát kell fedezze a napelem, hogy Direkt PV klímafűtésre váltson.",
+          "ac_unit_watts": "Egy klíma becsült induló villamos felvétele (lépcsőzetes PV-indításhoz és energia-becsléshez).",
+          "pv_start_delay_sec": "Ennyi ideig kell stabilnak lennie a PV-többletnek a klímák indítása előtt.",
+          "pv_stop_delay_sec": "Felhőszűrő: ennyi ideig tartja a Direkt PV módot átmeneti felhősödésnél.",
+          "ac_stagger_sec": "Késleltetés több klíma egymás utáni indításakor, hogy ne rántsák meg az invertert.",
+          "soc_start_percent": "E feletti akku töltöttségnél engedélyezi az akkus klímafűtést, ha lemegy a nap.",
+          "soc_stop_percent": "Ennél a töltöttségnél leállítja az akkus klímafűtést (kisebb legyen az indításinál).",
+          "solar_pauses_fancoil": "PV vagy akkus klímafűtés alatt szünetelteti a fancoilokat/köröket, hogy az ingyen energia menjen először.",
+          "outdoor_bivalent_temp": "E feletti külső hőmérsékletnél a klímák komfort órarenddel futnak, alatta csak a belső minimum tartására.",
+          "indoor_min_temp": "Fagyban (bivalens pont alatt), hideg puffernél akkor indítja a klímát, ha a ház ez alá hűl.",
+          "away_start_hour": "Ezen óra után, ha nem volt begyújtás (nincs puffer ΔT) és nincs otthon senki, aktiválódik az Auto-Away.",
+          "away_buffer_delta_t": "Ekkora puffer hőmérséklet-emelkedés (+°C) jelzi a begyújtást, és aznapra feloldja az Auto-Away-t.",
+          "ac_away_target_temp": "Auto-Away alatt legfeljebb erre a hőfokra fűtenek az aktív klímák.",
+          "away_only_below_bivalent": "Bekapcsolva enyhe időben (bivalens pont felett) nem aktivál Auto-Away-t.",
+          "frost_protection_temp": "Mindent felülíró fagyvédelmi minimum (legalább 16,0 °C) a külső szobahőmérők alapján.",
+          "manual_override_minutes": "Ennyi percig nem írja felül a kézzel eltekert termosztátot az órarend (alapból 120 perc; 0 = kikapcsolva).",
+          "ac_min_run_minutes": "Kompresszorvédelem: legalább ennyi percig megy egy elindított klíma.",
+          "ac_min_off_minutes": "Kompresszorvédelem: legalább ennyi percet pihen újraindítás előtt.",
+          "summer_outdoor_cutoff": "E feletti külső hőmérsékletnél nyári készenlétbe lép (a hűtés módba sosem nyúl bele).",
+          "window_open_delay_sec": "Ennyi másodperc nyitva tartás után szünetelteti a fűtést szellőztetéskor.",
+          "window_close_delay_sec": "Ennyi másodperc zárt állapot után indítja újra a fűtést.",
+          "fire_reminder_enabled": "Értesítést küld, ha kint fagy és a puffer már lehűlt (nincs begyújtva).",
+          "fire_reminder_buffer_temp": "Ez alatti pufferhőmérsékletnél küld begyújtás-emlékeztetőt fagyban.",
+          "dynamic_ac_calibration": "Lassan (15 percenként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
+          "night_fan_enabled": "Éjszakai idősávban csendes (quiet/low) ventilátorfokozatra váltja a fűtő klímákat.",
+          "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
+          "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
+          "dry_run_mode": "Biztonságos próbaüzem: mindent kiszámol és naplóz, de nem küld ki valós parancsot az eszközökre.",
+          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért)."
         }
       }
     }
@@ -87,34 +162,75 @@
     "step": {
       "init": {
         "title": "Alrendszerek módosítása (1/3)",
-        "description": "Kapcsold be vagy ki a rendszeredben lévő fűtési és energia elemeket.",
+        "description": "Kapcsold be, milyen elemek találhatók az otthonodban. **Semmi nem kötelező** — a következő lépésekben csak a bekapcsolt részekhez kér be szenzorokat és beállításokat.\n\n• **1. lépés:** Rendszerelemek kiválasztása\n• **2. lépés:** Szenzorok és termosztátok hozzárendelése (bármelyik kihagyható)\n• **3. lépés:** Alap hőfokok és késleltetések (később a bal oldalsávos **Hibrid Fűtés → Beállítások** fülön is bármikor módosíthatók)",
         "data": {
           "has_buffer": "Puffertartály / vegyestüzelésű kazán",
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
           "has_battery": "Akkumulátoros energiatároló"
+        },
+        "data_description": {
+          "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
+          "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
+          "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
+          "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+        }
+      },
+      "subsystems": {
+        "title": "Alrendszerek módosítása (1/3)",
+        "description": "Kapcsold be, milyen elemek találhatók az otthonodban. **Semmi nem kötelező** — a következő lépésekben csak a bekapcsolt részekhez kér be szenzorokat és beállításokat.\n\n• **1. lépés:** Rendszerelemek kiválasztása\n• **2. lépés:** Szenzorok és termosztátok hozzárendelése (bármelyik kihagyható)\n• **3. lépés:** Alap hőfokok és késleltetések (később a bal oldalsávos **Hibrid Fűtés → Beállítások** fülön is bármikor módosíthatók)",
+        "data": {
+          "has_buffer": "Puffertartály / vegyestüzelésű kazán",
+          "has_fancoils": "Fancoilok / vizes fűtőkörök",
+          "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
+          "has_pv": "Napelemes rendszer (PV)",
+          "has_battery": "Akkumulátoros energiatároló"
+        },
+        "data_description": {
+          "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
+          "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
+          "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
+          "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
         }
       },
       "entities": {
         "title": "Entitások módosítása (2/3)",
+        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, a fizikai fali (Zigbee) termosztátokat, az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
         "data": {
-          "buffer_temp_sensor": "Puffertartály hőmérséklet szenzor (opcionális)",
-          "return_temp_sensor": "Visszatérő ág hőmérséklet szenzor (opcionális)",
-          "indoor_temp_sensor": "Belső referencia hőmérséklet (opcionális)",
-          "outdoor_temp_sensor": "Külső hőmérő vagy időjárás entitás (opcionális, alapból: weather.forecast_home)",
-          "pump_switch": "Fűtőköri szivattyú kapcsoló (opcionális)",
-          "fancoil_climates": "Fancoil / vizes termosztátok (opcionális)",
-          "ac_climates": "Klíma termosztátok (opcionális)",
-          "pv_power_sensor": "Napelem össztermelés (W, opcionális)",
-          "load_power_sensor": "Ház aktuális fogyasztása / Load (W, opcionális)",
-          "battery_soc_sensor": "Akkumulátor töltöttség (%, opcionális)",
-          "presence_entity": "Opcionális jelenlét entitás (pl. zone.home)",
-          "legacy_automations": "Átveendő régi fűtés/termosztát automatizációk (opcionális)"
+          "buffer_temp_sensor": "Puffertartály hőmérséklet",
+          "return_temp_sensor": "Visszatérő ág hőmérséklet",
+          "indoor_temp_sensor": "Belső referencia hőmérséklet",
+          "outdoor_temp_sensor": "Külső hőmérséklet vagy időjárás",
+          "pump_switch": "Fűtőköri szivattyú kapcsoló",
+          "fancoil_climates": "Fancoil / vizes termosztátok",
+          "ac_climates": "Klíma termosztátok",
+          "pv_power_sensor": "Napelem össztermelés (W)",
+          "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
+          "battery_soc_sensor": "Akkumulátor töltöttség (%)",
+          "presence_entity": "Otthonlét / jelenlét entitás",
+          "legacy_automations": "Átveendő régi automatizációk"
+        },
+        "data_description": {
+          "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",
+          "return_temp_sensor": "A fűtőkör visszatérő hőmérője (30 °C alatt nem engedi hideget fújni a fancoilokat). Opcionális.",
+          "indoor_temp_sensor": "Központi belső hőmérő. Ha üresen hagyod, a szobahőmérők átlagát használja.",
+          "outdoor_temp_sensor": "Külső hőmérő vagy weather entitás. Ha üresen hagyod, automatikusan a weather.forecast_home értékét veszi.",
+          "pump_switch": "A központi fűtőköri szivattyú reléje. Az automatikus lekapcsolása alapból KI van kapcsolva (3. lépésben engedélyezhető).",
+          "fancoil_climates": "Válaszd ki a vizes fancoil / fűtőköri climate entitásokat (mindegyik külön órarendet kap).",
+          "ac_climates": "Válaszd ki a fűtésre használt klíma climate entitásokat (mindegyik külön órarendet, PV-prioritást és eltolást kap).",
+          "pv_power_sensor": "Aktuális összes napelemes termelés Wattban (W).",
+          "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
+          "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
+          "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
+          "legacy_automations": "Opcionális (pl. régi fali ZB termosztát-tükröző automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
         }
       },
       "params": {
         "title": "Paraméterek módosítása (3/3)",
+        "description": "Az alapértékek a legtöbb rendszerhez azonnal jók, és később a **Hibrid Fűtés → Beállítások** fülön bármikor finomhangolhatók.\n**Tipp:** Első próbához kapcsold be legalul a **Száraz teszt (Dry-Run)** módot — így élőben látod a döntéseket anélkül, hogy bármit átkapcsolna.",
         "data": {
           "buffer_min_temp": "Puffer minimum hőmérséklet",
           "buffer_max_safety_temp": "Puffer vészhőelvonási küszöb (kényszerített fancoil/kör)",
@@ -150,6 +266,42 @@
           "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
           "pause_behavior": "Alapértelmezett művelet a HA főkapcsoló kikapcsolásakor",
           "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül"
+        },
+        "data_description": {
+          "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
+          "buffer_max_safety_temp": "Biztonsági küszöb: kényszerítve elindítja a szivattyút, köröket és fancoilokat, hogy lehűtse a puffert (-4 °C-ig).",
+          "return_min_temp": "Ez alatti visszatérő víznél tiltja a fancoilokat, hogy ne fújjanak hideg levegőt.",
+          "pump_auto_shutoff": "Alapból KI, hogy ne akadjon össze külső kazánvezérléssel. Kapcsold be, ha a HA állítsa le a szivattyút.",
+          "pump_antiseize_enabled": "Ha a szivattyú 7 napig nem ment, délben 2 percre megjáratja beragadás ellen.",
+          "pv_coverage_percent": "A várható összterhelés hány százalékát kell fedezze a napelem, hogy Direkt PV klímafűtésre váltson.",
+          "ac_unit_watts": "Egy klíma becsült induló villamos felvétele (lépcsőzetes PV-indításhoz és energia-becsléshez).",
+          "pv_start_delay_sec": "Ennyi ideig kell stabilnak lennie a PV-többletnek a klímák indítása előtt.",
+          "pv_stop_delay_sec": "Felhőszűrő: ennyi ideig tartja a Direkt PV módot átmeneti felhősödésnél.",
+          "ac_stagger_sec": "Késleltetés több klíma egymás utáni indításakor, hogy ne rántsák meg az invertert.",
+          "soc_start_percent": "E feletti akku töltöttségnél engedélyezi az akkus klímafűtést, ha lemegy a nap.",
+          "soc_stop_percent": "Ennél a töltöttségnél leállítja az akkus klímafűtést (kisebb legyen az indításinál).",
+          "solar_pauses_fancoil": "PV vagy akkus klímafűtés alatt szünetelteti a fancoilokat/köröket, hogy az ingyen energia menjen először.",
+          "outdoor_bivalent_temp": "E feletti külső hőmérsékletnél a klímák komfort órarenddel futnak, alatta csak a belső minimum tartására.",
+          "indoor_min_temp": "Fagyban (bivalens pont alatt), hideg puffernél akkor indítja a klímát, ha a ház ez alá hűl.",
+          "away_start_hour": "Ezen óra után, ha nem volt begyújtás (nincs puffer ΔT) és nincs otthon senki, aktiválódik az Auto-Away.",
+          "away_buffer_delta_t": "Ekkora puffer hőmérséklet-emelkedés (+°C) jelzi a begyújtást, és aznapra feloldja az Auto-Away-t.",
+          "ac_away_target_temp": "Auto-Away alatt legfeljebb erre a hőfokra fűtenek az aktív klímák.",
+          "away_only_below_bivalent": "Bekapcsolva enyhe időben (bivalens pont felett) nem aktivál Auto-Away-t.",
+          "frost_protection_temp": "Mindent felülíró fagyvédelmi minimum (legalább 16,0 °C) a külső szobahőmérők alapján.",
+          "manual_override_minutes": "Ennyi percig nem írja felül a kézzel eltekert termosztátot az órarend (alapból 120 perc; 0 = kikapcsolva).",
+          "ac_min_run_minutes": "Kompresszorvédelem: legalább ennyi percig megy egy elindított klíma.",
+          "ac_min_off_minutes": "Kompresszorvédelem: legalább ennyi percet pihen újraindítás előtt.",
+          "summer_outdoor_cutoff": "E feletti külső hőmérsékletnél nyári készenlétbe lép (a hűtés módba sosem nyúl bele).",
+          "window_open_delay_sec": "Ennyi másodperc nyitva tartás után szünetelteti a fűtést szellőztetéskor.",
+          "window_close_delay_sec": "Ennyi másodperc zárt állapot után indítja újra a fűtést.",
+          "fire_reminder_enabled": "Értesítést küld, ha kint fagy és a puffer már lehűlt (nincs begyújtva).",
+          "fire_reminder_buffer_temp": "Ez alatti pufferhőmérsékletnél küld begyújtás-emlékeztetőt fagyban.",
+          "dynamic_ac_calibration": "Lassan (15 percenként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
+          "night_fan_enabled": "Éjszakai idősávban csendes (quiet/low) ventilátorfokozatra váltja a fűtő klímákat.",
+          "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
+          "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
+          "dry_run_mode": "Biztonságos próbaüzem: mindent kiszámol és naplóz, de nem küld ki valós parancsot az eszközökre.",
+          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért)."
         }
       }
     }

@@ -267,10 +267,13 @@ class HybridHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
+        return await self.async_step_subsystems(user_input)
+
+    async def async_step_subsystems(self, user_input=None):
         if user_input is not None:
             self._data.update(user_input)
             return await self.async_step_entities()
-        return self.async_show_form(step_id="user", data_schema=_build_subsystems_schema({}))
+        return self.async_show_form(step_id="subsystems", data_schema=_build_subsystems_schema({}))
 
     async def async_step_entities(self, user_input=None):
         subs = infer_subsystems(self._data)
@@ -309,11 +312,14 @@ class HybridHeatingOptionsFlow(config_entries.OptionsFlow):
         self._pending: dict = {}
 
     async def async_step_init(self, user_input=None):
+        return await self.async_step_subsystems(user_input)
+
+    async def async_step_subsystems(self, user_input=None):
         current = {**self.config_entry.data, **self.config_entry.options}
         if user_input is not None:
             self._pending = {**current, **user_input}
             return await self.async_step_entities()
-        return self.async_show_form(step_id="init", data_schema=_build_subsystems_schema(current))
+        return self.async_show_form(step_id="subsystems", data_schema=_build_subsystems_schema(current))
 
     async def async_step_entities(self, user_input=None):
         subs = infer_subsystems(self._pending)
