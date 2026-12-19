@@ -1,13 +1,20 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.1.1"
+VERSION = "1.3.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
-PLATFORMS = ["switch", "binary_sensor", "sensor"]
+PLATFORMS = ["switch", "binary_sensor", "sensor", "select"]
 
-# Core entities
+# Modular subsystem flags (nothing is mandatory!)
+CONF_HAS_BUFFER = "has_buffer"
+CONF_HAS_FANCOILS = "has_fancoils"
+CONF_HAS_ACS = "has_acs"
+CONF_HAS_PV = "has_pv"
+CONF_HAS_BATTERY = "has_battery"
+
+# Core entities (all optional depending on selected subsystems)
 CONF_BUFFER_TEMP = "buffer_temp_sensor"
 CONF_RETURN_TEMP = "return_temp_sensor"
 CONF_INDOOR_TEMP = "indoor_temp_sensor"
@@ -20,10 +27,11 @@ CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
 CONF_PRESENCE_ENTITY = "presence_entity"
 
-# Buffer & Fancoil thresholds
+# Buffer & Fancoil / Hydronic thresholds
 CONF_BUFFER_MIN = "buffer_min_temp"
 CONF_BUFFER_MAX_SAFETY = "buffer_max_safety_temp"
 CONF_RETURN_MIN = "return_min_temp"
+CONF_PUMP_AUTO_SHUTOFF = "pump_auto_shutoff"
 
 # PV & Battery thresholds
 CONF_PV_COVERAGE_PCT = "pv_coverage_percent"
@@ -43,13 +51,15 @@ CONF_AWAY_BUFFER_DELTA = "away_buffer_delta_t"
 CONF_AC_AWAY_TARGET = "ac_away_target_temp"
 CONF_AWAY_ONLY_BELOW_BIVALENT = "away_only_below_bivalent"
 
-# Safety, Frost, Compressor, Summer, Anti-seize, Window
+# Safety, Frost, Compressor, Summer, Anti-seize, Window & Manual Override
 CONF_FROST_TEMP = "frost_protection_temp"
 CONF_AC_MIN_RUN_MIN = "ac_min_run_minutes"
 CONF_AC_MIN_OFF_MIN = "ac_min_off_minutes"
 CONF_SUMMER_CUTOFF = "summer_outdoor_cutoff"
 CONF_PUMP_ANTISEIZE = "pump_antiseize_enabled"
-CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"
+CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"  # Opening delay before pausing heating
+CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"  # Closing delay before resuming heating
+CONF_MANUAL_OVERRIDE_MIN = "manual_override_minutes"
 
 # Recorder / Diagnostics toggle
 CONF_ENABLE_DIAGNOSTICS = "enable_diagnostics"
@@ -58,6 +68,7 @@ CONF_ENABLE_DIAGNOSTICS = "enable_diagnostics"
 DEFAULT_BUFFER_MIN = 40.0
 DEFAULT_BUFFER_MAX_SAFETY = 80.0
 DEFAULT_RETURN_MIN = 30.0
+DEFAULT_PUMP_AUTO_SHUTOFF = False
 DEFAULT_PV_COVERAGE_PCT = 100.0
 DEFAULT_AC_UNIT_WATTS = 700.0
 DEFAULT_PV_START_DELAY = 180
@@ -74,7 +85,9 @@ DEFAULT_FROST_TEMP = 16.0
 DEFAULT_AC_MIN_RUN_MIN = 15
 DEFAULT_AC_MIN_OFF_MIN = 10
 DEFAULT_SUMMER_CUTOFF = 18.0
-DEFAULT_WINDOW_DELAY_SEC = 120
+DEFAULT_WINDOW_OPEN_DELAY_SEC = 30
+DEFAULT_WINDOW_CLOSE_DELAY_SEC = 10
+DEFAULT_MANUAL_OVERRIDE_MIN = 120
 
 # Modes (canonical translation keys)
 MODE_PAUSED = "paused"
@@ -89,6 +102,15 @@ MODE_BIVALENT_COMFORT = "bivalent_comfort_heating"
 MODE_MIN_TEMP_FALLBACK = "min_temp_fallback_heating"
 MODE_FROST_ONLY = "frost_protection_only"
 MODE_STANDBY = "standby"
+
+CONTROL_MODE_AUTO = "automatic"
+CONTROL_MODE_COMFORT = "comfort"
+CONTROL_MODE_PAUSED = "paused"
+CONTROL_MODES = [CONTROL_MODE_AUTO, CONTROL_MODE_COMFORT, CONTROL_MODE_PAUSED]
+
+SEASON_WINTER = "winter"
+SEASON_SUMMER = "summer"
+SEASONS = [SEASON_WINTER, SEASON_SUMMER]
 
 ALL_MODES = [
     MODE_PAUSED,
@@ -118,3 +140,14 @@ SIDEBAR_TITLES = {
 DEFAULT_WEATHER_FALLBACK = "weather.forecast_home"
 
 STORAGE_VERSION = 1
+
+
+def infer_subsystems(cfg: dict) -> dict[str, bool]:
+    """Infer active subsystem flags with backward compatibility for v1.2.x configs."""
+    return {
+        CONF_HAS_BUFFER: bool(cfg.get(CONF_HAS_BUFFER, bool(cfg.get(CONF_BUFFER_TEMP)))),
+        CONF_HAS_FANCOILS: bool(cfg.get(CONF_HAS_FANCOILS, bool(cfg.get(CONF_FANCOILS)))),
+        CONF_HAS_ACS: bool(cfg.get(CONF_HAS_ACS, bool(cfg.get(CONF_ACS)))),
+        CONF_HAS_PV: bool(cfg.get(CONF_HAS_PV, bool(cfg.get(CONF_PV_POWER)))),
+        CONF_HAS_BATTERY: bool(cfg.get(CONF_HAS_BATTERY, bool(cfg.get(CONF_BATTERY_SOC)))),
+    }

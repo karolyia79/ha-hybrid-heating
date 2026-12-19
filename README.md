@@ -3,49 +3,32 @@
 > [!WARNING]
 > **FEJLESZTÉS ALATT! / UNDER ACTIVE DEVELOPMENT!**
 >
-> **HU:** Ez az integráció aktív fejlesztés és tesztelés alatt áll — **használata kizárólag saját felelősségre történhet!** A szoftver fizikai fűtési eszközöket (fűtőköri szivattyú, fancoilok, split klímák, vegyestüzelésű kazánhoz kapcsolt puffertartály) vezérel. Semmilyen garanciát nem vállalok a működésére vagy az esetleges anyagi, gépészeti, fagyási vagy túlmelegedési károkra. Mindig gondoskodj független hardveres biztonsági védelmekről (pl. kazán termikus elfolyószelep, szünetmentes szivattyútáp, független termosztát)!
+> **HU:** Ez az integráció aktív fejlesztés és tesztelés alatt áll — **használata kizárólag saját felelősségre történhet!** A szoftver fizikai fűtési eszközöket (fűtőköri szivattyú, szelepek, fancoilok, split klímák, vegyestüzelésű kazánhoz kapcsolt puffertartály) vezérel. Semmilyen garanciát nem vállalok a működésére vagy az esetleges anyagi, gépészeti, fagyási vagy túlmelegedési károkra. Mindig gondoskodj független hardveres biztonsági védelmekről (pl. kazán termikus elfolyószelep, szünetmentes szivattyútáp, független termosztát)!
 >
-> **EN:** This integration is under active development and testing — **use strictly at your own risk!** It controls physical heating equipment (circulation pump, fancoils, split ACs, solid-fuel buffer tank). Provided "AS IS" without warranty or liability of any kind. Always rely on independent hardware safety protections for solid-fuel heating systems.
+> **EN:** This integration is under active development and testing — **use strictly at your own risk!** It controls physical heating equipment (circulation pump, circuit valves, fancoils, split ACs, solid-fuel buffer tank). Provided "AS IS" without warranty or liability of any kind. Always rely on independent hardware safety protections for solid-fuel heating systems.
 
 ---
 
-Multilanguage Home Assistant custom integration for automating hybrid heating systems combining a **solid-fuel boiler + buffer tank + fancoils + split ACs + PV solar & battery**.
+Multilanguage, modular Home Assistant custom integration for automating hybrid heating systems combining any subset of: **solid-fuel boiler + buffer tank + multiple electrically controlled heating circuits + fancoils + split ACs + PV solar & battery**.
 
-## Multilanguage Architecture (Home Assistant Compatible)
+## Key Features (v1.3.0)
 
-* **Backend & Entities (HA Native):**
-  * `custom_components/hybrid_heating/strings.json` — canonical English source
-  * `custom_components/hybrid_heating/translations/en.json` — English
-  * `custom_components/hybrid_heating/translations/hu.json` — Hungarian (Magyar)
-  * All switches, binary sensors, and diagnostic sensors use `_attr_has_entity_name = True` and `_attr_translation_key`, including `SensorDeviceClass.ENUM` translated operating mode states.
-* **Sidebar Panel UI (Dictionary-Based):**
-  * `custom_components/hybrid_heating/frontend/locales/en.json` — English UI dictionary
-  * `custom_components/hybrid_heating/frontend/locales/hu.json` — Hungarian UI dictionary
-  * The panel automatically follows the active Home Assistant user profile language (`hass.locale.language` / `hass.language`) and falls back to `en.json` if a language file is not present.
-* **Adding a New Language (e.g. German `de`):**
-  1. Copy `translations/en.json` to `translations/de.json` and translate the values.
-  2. Copy `frontend/locales/en.json` to `frontend/locales/de.json` and translate the values.
-  3. Optionally add `"de"` to `SIDEBAR_TITLES` in `const.py`.
-
-## Key Features
-
-* **Buffer & Fancoil Logic:** Pump cutoff below buffer minimum (`40 °C`, `+1.5 °C` hysteresis), return water override (`30 °C`), manual in-slot adjustment respect, and emergency overheat heat dump (`80 °C`, `4 °C` hysteresis).
-* **Percentage PV Coverage & Staged ACs:** Configurable PV coverage (`%`) against expected load; staged priority-ordered AC startup with stagger delay and cloud filter timers. Direct PV ignores battery SOC (runs even at `20%`).
-* **Battery Discharge Heating (`35% → 30%`):** Continues AC heating from battery after PV drops while allowing the wood boiler to charge the buffer tank.
-* **Bivalent & Minimum Fallback Heating:** When no fire is burning, ACs take over regardless of SOC (`20%` included) — comfort schedule above the outdoor bivalent point, indoor minimum fallback (`20 °C`) below it.
-* **Auto-Away (17:00+ buffer ΔT + optional presence):** Steps active ACs down to eco temp when no fire was lit; clears automatically on firing or manual override.
-* **Per-Room Frost Protection (hard min `16 °C`):** Uses external room temperature sensors per device and overrides all other schedules/states.
-* **1–4 Week Rotation Calendar Panel:** 7 individual days, per-hour ON/OFF + uncapped target temperature, per-device enable toggle, quick-fill/copy tools, special days (yearly holidays, vacation with return hour, custom 24h templates).
-* **Protections:** Compressor short-cycle guard, summer/`cool` mode protection, weekly pump anti-seize, optional window-open pause, restart-safe runtime state persistence, sensor fault fail-safe.
-* **Recorder-Friendly:** By default, only Auto-Away state is recorded; live view runs over WebSocket with zero DB overhead. Full diagnostic entities can be toggled on/off in Options.
+* **Modular Setup Wizard (Nothing Mandatory):** Choose at installation which subsystems exist in your home (Buffer/Boiler, Fancoils/Hydronic circuits, Split ACs, Solar PV, Battery). Only relevant entities and options are shown — works cleanly without PV, without battery, or without a buffer tank.
+* **Live Settings Tab in Sidebar WebUI:** Every subsystem toggle, entity mapping, and parameter can be edited directly from the **Settings / Beállítások** tab in the sidebar panel, without leaving the UI.
+* **2-Hour Manual Thermostat Override (Configurable):** Manual changes on any thermostat (fancoil or AC) are automatically detected, persisted across HA restarts, and held for 2 hours (configurable, 0–480 min) without reverting to the schedule. Safety protections (frost, overheat, window open) remain active; overrides can be cleared individually or globally from the Live Status tab.
+* **Optional Heating Pump Shutoff:** Automatic shutoff of the circulation pump is opt-in (`pump_auto_shutoff`, default `OFF`) so the integration never fights external boiler/thermostat pump controls unless explicitly enabled.
+* **Multiple Heating Circuits (Per-Circuit Electric Control):** Define multiple hydronic heating circuits controlled by `switch`, `valve`, `cover`, `input_boolean`, `number`, `input_number`, or `climate` entities, with optional per-circuit return temperature sensors, per-circuit auto-shutoff, and assigned fancoil groups.
+* **Ventilation / Window Automation (Open + Close Delays):** Supports multiple window/door sensors per device with **both** a configurable opening delay (before pausing heating) and a configurable closing delay (before resuming heating).
+* **Buffer, PV, Battery & Auto-Away Logic:** Buffer minimum + overheat dump (`80 °C`), return water override (`30 °C`), percentage PV coverage with staged AC startup, battery discharge heating (`35% → 30%`), outdoor bivalent point (with automatic `weather.forecast_home` fallback), and `17:00+` Auto-Away.
+* **Seasonal 1–4 Week Rotation Calendar:** Independent Winter and Summer profiles, 7 individual days, per-hour ON/OFF + uncapped target temperatures, special days, custom 24h templates, and JSON backup export/import.
+* **Multilanguage (HU / EN):** Native HA `strings.json` & `translations/` (`en`, `hu`) plus dictionary-based frontend locales (`frontend/locales/en.json`, `hu.json`).
 
 ## Installation via HACS
 
 1. Upload the repository contents to GitHub (`hacs.json` and `custom_components/hybrid_heating/` at repo root).
 2. In Home Assistant: **HACS → (⋮) → Custom repositories** → add your repo URL as **Integration** → install and restart Home Assistant.
 3. Go to **Settings → Devices & Services → Add Integration → Hybrid Heating Controller**.
-4. Open the **Hybrid Heating** / **Hibrid Fűtés** sidebar panel to map room thermometers, window sensors, AC PV priorities, and weekly schedules.
-5. Disable any previous buffer/fancoil YAML automations so they do not conflict with the integration.
+4. Open the **Hybrid Heating** / **Hibrid Fűtés** sidebar panel to configure devices, heating circuits, weekly schedules, and live settings.
 
 ## License / Licenc
 

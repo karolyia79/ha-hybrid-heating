@@ -9,29 +9,41 @@
     },
     "step": {
       "user": {
-        "title": "Hybrid Heating Controller — 1/2: Entities",
-        "description": "Select the buffer, heating circuit, AC, and solar/battery entities. Per-room external thermometers and window sensors can be assigned in the sidebar panel.",
+        "title": "Hybrid Heating Controller — 1/3: Subsystems",
+        "description": "Select which heating and energy subsystems are present in your home. Nothing is mandatory — only selected subsystems will be configured.",
         "data": {
-          "buffer_temp_sensor": "Buffer tank temperature sensor",
-          "return_temp_sensor": "Return water temperature sensor",
-          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "has_buffer": "Buffer tank / solid-fuel boiler",
+          "has_fancoils": "Fancoils / hydronic heating circuits",
+          "has_acs": "Split ACs / air-to-air heat pumps",
+          "has_pv": "Solar PV system",
+          "has_battery": "Battery energy storage"
+        }
+      },
+      "entities": {
+        "title": "Hybrid Heating Controller — 2/3: Entities",
+        "description": "Assign entities for your selected subsystems (all fields are optional). Individual heating circuits, room thermometers, and window sensors can be configured in the sidebar panel.",
+        "data": {
+          "buffer_temp_sensor": "Buffer tank temperature sensor (optional)",
+          "return_temp_sensor": "Return water temperature sensor (optional)",
+          "indoor_temp_sensor": "Indoor reference temperature sensor (optional)",
           "outdoor_temp_sensor": "Outdoor temperature sensor or weather (optional, fallback: weather.forecast_home)",
-          "pump_switch": "Heating circulation pump switch",
-          "fancoil_climates": "Fancoil climate entities",
-          "ac_climates": "AC / Heat pump climate entities",
-          "pv_power_sensor": "Total PV power sensor (W)",
-          "load_power_sensor": "House total load power sensor (W)",
-          "battery_soc_sensor": "Battery state of charge (%)",
+          "pump_switch": "Heating circulation pump switch (optional)",
+          "fancoil_climates": "Fancoil / hydronic climate entities (optional)",
+          "ac_climates": "AC / heat pump climate entities (optional)",
+          "pv_power_sensor": "Total PV power sensor (W, optional)",
+          "load_power_sensor": "House total load power sensor (W, optional)",
+          "battery_soc_sensor": "Battery state of charge (%, optional)",
           "presence_entity": "Optional presence entity (e.g. zone.home)"
         }
       },
       "params": {
-        "title": "Hybrid Heating Controller — 2/2: Parameters",
-        "description": "Configure physical, energetic, and safety thresholds. There is no artificial upper temperature cap; set device schedules in the sidebar panel.",
+        "title": "Hybrid Heating Controller — 3/3: Parameters",
+        "description": "Configure thresholds and timings. Everything can also be changed anytime from the Settings tab in the sidebar panel.",
         "data": {
-          "buffer_min_temp": "Buffer minimum temperature (pump OFF below)",
-          "buffer_max_safety_temp": "Buffer overheat dump threshold (forced fancoils)",
+          "buffer_min_temp": "Buffer minimum temperature",
+          "buffer_max_safety_temp": "Buffer overheat dump threshold (forced fancoils/circuits)",
           "return_min_temp": "Return water minimum temperature (fancoil override)",
+          "pump_auto_shutoff": "Automatically turn OFF heating circulation pump",
           "pv_coverage_percent": "Required PV coverage to switch to AC (%)",
           "ac_unit_watts": "Estimated startup power per AC unit (W)",
           "pv_start_delay_sec": "Direct PV start delay (s)",
@@ -39,7 +51,7 @@
           "ac_stagger_sec": "Stagger delay between starting multiple ACs (s)",
           "soc_start_percent": "Battery discharge heating start SOC (%)",
           "soc_stop_percent": "Battery discharge heating stop SOC (%)",
-          "solar_pauses_fancoil": "Pause fancoils during PV / battery AC heating",
+          "solar_pauses_fancoil": "Pause fancoils/circuits during PV / battery AC heating",
           "outdoor_bivalent_temp": "Outdoor bivalent threshold (AC comfort above)",
           "indoor_min_temp": "Minimum indoor fallback temperature (below bivalent)",
           "away_start_hour": "Auto-Away check start hour",
@@ -47,11 +59,13 @@
           "ac_away_target_temp": "Auto-Away AC target temperature",
           "away_only_below_bivalent": "Only trigger Auto-Away below bivalent threshold",
           "frost_protection_temp": "Per-room frost protection temperature (min 16 °C)",
+          "manual_override_minutes": "Manual thermostat override hold time (min, 0 = off)",
           "ac_min_run_minutes": "AC compressor minimum run time (min)",
           "ac_min_off_minutes": "AC compressor minimum off time (min)",
           "summer_outdoor_cutoff": "Summer standby outdoor temperature cutoff",
           "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
           "window_open_delay_sec": "Window open pause delay (s)",
+          "window_close_delay_sec": "Window close resume delay (s)",
           "enable_diagnostics": "Enable diagnostic entities & Recorder history"
         }
       }
@@ -64,27 +78,39 @@
     },
     "step": {
       "init": {
-        "title": "Update Entities (1/2)",
+        "title": "Update Subsystems (1/3)",
+        "description": "Enable or disable subsystems in your hybrid heating setup.",
         "data": {
-          "buffer_temp_sensor": "Buffer tank temperature sensor",
-          "return_temp_sensor": "Return water temperature sensor",
-          "indoor_temp_sensor": "Indoor reference temperature sensor",
+          "has_buffer": "Buffer tank / solid-fuel boiler",
+          "has_fancoils": "Fancoils / hydronic heating circuits",
+          "has_acs": "Split ACs / air-to-air heat pumps",
+          "has_pv": "Solar PV system",
+          "has_battery": "Battery energy storage"
+        }
+      },
+      "entities": {
+        "title": "Update Entities (2/3)",
+        "data": {
+          "buffer_temp_sensor": "Buffer tank temperature sensor (optional)",
+          "return_temp_sensor": "Return water temperature sensor (optional)",
+          "indoor_temp_sensor": "Indoor reference temperature sensor (optional)",
           "outdoor_temp_sensor": "Outdoor temperature sensor or weather (optional, fallback: weather.forecast_home)",
-          "pump_switch": "Heating circulation pump switch",
-          "fancoil_climates": "Fancoil climate entities",
-          "ac_climates": "AC / Heat pump climate entities",
-          "pv_power_sensor": "Total PV power sensor (W)",
-          "load_power_sensor": "House total load power sensor (W)",
-          "battery_soc_sensor": "Battery state of charge (%)",
+          "pump_switch": "Heating circulation pump switch (optional)",
+          "fancoil_climates": "Fancoil / hydronic climate entities (optional)",
+          "ac_climates": "AC / heat pump climate entities (optional)",
+          "pv_power_sensor": "Total PV power sensor (W, optional)",
+          "load_power_sensor": "House total load power sensor (W, optional)",
+          "battery_soc_sensor": "Battery state of charge (%, optional)",
           "presence_entity": "Optional presence entity (e.g. zone.home)"
         }
       },
       "params": {
-        "title": "Update Parameters (2/2)",
+        "title": "Update Parameters (3/3)",
         "data": {
-          "buffer_min_temp": "Buffer minimum temperature (pump OFF below)",
-          "buffer_max_safety_temp": "Buffer overheat dump threshold",
+          "buffer_min_temp": "Buffer minimum temperature",
+          "buffer_max_safety_temp": "Buffer overheat dump threshold (forced fancoils/circuits)",
           "return_min_temp": "Return water minimum temperature (fancoil override)",
+          "pump_auto_shutoff": "Automatically turn OFF heating circulation pump",
           "pv_coverage_percent": "Required PV coverage to switch to AC (%)",
           "ac_unit_watts": "Estimated startup power per AC unit (W)",
           "pv_start_delay_sec": "Direct PV start delay (s)",
@@ -92,19 +118,21 @@
           "ac_stagger_sec": "Stagger delay between starting multiple ACs (s)",
           "soc_start_percent": "Battery discharge heating start SOC (%)",
           "soc_stop_percent": "Battery discharge heating stop SOC (%)",
-          "solar_pauses_fancoil": "Pause fancoils during PV / battery AC heating",
-          "outdoor_bivalent_temp": "Outdoor bivalent threshold",
-          "indoor_min_temp": "Minimum indoor fallback temperature",
+          "solar_pauses_fancoil": "Pause fancoils/circuits during PV / battery AC heating",
+          "outdoor_bivalent_temp": "Outdoor bivalent threshold (AC comfort above)",
+          "indoor_min_temp": "Minimum indoor fallback temperature (below bivalent)",
           "away_start_hour": "Auto-Away check start hour",
           "away_buffer_delta_t": "Fire detection buffer deltaT (+°C)",
           "ac_away_target_temp": "Auto-Away AC target temperature",
           "away_only_below_bivalent": "Only trigger Auto-Away below bivalent threshold",
           "frost_protection_temp": "Per-room frost protection temperature (min 16 °C)",
+          "manual_override_minutes": "Manual thermostat override hold time (min, 0 = off)",
           "ac_min_run_minutes": "AC compressor minimum run time (min)",
           "ac_min_off_minutes": "AC compressor minimum off time (min)",
           "summer_outdoor_cutoff": "Summer standby outdoor temperature cutoff",
           "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
           "window_open_delay_sec": "Window open pause delay (s)",
+          "window_close_delay_sec": "Window close resume delay (s)",
           "enable_diagnostics": "Enable diagnostic entities & Recorder history"
         }
       }
@@ -117,6 +145,29 @@
       },
       "auto_away_enabled": {
         "name": "Auto-Away"
+      }
+    },
+    "select": {
+      "control_mode": {
+        "name": "Heating Control Mode",
+        "state": {
+          "automatic": "Automatic",
+          "comfort": "Comfort Heating",
+          "paused": "Paused"
+        }
+      },
+      "season_profile": {
+        "name": "Seasonal Schedule",
+        "state": {
+          "winter": "Winter",
+          "summer": "Summer"
+        }
+      },
+      "schedule_template": {
+        "name": "Active Heating Schedule",
+        "state": {
+          "__normal_schedule__": "Normal schedule"
+        }
       }
     },
     "binary_sensor": {
@@ -147,6 +198,35 @@
           "frost_protection_only": "Frost Protection",
           "standby": "Standby"
         }
+      },
+      "system_summary": {
+        "name": "Heating System Summary",
+        "state": {
+          "paused": "Paused",
+          "summer_standby": "Summer Standby",
+          "sensor_fault": "Sensor Fault",
+          "buffer_overheat_cooling": "Buffer Overheat Dump",
+          "pure_pv_heating": "Direct PV Heating",
+          "battery_heating": "Battery AC Heating",
+          "fancoil_heating": "Buffer + Fancoil Heating",
+          "away_eco_heating": "Away / Vacation Eco",
+          "bivalent_comfort_heating": "Bivalent AC Comfort",
+          "min_temp_fallback_heating": "Minimum Temp Fallback",
+          "frost_protection_only": "Frost Protection",
+          "standby": "Standby"
+        }
+      },
+      "pv_runtime": {
+        "name": "PV Heating Runtime"
+      },
+      "battery_runtime": {
+        "name": "Battery Heating Runtime"
+      },
+      "pv_energy_estimate": {
+        "name": "Estimated PV Heating Energy"
+      },
+      "battery_energy_estimate": {
+        "name": "Estimated Battery Heating Energy"
       },
       "pv_coverage": {
         "name": "PV Coverage"

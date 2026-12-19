@@ -6,7 +6,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import MATCH_ALL
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CONTROL_MODE_AUTO, CONTROL_MODE_PAUSED, DOMAIN
 from .coordinator import build_device_info
 
 
@@ -36,11 +36,11 @@ class HybridHeatingMasterSwitch(CoordinatorEntity, SwitchEntity):
         return self.coordinator.automation_enabled
 
     async def async_turn_on(self, **kwargs):
-        self.coordinator.automation_enabled = True
+        self.coordinator.set_control_mode(CONTROL_MODE_AUTO)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
-        self.coordinator.automation_enabled = False
+        self.coordinator.set_control_mode(CONTROL_MODE_PAUSED)
         await self.coordinator.async_request_refresh()
 
 
