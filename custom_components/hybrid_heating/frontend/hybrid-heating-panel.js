@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.7.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.7.1) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.7.0";
+    return this._data?.version || this._panel?.config?.version || "1.7.1";
   }
 
   _hasActiveInputFocus() {
@@ -2384,9 +2384,25 @@ class HybridHeatingPanel extends HTMLElement {
         ${hasBuffer ? boolField("fire_reminder_enabled", true) : ""}
         ${hasBuffer && adv ? boolField("fire_reminder_mute_during_solar", true) : ""}
         ${hasBuffer && adv ? boolField("fire_reminder_on_dying_fire", true) : ""}
-        ${hasAcs && adv ? boolField("dynamic_ac_calibration", false) : ""}
+        ${hasAcs ? boolField("dynamic_ac_calibration", false, true) : ""}
         ${hasAcs && adv ? boolField("night_fan_enabled", false) : ""}
       </div>
+      ${hasAcs && (c.dynamic_ac_calibration ?? false) ? `
+        <div class="grid-form" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--divider-color,rgba(128,128,128,0.2))">
+          <label>${esc(this.t("settings.dynamic_ac_calib_mode"))}
+            <select data-cfg-str="dynamic_ac_calib_mode">
+              ${["persist", "reset_on_start", "session"].map((m) =>
+                `<option value="${m}" ${(c.dynamic_ac_calib_mode || "persist") === m ? "selected" : ""}>${esc(this.t(`settings.calib_mode_${m}`))}</option>`
+              ).join("")}
+            </select>
+          </label>
+          ${numField("dynamic_ac_calib_interval_min", 5, 1, 60, 1)}
+        </div>
+        <div class="row" style="margin-top:8px;justify-content:space-between">
+          <p style="font-size:12px;opacity:.78;margin:0;flex:1">${esc(this.t("settings.dynamic_ac_calib_hint"))}</p>
+          <button type="button" class="btn btn-sm" id="btn-reset-dyn-calib">${esc(this.t("buttons.reset_dynamic_calib"))}</button>
+        </div>
+      ` : ""}
     `;
 
     const sourcesBody = `
@@ -2523,6 +2539,7 @@ class HybridHeatingPanel extends HTMLElement {
     on("#btn-clear-away", "click", () => this._runAction("clear_away_today"));
     on("#btn-clear-all-ov", "click", () => this._runAction("clear_manual_override"));
     on("#btn-clear-log", "click", () => this._runAction("clear_decision_log"));
+    on("#btn-reset-dyn-calib", "click", () => this._runAction("reset_dynamic_calibration"));
     on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-live-dry-off", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty, false));

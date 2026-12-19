@@ -254,6 +254,19 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             lp = saved.get("last_pump_run_ts")
             if lp is not None:
                 self._last_pump_run_ts = float(lp)
+
+            calib_mode = self.cfg.get(CONF_DYNAMIC_AC_CALIB_MODE, DEFAULT_DYNAMIC_AC_CALIB_MODE)
+            if self.cfg.get(CONF_DYNAMIC_AC_CALIBRATION, False) and calib_mode == CALIB_MODE_PERSIST:
+                raw_dyn = saved.get("dynamic_offsets", {})
+                if isinstance(raw_dyn, dict):
+                    for eid, val in raw_dyn.items():
+                        try:
+                            clamped = max(-3.0, min(3.0, round(float(val) * 2) / 2))
+                            if abs(clamped) >= 0.05:
+                                self._dynamic_offsets[str(eid)] = clamped
+                        except (TypeError, ValueError):
+                            continue
+
             self._last_saved_snapshot = dict(saved)
 
     async def _async_persist_runtime(self) -> None:
@@ -290,6 +303,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 }
                 for rid, ov in self._room_overrides.items()
             },
+            "dynamic_offsets": (
+                {
+                    eid: round(float(val), 1)
+                    for eid, val in self._dynamic_offsets.items()
+                    if abs(float(val)) >= 0.05
+                }
+                if (
+                    self.cfg.get(CONF_DYNAMIC_AC_CALIBRATION, False)
+                    and self.cfg.get(CONF_DYNAMIC_AC_CALIB_MODE, DEFAULT_DYNAMIC_AC_CALIB_MODE) == CALIB_MODE_PERSIST
+                )
+                else {}
+            ),
         }
         now = time.monotonic()
         if (
@@ -682,6 +707,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         _, _, total_off = self._get_device_total_offset(entity_id)
         return round((device_setpoint - total_off) * 2) / 2
 
+    def reset_dynamic_calibration(self) -> None:
+        """Clears all learned dynamic AC calibration offsets immediately."""
+        had_any = any(abs(v) >= 0.05 for v in self._dynamic_offsets.values())
+        for ac in list(self._dynamic_offsets.keys()):
+            self._last_applied_key.pop(ac, None)
+        self._dynamic_offsets.clear()
+        self._dynamic_calib_ts.clear()
+        if had_any:
+            self._log_decision("dynamic_calib_reset")
+
     def _update_dynamic_ac_calibration(
         self,
         acs: list[str],
@@ -690,11 +725,29 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         now: float,
     ) -> None:
         if not self.cfg.get(CONF_DYNAMIC_AC_CALIBRATION, False):
-            self._dynamic_offsets.clear()
+            if self._dynamic_offsets:
+                for ac in list(self._dynamic_offsets.keys()):
+                    self._last_applied_key.pop(ac, None)
+                self._dynamic_offsets.clear()
+            self._dynamic_calib_ts.clear()
             return
+
+        calib_mode = self.cfg.get(CONF_DYNAMIC_AC_CALIB_MODE, DEFAULT_DYNAMIC_AC_CALIB_MODE)
+        try:
+            interval_min = float(self.cfg.get(CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN, DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN))
+        except (TypeError, ValueError):
+            interval_min = float(DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN)
+        interval_sec = max(60.0, min(3600.0, interval_min * 60.0))
+
         for ac in acs:
             st = self.hass.states.get(ac)
             if not st or st.state != "heat":
+                # Reset sampling timer whenever AC is not actively heating
+                self._dynamic_calib_ts.pop(ac, None)
+                if calib_mode == CALIB_MODE_RESET_ON_START:
+                    prev = self._dynamic_offsets.pop(ac, 0.0)
+                    if abs(prev) >= 0.05:
+                        self._last_applied_key.pop(ac, None)
                 continue
             room_temp = frost_info.get(ac, {}).get("temp")
             desired_room = desired_room_targets.get(ac)
@@ -704,7 +757,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if last_t is None:
                 self._dynamic_calib_ts[ac] = now
                 continue
-            if (now - last_t) < 900.0:
+            if (now - last_t) < interval_sec:
                 continue
             self._dynamic_calib_ts[ac] = now
             cur_dyn = self._dynamic_offsets.get(ac, 0.0)

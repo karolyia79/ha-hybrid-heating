@@ -191,7 +191,9 @@
           "startup_grace_sec": "Indulási türelmi ablak külső termosztátokhoz (mp)",
           "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
           "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
-          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)"
+          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)",
+          "dynamic_ac_calib_mode": "Dinamikus klíma-kalibráció megőrzése",
+          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -222,7 +224,7 @@
           "window_close_delay_sec": "Ennyi másodperc zárt állapot után indítja újra a fűtést.",
           "fire_reminder_enabled": "Értesítést küld, ha kint fagy és a puffer már lehűlt (nincs begyújtva).",
           "fire_reminder_buffer_temp": "Ez alatti pufferhőmérsékletnél küld begyújtás-emlékeztetőt fagyban.",
-          "dynamic_ac_calibration": "Lassan (15 percenként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
+          "dynamic_ac_calibration": "Lassan (állítható időközönként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
           "night_fan_enabled": "Éjszakai idősávban csendes (quiet/low) ventilátorfokozatra váltja a fűtő klímákat.",
           "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
           "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
@@ -252,7 +254,9 @@
           "startup_grace_sec": "Ennyi másodpercig HA indulás/újratöltés után a beragadt vagy régi fali termosztát-értékek nem hoznak létre hamis 120 perces felülbírálást, hanem az órarendre szinkronizálódnak.",
           "clear_overrides_on_restart": "Megakadályozza, hogy régi/beragadt kézi felülbírálások túléljék a Home Assistant újraindítását (ajánlott: BE).",
           "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
-          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre)."
+          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre).",
+          "dynamic_ac_calib_mode": "Tartós mentés (HA újraindítás után is megmarad), csak futásidőben, vagy minden klímainduláskor újrakalibrál 0 °C-ról.",
+          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján."
         }
       }
     }
@@ -446,7 +450,9 @@
           "startup_grace_sec": "Indulási türelmi ablak külső termosztátokhoz (mp)",
           "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
           "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
-          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)"
+          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)",
+          "dynamic_ac_calib_mode": "Dinamikus klíma-kalibráció megőrzése",
+          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -477,7 +483,7 @@
           "window_close_delay_sec": "Ennyi másodperc zárt állapot után indítja újra a fűtést.",
           "fire_reminder_enabled": "Értesítést küld, ha kint fagy és a puffer már lehűlt (nincs begyújtva).",
           "fire_reminder_buffer_temp": "Ez alatti pufferhőmérsékletnél küld begyújtás-emlékeztetőt fagyban.",
-          "dynamic_ac_calibration": "Lassan (15 percenként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
+          "dynamic_ac_calibration": "Lassan (állítható időközönként max ±0,5 °C) finomítja a klíma hőfokát a külső szobahőmérőhöz.",
           "night_fan_enabled": "Éjszakai idősávban csendes (quiet/low) ventilátorfokozatra váltja a fűtő klímákat.",
           "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
           "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
@@ -507,7 +513,9 @@
           "startup_grace_sec": "Ennyi másodpercig HA indulás/újratöltés után a beragadt vagy régi fali termosztát-értékek nem hoznak létre hamis 120 perces felülbírálást, hanem az órarendre szinkronizálódnak.",
           "clear_overrides_on_restart": "Megakadályozza, hogy régi/beragadt kézi felülbírálások túléljék a Home Assistant újraindítását (ajánlott: BE).",
           "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
-          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre)."
+          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre).",
+          "dynamic_ac_calib_mode": "Tartós mentés (HA újraindítás után is megmarad), csak futásidőben, vagy minden klímainduláskor újrakalibrál 0 °C-ról.",
+          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján."
         }
       }
     }
@@ -659,6 +667,13 @@
         "buffer_a2w_gas_ac": "Meleg puffer → A2W hőszivattyú → Gázkazán → Split klíma",
         "gas_buffer_a2w_ac": "Gázkazán → Meleg puffer → A2W hőszivattyú → Split klíma",
         "a2w_gas_buffer_ac": "A2W hőszivattyú → Gázkazán → Meleg puffer → Split klíma"
+      }
+    },
+    "dynamic_ac_calib_mode": {
+      "options": {
+        "persist": "Mentés tartósan (HA újraindítás után is megmarad)",
+        "session": "Csak futásidőben (HA újraindításkor nulláz)",
+        "reset_on_start": "Minden klímainduláskor újrakalibrál (0 °C-ról)"
       }
     }
   }

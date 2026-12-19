@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -149,6 +149,13 @@ CONF_OVERRIDE_MAX_TEMP = "manual_override_max_temp"
 
 # Comfort & Calibration: Dynamic AC calibration, Night fan, Boost, Fire reminder
 CONF_DYNAMIC_AC_CALIBRATION = "dynamic_ac_calibration"
+CONF_DYNAMIC_AC_CALIB_MODE = "dynamic_ac_calib_mode"
+CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN = "dynamic_ac_calib_interval_min"
+
+CALIB_MODE_PERSIST = "persist"
+CALIB_MODE_SESSION = "session"
+CALIB_MODE_RESET_ON_START = "reset_on_start"
+CALIB_MODES = [CALIB_MODE_PERSIST, CALIB_MODE_SESSION, CALIB_MODE_RESET_ON_START]
 CONF_NIGHT_FAN_ENABLED = "night_fan_enabled"
 CONF_NIGHT_FAN_START_HOUR = "night_fan_start_hour"
 CONF_NIGHT_FAN_END_HOUR = "night_fan_end_hour"
@@ -201,6 +208,8 @@ DEFAULT_NIGHT_FAN_START_HOUR = 21
 DEFAULT_NIGHT_FAN_END_HOUR = 7
 DEFAULT_NIGHT_FAN_MODE = "quiet"
 DEFAULT_DAY_FAN_MODE = "auto"
+DEFAULT_DYNAMIC_AC_CALIB_MODE = CALIB_MODE_PERSIST
+DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN = 5
 DEFAULT_BOOST_MINUTES = 60
 DEFAULT_BOOST_DELTA_TEMP = 2.0
 DEFAULT_BOOST_DUAL_SOURCE = True
@@ -325,6 +334,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.7.1",
+            "title_hu": "Dinamikus klíma-kalibráció: választható mentési mód és állítható mintavételezési idő",
+            "title_en": "Dynamic AC Calibration: Selectable Persistence Mode & Configurable Sampling Interval",
+            "changes_hu": [
+                "Választható kalibráció-megőrzési mód a dinamikus klíma-kalibrációhoz: Tartós mentés (HA újraindítás és klímaleállás után is megmarad), Csak futásidőben (HA újraindításkor nulláz), vagy Minden klímainduláskor újrakalibrál (leálláskor 0 °C-ra áll vissza).",
+                "Állítható mintavételezési sűrűség (1–60 perc, alapértelmezett: 5 perc) a korábbi fix 15 perc helyett.",
+                "Egygombos „Dinamikus kalibráció nullázása” gomb és látható beállítások közvetlenül a Kényelem és riasztások kártyán (Egyszerű nézetben is elérhető, ha van klíma)."
+            ],
+            "changes_en": [
+                "Selectable persistence mode for Dynamic AC Calibration: Save permanently (survives HA restarts and AC stops), Keep in RAM for session (resets on HA restart), or Recalibrate from 0 °C on every AC start.",
+                "Configurable sampling interval (1–60 minutes, default: 5 min) replacing the hardcoded 15-minute interval.",
+                "One-click Reset Dynamic Calibration button and immediate controls in the Calibration & Comfort card (also visible in Simple view when ACs are enabled)."
+            ]
+        },
         {
             "version": "1.7.0",
             "title_hu": "Hibrid aktív-forráskövető szobatermosztát, Konfiguráció-ellenőrző és Egyszerű/Haladó felület",

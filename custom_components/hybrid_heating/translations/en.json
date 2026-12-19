@@ -191,7 +191,9 @@
           "startup_grace_sec": "Startup grace window for external thermostats (s)",
           "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
           "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
-          "manual_override_max_temp": "Manual override maximum accepted temp (°C)"
+          "manual_override_max_temp": "Manual override maximum accepted temp (°C)",
+          "dynamic_ac_calib_mode": "Dynamic AC calibration retention mode",
+          "dynamic_ac_calib_interval_min": "Dynamic AC calibration sampling interval (min)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -222,7 +224,7 @@
           "window_close_delay_sec": "Seconds all windows/doors must stay closed before resuming heating.",
           "fire_reminder_enabled": "Sends a notification & HA event when it is freezing outside and the buffer is cold.",
           "fire_reminder_buffer_temp": "Buffer temperature below which the fire-lighting reminder triggers in freezing weather.",
-          "dynamic_ac_calibration": "Slowly adjusts AC setpoints (±0.5 °C every 15 min) to match the external room thermometer.",
+          "dynamic_ac_calibration": "Slowly adjusts AC setpoints (max ±0.5 °C per sampling interval) to match the external room thermometer.",
           "night_fan_enabled": "Switches heating ACs to quiet/low fan mode during night hours (configured in Settings tab).",
           "restore_legacy_on_pause": "Re-enables any taken-over legacy automations when Hybrid Heating is paused.",
           "pause_behavior": "Action performed when turning off the native HA Automation switch (sidebar button always asks).",
@@ -252,7 +254,9 @@
           "startup_grace_sec": "Seconds after HA start/reload during which stale wall-thermostat or device states are synced to the schedule instead of triggering false 120-min overrides.",
           "clear_overrides_on_restart": "Prevents old/stuck manual overrides from surviving a Home Assistant restart (recommended ON).",
           "manual_override_min_temp": "Lowest manual setpoint accepted from an external thermostat (lower accidental twists e.g. 15 °C are rejected and restored to schedule).",
-          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule)."
+          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule).",
+          "dynamic_ac_calib_mode": "Save permanently across HA restarts, keep in RAM for the current session only, or reset to 0 °C on every AC start.",
+          "dynamic_ac_calib_interval_min": "How often (in minutes) to sample the external room thermometer and step the dynamic AC offset by ±0.5 °C."
         }
       }
     }
@@ -446,7 +450,9 @@
           "startup_grace_sec": "Startup grace window for external thermostats (s)",
           "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
           "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
-          "manual_override_max_temp": "Manual override maximum accepted temp (°C)"
+          "manual_override_max_temp": "Manual override maximum accepted temp (°C)",
+          "dynamic_ac_calib_mode": "Dynamic AC calibration retention mode",
+          "dynamic_ac_calib_interval_min": "Dynamic AC calibration sampling interval (min)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -477,7 +483,7 @@
           "window_close_delay_sec": "Seconds all windows/doors must stay closed before resuming heating.",
           "fire_reminder_enabled": "Sends a notification & HA event when it is freezing outside and the buffer is cold.",
           "fire_reminder_buffer_temp": "Buffer temperature below which the fire-lighting reminder triggers in freezing weather.",
-          "dynamic_ac_calibration": "Slowly adjusts AC setpoints (±0.5 °C every 15 min) to match the external room thermometer.",
+          "dynamic_ac_calibration": "Slowly adjusts AC setpoints (max ±0.5 °C per sampling interval) to match the external room thermometer.",
           "night_fan_enabled": "Switches heating ACs to quiet/low fan mode during night hours (configured in Settings tab).",
           "restore_legacy_on_pause": "Re-enables any taken-over legacy automations when Hybrid Heating is paused.",
           "pause_behavior": "Action performed when turning off the native HA Automation switch (sidebar button always asks).",
@@ -507,7 +513,9 @@
           "startup_grace_sec": "Seconds after HA start/reload during which stale wall-thermostat or device states are synced to the schedule instead of triggering false 120-min overrides.",
           "clear_overrides_on_restart": "Prevents old/stuck manual overrides from surviving a Home Assistant restart (recommended ON).",
           "manual_override_min_temp": "Lowest manual setpoint accepted from an external thermostat (lower accidental twists e.g. 15 °C are rejected and restored to schedule).",
-          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule)."
+          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule).",
+          "dynamic_ac_calib_mode": "Save permanently across HA restarts, keep in RAM for the current session only, or reset to 0 °C on every AC start.",
+          "dynamic_ac_calib_interval_min": "How often (in minutes) to sample the external room thermometer and step the dynamic AC offset by ±0.5 °C."
         }
       }
     }
@@ -659,6 +667,13 @@
         "buffer_a2w_gas_ac": "Warm Buffer → A2W Heat Pump → Gas Boiler → Split AC",
         "gas_buffer_a2w_ac": "Gas Boiler → Warm Buffer → A2W Heat Pump → Split AC",
         "a2w_gas_buffer_ac": "A2W Heat Pump → Gas Boiler → Warm Buffer → Split AC"
+      }
+    },
+    "dynamic_ac_calib_mode": {
+      "options": {
+        "persist": "Save permanently (survives HA restarts)",
+        "session": "Keep in RAM only (resets on HA restart)",
+        "reset_on_start": "Recalibrate from 0 °C on every AC start"
       }
     }
   }

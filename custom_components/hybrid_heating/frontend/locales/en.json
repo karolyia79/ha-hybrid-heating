@@ -51,7 +51,8 @@
     "learning_discard": "Discard Recording",
     "mode_auto": "Auto",
     "mode_comfort": "Comfort",
-    "mode_cooling": "Cooling"
+    "mode_cooling": "Cooling",
+    "reset_dynamic_calib": "Reset learned AC calibration"
   },
   "tabs": {
     "live": "Live Status",
@@ -536,7 +537,13 @@
     "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
     "manual_override_max_temp": "Manual override maximum accepted temp (°C)",
     "err_override_min_must_be_lower": "Override minimum temp must be lower than maximum temp.",
-    "simple_essentials_note": "Showing core everyday parameters. Switch to Advanced view above to edit restart grace timers, compressor protection, window delays, night fan modes, and diagnostics."
+    "simple_essentials_note": "Showing core everyday parameters. Switch to Advanced view above to edit restart grace timers, compressor protection, window delays, night fan modes, and diagnostics.",
+    "dynamic_ac_calib_mode": "Calibration retention mode",
+    "calib_mode_persist": "Save permanently (survives HA restarts & AC stops)",
+    "calib_mode_session": "Session RAM only (kept between AC runs, resets on HA restart)",
+    "calib_mode_reset_on_start": "Recalibrate on every AC start (resets to 0 °C when AC turns off)",
+    "dynamic_ac_calib_interval_min": "Calibration sampling interval (min)",
+    "dynamic_ac_calib_hint": "Checks the room thermometer every N minutes while an AC is heating; if off by more than 0.6 °C, steps the dynamic offset by ±0.5 °C (max ±3.0 °C)."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -583,7 +590,8 @@
     "solar_thermal_pump_off": "Solar thermal pump OFF (ΔT {delta}°C)",
     "dew_point_guard_triggered": "A2W DEW-POINT GUARD: flow {flow}°C < safe limit {limit}°C → paused A2W cooling",
     "dew_point_guard_cleared": "A2W dew-point guard cleared (flow {flow}°C)",
-    "override_rejected_range": "Ignored out-of-range manual twist on {entity} ({temp}°C; allowed {min}–{max}°C)"
+    "override_rejected_range": "Ignored out-of-range manual twist on {entity} ({temp}°C; allowed {min}–{max}°C)",
+    "dynamic_calib_reset": "Dynamic AC calibration offsets reset to 0.0°C"
   },
   "release": {
     "title": "Version & Release Info",

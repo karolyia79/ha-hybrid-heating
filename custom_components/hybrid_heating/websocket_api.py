@@ -190,6 +190,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         out[CONF_PRIORITY_MILD] = raw[CONF_PRIORITY_MILD]
     if CONF_PRIORITY_COLD in raw and raw[CONF_PRIORITY_COLD] in PRIO_COLD_OPTIONS:
         out[CONF_PRIORITY_COLD] = raw[CONF_PRIORITY_COLD]
+    if CONF_DYNAMIC_AC_CALIB_MODE in raw and raw[CONF_DYNAMIC_AC_CALIB_MODE] in CALIB_MODES:
+        out[CONF_DYNAMIC_AC_CALIB_MODE] = raw[CONF_DYNAMIC_AC_CALIB_MODE]
 
     for k in (CONF_FANCOILS, CONF_ACS, CONF_LEGACY_AUTOMATIONS):
         if k in raw:
@@ -250,6 +252,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_STARTUP_GRACE_SEC: (0, 600),
         CONF_NIGHT_FAN_START_HOUR: (0, 23),
         CONF_NIGHT_FAN_END_HOUR: (0, 23),
+        CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN: (1, 60),
         CONF_BOOST_MINUTES: (10, 240),
         CONF_FIRE_REMINDER_START_HOUR: (0, 23),
         CONF_FIRE_REMINDER_END_HOUR: (0, 23),
@@ -331,6 +334,7 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "start_boost",
         "cancel_boost",
         "clear_decision_log",
+        "reset_dynamic_calibration",
         "learning_start",
         "learning_stop",
         "learning_apply",
@@ -391,6 +395,9 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         coord.cancel_boost()
     elif act == "clear_decision_log":
         coord.clear_decision_log()
+    elif act == "reset_dynamic_calibration":
+        coord.reset_dynamic_calibration()
+        await coord._async_persist_runtime()
     elif act == "learning_start":
         from homeassistant.util import dt as dt_util
         await coord.learner.async_start(

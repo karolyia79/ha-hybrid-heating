@@ -51,7 +51,8 @@
     "learning_discard": "Rögzítés elvetése",
     "mode_auto": "Auto",
     "mode_comfort": "Komfort",
-    "mode_cooling": "Hűtés"
+    "mode_cooling": "Hűtés",
+    "reset_dynamic_calib": "Tanult klímakalibráció nullázása"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -536,7 +537,13 @@
     "manual_override_min_temp": "Kézi felülbírálás minimum hőfok (°C)",
     "manual_override_max_temp": "Kézi felülbírálás maximum hőfok (°C)",
     "err_override_min_must_be_lower": "A felülbírálási minimum hőfok kisebb legyen a maximumnál.",
-    "simple_essentials_note": "Csak a legfontosabb napi paraméterek látszanak. Kapcsold be fenn a Haladó nézetet az indulási türelmi ablakokhoz, kompresszorvédelemhez, ablak-késleltetéshez, éjszakai ventilátorhoz és diagnosztikához."
+    "simple_essentials_note": "Csak a legfontosabb napi paraméterek látszanak. Kapcsold be fenn a Haladó nézetet az indulási türelmi ablakokhoz, kompresszorvédelemhez, ablak-késleltetéshez, éjszakai ventilátorhoz és diagnosztikához.",
+    "dynamic_ac_calib_mode": "Kalibráció megőrzési módja",
+    "calib_mode_persist": "Mentés tartósan (HA újraindítás és klímaleállás után is megmarad)",
+    "calib_mode_session": "Csak futásidőben (klímaindulások között megmarad, HA újraindításkor 0 °C)",
+    "calib_mode_reset_on_start": "Minden klímainduláskor újrakalibrál (leálláskor 0 °C-ra áll vissza)",
+    "dynamic_ac_calib_interval_min": "Kalibráció mintavételezési sűrűsége (perc)",
+    "dynamic_ac_calib_hint": "Klímafűtés közben N percenként összehasonlítja a szobahőmérőt a céllal; ha az eltérés nagyobb 0,6 °C-nál, ±0,5 °C-kal finomítja a dinamikus eltolást (max ±3,0 °C)."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -583,7 +590,8 @@
     "solar_thermal_pump_off": "Napkollektor szivattyú KI (ΔT {delta}°C)",
     "dew_point_guard_triggered": "A2W HARMATPONT-VÉDELEM: előremenő {flow}°C < határ {limit}°C → A2W hűtés szünetel",
     "dew_point_guard_cleared": "A2W harmatpont-védelem feloldva (előremenő {flow}°C)",
-    "override_rejected_range": "Tartományon kívüli kézi tekerés elutasítva: {entity} ({temp}°C; engedélyezett: {min}–{max}°C)"
+    "override_rejected_range": "Tartományon kívüli kézi tekerés elutasítva: {entity} ({temp}°C; engedélyezett: {min}–{max}°C)",
+    "dynamic_calib_reset": "Dinamikus klímakalibráció nullázva (0,0 °C)"
   },
   "release": {
     "title": "Verzió és kiadási információk",

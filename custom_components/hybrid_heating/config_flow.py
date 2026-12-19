@@ -239,6 +239,12 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
             selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="slider")
         )
         fields[vol.Required(CONF_DYNAMIC_AC_CALIBRATION, default=defaults.get(CONF_DYNAMIC_AC_CALIBRATION, False))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_DYNAMIC_AC_CALIB_MODE, default=defaults.get(CONF_DYNAMIC_AC_CALIB_MODE, DEFAULT_DYNAMIC_AC_CALIB_MODE))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=CALIB_MODES, translation_key="dynamic_ac_calib_mode")
+        )
+        fields[vol.Required(CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN, default=_clamp_int(defaults.get(CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN, DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN), 1, 60, DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=1, max=60, step=1, unit_of_measurement="min", mode="slider")
+        )
         fields[vol.Required(CONF_NIGHT_FAN_ENABLED, default=defaults.get(CONF_NIGHT_FAN_ENABLED, False))] = selector.BooleanSelector()
         fields[vol.Required(CONF_AWAY_START_HOUR, default=defaults.get(CONF_AWAY_START_HOUR, DEFAULT_AWAY_START_HOUR))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=12, max=23, step=1, unit_of_measurement="h", mode="slider")
