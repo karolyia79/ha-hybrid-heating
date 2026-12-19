@@ -208,7 +208,9 @@
     "coupling_direct": "Direct",
     "startup_grace_badge": "Startup Grace (Syncing Thermostats)",
     "room_child_lock_badge": "Display Only (Child Lock)",
-    "prot_hyst_satisfied": "Target Reached (Hysteresis)"
+    "prot_hyst_satisfied": "Target Reached (Hysteresis)",
+    "room_hybrid_mirror_badge": "Hybrid mirror (active source)",
+    "room_hybrid_following": "Active → {source}"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -311,7 +313,21 @@
     "add_mirror_placeholder": "+ Add mirror thermostat...",
     "no_room_devices_yet": "Select room heat sources first",
     "unassigned_mirrors_title": "Standalone Devices (Not in a Room) — Mirror Thermostats",
-    "unassigned_mirrors_hint": "You can also bind external/physical mirror thermostats to heating devices that aren't grouped into a Room."
+    "unassigned_mirrors_hint": "You can also bind external/physical mirror thermostats to heating devices that aren't grouped into a Room.",
+    "health_title": "Configuration Health Check",
+    "health_ok": "Configuration looks healthy — no duplicate room devices, mirror conflicts, or missing sensors detected.",
+    "health_issues_count": "{count} issue(s) found",
+    "health_dup_device": "Device \"{device}\" is assigned to multiple rooms ({rooms}) — keep each emitter in only one room!",
+    "health_dup_mirror": "Mirror thermostat \"{mirror}\" is assigned to multiple targets ({targets}) — this would cause sync ping-pong!",
+    "health_hybrid_empty": "Room \"{room}\" is in Hybrid (Follow Active) mode but has no mirror thermostat selected yet.",
+    "health_room_no_devices": "Room \"{room}\" has no heat sources selected.",
+    "health_room_no_sensor": "Room \"{room}\" has no room temperature sensor assigned.",
+    "health_fc_no_sensor": "Hydronic emitter \"{device}\" has no room temperature sensor (frost protection and hysteresis cannot read room temp).",
+    "health_generic_hyst": "Device \"{device}\" is a generic_thermostat with extra hysteresis ({on}/{off} °C) — set 0/0 °C to avoid double regulation.",
+    "room_mirror_mode_hybrid": "Follow Active Source (Hybrid)",
+    "room_mirror_mode_per_device": "Per Device (Separate)",
+    "room_hybrid_mirror_hint": "Always mirrors whichever emitter is currently heating/cooling this room (offset-compensated, zero ping-pong). Twisting it overrides the room with seamless handoff between fancoil and AC.",
+    "hyst_hidden_simple_hint": "Per-device hysteresis and multi-circuit controls are hidden in Simple view — switch to Advanced view above if needed."
   },
   "help": {
     "title": "How the integration works",
@@ -519,7 +535,8 @@
     "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
     "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
     "manual_override_max_temp": "Manual override maximum accepted temp (°C)",
-    "err_override_min_must_be_lower": "Override minimum temp must be lower than maximum temp."
+    "err_override_min_must_be_lower": "Override minimum temp must be lower than maximum temp.",
+    "simple_essentials_note": "Showing core everyday parameters. Switch to Advanced view above to edit restart grace timers, compressor protection, window delays, night fan modes, and diagnostics."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -603,5 +620,12 @@
     "no_sample": "—",
     "samples_abbr": "{n}x",
     "apply_confirm": "Apply the learned hourly schedule to the selected target?"
+  },
+  "ui_mode": {
+    "simple": "Simple view",
+    "advanced": "Advanced view",
+    "simple_hint": "Showing everyday settings only. Switch to Advanced view for hysteresis, multiple circuits, grace timers, and fine-tuning.",
+    "advanced_hint": "Showing all expert parameters, per-device hysteresis, multi-circuit controls, and protection timers.",
+    "advanced_only_badge": "Advanced"
   }
 }

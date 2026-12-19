@@ -208,7 +208,9 @@
     "coupling_direct": "Közvetlen",
     "startup_grace_badge": "Indulási védelem (Szinkron)",
     "room_child_lock_badge": "Csak kijelző (Gyerekzár)",
-    "prot_hyst_satisfied": "Hőfok elérve (Hiszterézis)"
+    "prot_hyst_satisfied": "Hőfok elérve (Hiszterézis)",
+    "room_hybrid_mirror_badge": "Hibrid tükör (aktív forrás)",
+    "room_hybrid_following": "Aktív → {source}"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -311,7 +313,21 @@
     "add_mirror_placeholder": "+ Tükör termosztát hozzáadása...",
     "no_room_devices_yet": "Előbb válaszd ki a szoba hőtermelőit",
     "unassigned_mirrors_title": "Helyiséghez nem rendelt eszközök tükörtermosztátjai",
-    "unassigned_mirrors_hint": "Szobán kívüli fűtőeszközökhöz (pl. önálló fancoil) is rendelhetsz külső/fizikai tükörtermosztátot."
+    "unassigned_mirrors_hint": "Szobán kívüli fűtőeszközökhöz (pl. önálló fancoil) is rendelhetsz külső/fizikai tükörtermosztátot.",
+    "health_title": "Konfiguráció ellenőrző",
+    "health_ok": "A konfiguráció rendben van — nincs több szobába berakott eszköz, tükör-ütközés vagy hiányzó érzékelő.",
+    "health_issues_count": "{count} észrevétel",
+    "health_dup_device": "A(z) „{device}” több helyiségben is be van pipálva ({rooms}) — egy eszköz csak egy szobához tartozzon!",
+    "health_dup_mirror": "A(z) „{mirror}” tükörtermosztát több helyhez is hozzá van rendelve ({targets}) — ez szinkron ping-pongot okozna!",
+    "health_hybrid_empty": "A(z) „{room}” helyiség Hibrid (aktív forrást követő) módban van, de még nincs hozzá tükörtermosztát kiválasztva.",
+    "health_room_no_devices": "A(z) „{room}” helyiséghez még nincs hőtermelő kiválasztva.",
+    "health_room_no_sensor": "A(z) „{room}” helyiséghez nincs külső szobahőmérő hozzárendelve.",
+    "health_fc_no_sensor": "A(z) „{device}” vizes hőleadónak nincs szobahőmérője (fagyvédelemhez és hiszterézishez szükséges).",
+    "health_generic_hyst": "A(z) „{device}” generic_thermostat mellett külön hiszterézis ({on}/{off} °C) van beállítva — dupla szabályozás ellen hagyd 0/0 °C-on!",
+    "room_mirror_mode_hybrid": "Aktív forrást követő (Hibrid)",
+    "room_mirror_mode_per_device": "Eszközönkénti (Külön)",
+    "room_hybrid_mirror_hint": "Mindig a szobában éppen fűtő/hűtő eszköz valós szobacélját mutatja (eltolás nélkül, ping-pong mentesen). Eltekerve szobaszinten vezérel, automatikus fancoil–klíma átadással.",
+    "hyst_hidden_simple_hint": "Az eszközönkénti hiszterézis és a több fűtőkör finomhangolása Egyszerű nézetben el van rejtve — válts fenn Haladó nézetre, ha módosítanád."
   },
   "help": {
     "title": "A rendszer működése",
@@ -519,7 +535,8 @@
     "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
     "manual_override_min_temp": "Kézi felülbírálás minimum hőfok (°C)",
     "manual_override_max_temp": "Kézi felülbírálás maximum hőfok (°C)",
-    "err_override_min_must_be_lower": "A felülbírálási minimum hőfok kisebb legyen a maximumnál."
+    "err_override_min_must_be_lower": "A felülbírálási minimum hőfok kisebb legyen a maximumnál.",
+    "simple_essentials_note": "Csak a legfontosabb napi paraméterek látszanak. Kapcsold be fenn a Haladó nézetet az indulási türelmi ablakokhoz, kompresszorvédelemhez, ablak-késleltetéshez, éjszakai ventilátorhoz és diagnosztikához."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -603,5 +620,12 @@
     "no_sample": "—",
     "samples_abbr": "{n} minta",
     "apply_confirm": "Alkalmazod a tanult órás beállításokat a kiválasztott célra?"
+  },
+  "ui_mode": {
+    "simple": "Egyszerű nézet",
+    "advanced": "Haladó nézet",
+    "simple_hint": "Csak a napi beállítások látszanak. Kapcsold be a Haladó nézetet a hiszterézishez, több fűtőkörhöz és a finomhangolásokhoz.",
+    "advanced_hint": "Minden szakértői paraméter, eszközönkénti hiszterézis, több fűtőkör és védelmi időzítő látható.",
+    "advanced_only_badge": "Haladó"
   }
 }

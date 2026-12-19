@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.6.4"
+VERSION = "1.7.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -325,6 +325,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.7.0",
+            "title_hu": "Hibrid aktív-forráskövető szobatermosztát, Konfiguráció-ellenőrző és Egyszerű/Haladó felület",
+            "title_en": "Active-Source Hybrid Room Thermostat, Config Health Checker & Simple/Advanced UI",
+            "changes_hu": [
+                "Aktív hőforrást követő hibrid szobai tükörtermosztát mód: egyetlen fizikai fali termosztát (pl. Zigbee) automatikusan mindig az adott szobában éppen fűtő/hűtő eszköz valós szobacélját tükrözi (eltolás nélkül, ping-pong mentesen), eltekerve pedig szobaszinten vezérli az aktív hőforrást (puffer/fancoil és klíma közötti zökkenőmentes átadással). Az eszközönkénti mód továbbra is választható szobánként.",
+                "Élő Konfiguráció-ellenőrző az Eszközök & Szobák fülön (és jelvény a fülön): azonnal jelzi a több szobába elpipált duplikált eszközöket, az ütköző tükörtermosztátokat, a hiányzó szobahőmérőket és a dupla generic_thermostat hiszterézist.",
+                "Egyszerű / Haladó nézet kapcsoló és összecsukható kártyák az Eszközök & Szobák és a Beállítások füleken: letisztult napi nézet alapból, minden mély paraméter egyetlen kattintásra a Haladó nézetben.",
+                "Az eszközönkénti független órarendek megmaradtak (költség/komfort optimalizáláshoz hőforrásonként, 1:1 másolással)."
+            ],
+            "changes_en": [
+                "Active-Source-Following Hybrid Room Thermostat mode: a single physical wall thermostat (e.g. Zigbee) automatically mirrors the true room target of whichever emitter is currently active in that room (zero ping-pong, offset-compensated) and applies manual twists at room level with seamless handoff between hydronic fancoils and split ACs. Per-device mode remains selectable per room.",
+                "Live Configuration Health Checker on the Devices & Rooms tab (plus tab warning badge): immediately flags duplicate devices assigned to multiple rooms, conflicting mirror thermostats, missing room thermometers, and double generic_thermostat hysteresis.",
+                "Simple / Advanced UI view toggle and collapsible section cards on the Devices & Rooms and Settings tabs: clean everyday layout by default, with every deep tuning option one click away in Advanced mode.",
+                "Independent per-device schedules remain intact for cost-vs-comfort tuning per heat source (with 1-click schedule copy)."
+            ]
+        },
         {
             "version": "1.6.4",
             "title_hu": "WebUI panel szintaxishiba javítása (üres oldal Nabu Casa / mobilapp elérésnél)",

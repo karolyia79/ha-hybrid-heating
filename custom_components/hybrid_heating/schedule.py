@@ -183,12 +183,23 @@ class ScheduleManager:
                 if isinstance(raw_walls, list)
                 else []
             )
+            raw_hybrid = r.get("hybrid_mirror_thermostats", [])
+            hybrid_mirrors = (
+                list(dict.fromkeys(str(w).strip() for w in raw_hybrid if str(w).strip() and str(w).strip() not in valid_devices))
+                if isinstance(raw_hybrid, list)
+                else []
+            )
+            mirror_mode = str(r.get("mirror_mode") or "per_device")
+            if mirror_mode not in ("per_device", "follow_active"):
+                mirror_mode = "per_device"
             result.append({
                 "id": rid,
                 "name": str(r.get("name") or f"Room {idx + 1}").strip() or f"Room {idx + 1}",
                 "room_temp_sensor": str(r.get("room_temp_sensor") or "").strip(),
                 "room_humidity_sensor": str(r.get("room_humidity_sensor") or "").strip(),
                 "wall_display_only": bool(r.get("wall_display_only", False)),
+                "mirror_mode": mirror_mode,
+                "hybrid_mirror_thermostats": hybrid_mirrors,
                 "devices": devs,
                 "wall_thermostats": walls,
             })
@@ -252,7 +263,15 @@ class ScheduleManager:
                 return dev_id
         return None
 
+    def get_room_hybrid_mirrors(self, room: dict[str, Any]) -> list[str]:
+        if room.get("mirror_mode") != "follow_active":
+            return []
+        return list(room.get("hybrid_mirror_thermostats") or [])
+
     def get_room_for_wall_thermostat(self, entity_id: str) -> dict[str, Any] | None:
+        for room in self.rooms:
+            if room.get("mirror_mode") == "follow_active" and entity_id in (room.get("hybrid_mirror_thermostats") or []):
+                return room
         owner = self.get_device_for_mirror_thermostat(entity_id)
         if owner:
             return self.get_room_for_device(owner)
