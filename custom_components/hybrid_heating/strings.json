@@ -46,7 +46,7 @@
       },
       "entities": {
         "title": "Hybrid Heating Controller — Step 2/3: Entities",
-        "description": "Assign the matching Home Assistant entities. **Every field is optional** — skip anything you don't have.\nPer-room external thermometers, physical Zigbee wall thermostats, window sensors, and multiple heating circuits can be configured right after setup in the **Hybrid Heating** sidebar panel.",
+        "description": "Assign the matching Home Assistant entities. **Every field is optional** — skip anything you don't have.\nPer-room external thermometers, external/mirror control thermostats (Zigbee, Wi-Fi, ESPHome, generic, etc.), window sensors, and multiple heating circuits can be configured right after setup in the **Hybrid Heating** sidebar panel.",
         "data": {
           "buffer_temp_sensor": "Buffer tank temperature",
           "return_temp_sensor": "Return water temperature",
@@ -73,7 +73,7 @@
           "load_power_sensor": "Current total household consumption / inverter load in Watts (W).",
           "battery_soc_sensor": "Battery charge percentage (0–100%).",
           "presence_entity": "Optional (e.g. zone.home or person). Prevents Auto-Away from triggering while someone is home.",
-          "legacy_automations": "Optional (e.g. existing ZB thermostat mirror automations). Automatically paused while Hybrid Heating runs and restored when paused."
+          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused."
         }
       },
       "params": {
@@ -198,7 +198,7 @@
       },
       "entities": {
         "title": "Update Entities (2/3)",
-        "description": "Assign the matching Home Assistant entities. **Every field is optional** — skip anything you don't have.\nPer-room external thermometers, physical Zigbee wall thermostats, window sensors, and multiple heating circuits can be configured right after setup in the **Hybrid Heating** sidebar panel.",
+        "description": "Assign the matching Home Assistant entities. **Every field is optional** — skip anything you don't have.\nPer-room external thermometers, external/mirror control thermostats (Zigbee, Wi-Fi, ESPHome, generic, etc.), window sensors, and multiple heating circuits can be configured right after setup in the **Hybrid Heating** sidebar panel.",
         "data": {
           "buffer_temp_sensor": "Buffer tank temperature",
           "return_temp_sensor": "Return water temperature",
@@ -225,7 +225,7 @@
           "load_power_sensor": "Current total household consumption / inverter load in Watts (W).",
           "battery_soc_sensor": "Battery charge percentage (0–100%).",
           "presence_entity": "Optional (e.g. zone.home or person). Prevents Auto-Away from triggering while someone is home.",
-          "legacy_automations": "Optional (e.g. existing ZB thermostat mirror automations). Automatically paused while Hybrid Heating runs and restored when paused."
+          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused."
         }
       },
       "params": {

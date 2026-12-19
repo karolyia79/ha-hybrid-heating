@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import *
+from .learning import ScheduleLearner
 from .schedule import ScheduleManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             list(config.get(CONF_FANCOILS, [])) if subs[CONF_HAS_FANCOILS] else [],
             list(config.get(CONF_ACS, [])) if subs[CONF_HAS_ACS] else [],
         )
+        self.learner = ScheduleLearner(hass, entry_id)
         self._state_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_runtime_{entry_id}")
 
         # Persistent switches & runtime flags
@@ -158,6 +160,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
     async def async_initialize(self) -> None:
         await self.schedule.async_load()
+        await self.learner.async_load()
         saved = await self._state_store.async_load()
         if isinstance(saved, dict):
             self.automation_enabled = bool(saved.get("automation_enabled", True))
@@ -1311,6 +1314,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         indoor_temp = self._get_indoor_temp(frost_info)
         self._update_window_states(all_devices, now, window_open_delay, window_close_delay)
 
+        # Passive self-learning Schedule Recorder (runs even when paused or dry-run)
+        if await self.learner.async_record_tick(
+            now_local, now_ts, all_devices, self._window_paused, self._to_room_target
+        ):
+            self._log_decision("learning_completed", {"samples": self.learner.state.get("total_samples", 0)})
+
         # Detect manual edits on wall thermostats & heating devices
         self._detect_manual_overrides(all_devices, acs, ac_away_target, now, now_ts, manual_override_sec)
 
@@ -1644,9 +1653,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     await self._set_switch(pump_id, False)
                     pump_running = False
             elif not normal_heating_allowed and not any_fc_frost:
-                if pump_auto_shutoff:
-                    await self._set_switch(pump_id, False)
-                    pump_running = False
+                # Paused or summer standby: leave pump untouched unless overheat/frost requires it
+                pass
             elif pause_fancoil_for_solar or (enabled_circuits and not any_circuit_or_fc_demand):
                 if pump_auto_shutoff:
                     await self._set_switch(pump_id, False)
@@ -1664,7 +1672,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             demanding = circuit_demands.get(cid, False) if is_enabled else False
             c_ret = circuit_returns.get(cid, return_temp)
 
-            if is_enabled and ctrl:
+            if is_enabled and ctrl and (normal_heating_allowed or self._buffer_overheat or any_fc_frost):
                 if demanding:
                     await self._set_circuit_entity(ctrl, True)
                 elif circ.get("auto_shutoff", True):
@@ -1735,7 +1743,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif win_paused:
                     await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
                 elif not normal_heating_allowed:
-                    await self._apply_climate(fc, "off", None, "fc_control_paused", force=True, respect_cooling=False)
+                    # Paused or summer standby: leave fancoil untouched (safety overheat/frost still handled above)
+                    continue
                 elif pause_fancoil_for_solar:
                     await self._apply_climate(fc, "off", None, "fc_solar_pause", force=True, respect_cooling=False)
                 elif ov is not None:
@@ -1864,8 +1873,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 want_on = False
                 cmd_key = "ac_window_off"
             elif not normal_heating_allowed:
-                want_on = False
-                cmd_key = "ac_control_paused"
+                # Paused or summer standby: leave AC untouched (safety overheat/frost still handled above)
+                continue
             elif fc_active_in_same_room and not (boost_active and boost_dual_source):
                 # Same-room fancoil is actively heating -> keep AC OFF even if room override is active!
                 want_on = False
@@ -2206,6 +2215,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "devices": devices_live,
             "decision_log": list(self._decision_log),
             "startup_snapshot": self._startup_snapshot,
+            "learning": self.learner.get_status(list(self.schedule.fancoils) + list(self.schedule.acs), list(self.schedule.acs)),
         }
         self.hass.async_create_task(self._sync_notifications(status))
         return status

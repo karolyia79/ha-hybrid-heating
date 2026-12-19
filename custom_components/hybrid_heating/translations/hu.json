@@ -46,7 +46,7 @@
       },
       "entities": {
         "title": "Hibrid Fűtésvezérlő — 2/3: Szenzorok és eszközök",
-        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, a fizikai fali (Zigbee) termosztátokat, az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
+        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, külső/tükör vezérlő termosztátokat (Zigbee, Wi-Fi, ESPHome, generic stb.), az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
         "data": {
           "buffer_temp_sensor": "Puffertartály hőmérséklet",
           "return_temp_sensor": "Visszatérő ág hőmérséklet",
@@ -73,7 +73,7 @@
           "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
           "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
           "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
-          "legacy_automations": "Opcionális (pl. régi fali ZB termosztát-tükröző automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
+          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
         }
       },
       "params": {
@@ -198,7 +198,7 @@
       },
       "entities": {
         "title": "Entitások módosítása (2/3)",
-        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, a fizikai fali (Zigbee) termosztátokat, az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
+        "description": "Válaszd ki a rendszeredhez tartozó Home Assistant entitásokat. **Egyik mező sem kötelező** — ami nincs, hagyd üresen.\nA szobánkénti külső hőmérőket, külső/tükör vezérlő termosztátokat (Zigbee, Wi-Fi, ESPHome, generic stb.), az ablakérzékelőket és a több fűtőkört telepítés után a **Hibrid Fűtés** oldalsáv-panelen állíthatod be.",
         "data": {
           "buffer_temp_sensor": "Puffertartály hőmérséklet",
           "return_temp_sensor": "Visszatérő ág hőmérséklet",
@@ -225,7 +225,7 @@
           "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
           "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
           "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
-          "legacy_automations": "Opcionális (pl. régi fali ZB termosztát-tükröző automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
+          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
         }
       },
       "params": {

@@ -41,7 +41,14 @@
     "boost_cancel": "Boost Active ({min}m) ✕",
     "add_room": "Add Room / Zone",
     "clear_log": "Clear Log",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "close": "Close",
+    "dry_run_turn_off": "Turn OFF Dry-Run (Go Live)",
+    "dry_run_turn_on": "Turn ON Dry-Run (Test Mode)",
+    "learning_start": "Start Recording",
+    "learning_stop": "Stop Recording",
+    "learning_apply": "Apply Learned Schedule",
+    "learning_discard": "Discard Recording"
   },
   "tabs": {
     "live": "Live Status",
@@ -50,7 +57,8 @@
     "templates": "Custom Templates",
     "devices": "Devices & Rooms",
     "help": "About & Entities",
-    "settings": "Settings"
+    "settings": "Settings",
+    "learning": "Schedule Learner"
   },
   "reasons": {
     "sensor_fault": "A required temperature sensor is unavailable.",
@@ -154,7 +162,7 @@
     "col_room": "Room",
     "col_room_target": "Room Target",
     "col_active_source": "Active Heat Source",
-    "col_wall_ctrls": "Wall Controllers",
+    "col_wall_ctrls": "External / Mirror Thermostats",
     "col_offset": "Offset",
     "prot_room_override": "Room Override ({min}m)",
     "decision_log_title": "Live Decision Log (Last 50 Events — Zero Recorder Writes)",
@@ -235,14 +243,14 @@
     "circuit_devices": "Assigned Fancoils",
     "circuits_empty": "No separate heating circuits configured yet.",
     "col_offset": "Offset (°C)",
-    "rooms_title": "Rooms / Zones & Physical Wall Thermostats (ZB / Generic)",
-    "rooms_hint": "Group heat sources in the same room (e.g. fancoil + AC) and assign physical Zigbee or logical wall thermostats. Adjusting ANY thermostat in the room locks that room for 120 min (only steering the active heat source, and seamlessly handing off if the heat source switches). Each room also gets a native Home Assistant Climate entity.",
+    "rooms_title": "Rooms / Zones & External / Mirror Control Thermostats",
+    "rooms_hint": "Group heat sources in the same space (e.g. fancoil + AC + heat pump). Optionally bind any external, wall-mounted, or mirrored climate entities (Zigbee, Wi-Fi, ESPHome, generic, etc.) — e.g. an AC needs none, while a fancoil may have one or more. Adjusting ANY thermostat in the room locks that room for 120 min (steering only the active heat source, with seamless handoff if the heat source changes). Each room also gets a native Home Assistant Climate entity.",
     "room_name": "Room Name",
     "room_name_placeholder": "e.g. Dining Room",
     "room_temp_sensor": "External Room Thermometer",
     "room_devices": "Heat Sources in Room",
-    "room_wall_thermostats": "Physical / Wall Thermostats (ZB / Generic)",
-    "rooms_empty": "No rooms defined yet. Add a room to enable room-level overrides, ZB wall controller sync, and virtual room thermostats."
+    "room_wall_thermostats": "External / Mirror Control Thermostats (optional)",
+    "rooms_empty": "No rooms defined yet. Add a room to enable room-level overrides, external thermostat sync, and virtual room thermostats."
   },
   "help": {
     "title": "How the integration works",
@@ -272,7 +280,10 @@
     "switches": "Master automation and Auto-Away controls.",
     "away_sensor": "Shows whether Auto-Away is currently active.",
     "diagnostics": "Diagnostic measurements and PV staging.",
-    "safety_sensors": "Optional frost-protection and buffer-overheat binary sensors."
+    "safety_sensors": "Optional frost-protection and buffer-overheat binary sensors.",
+    "dry_run_title": "Test Mode (Dry-Run / Shadow Mode)",
+    "dry_run_on_desc": "Dry-Run is currently ON. The controller evaluates every rule and logs planned actions, but does NOT send real commands to heating devices.",
+    "dry_run_off_desc": "Dry-Run is currently OFF. The controller operates in live mode and sends commands to your heating devices."
   },
   "save_bar": {
     "unsaved": "You have unsaved changes in the schedule or device settings."
@@ -301,7 +312,13 @@
     "override_cleared": "Manual override cleared.",
     "rooms_reloaded": "Rooms updated — virtual room thermostats are reloading.",
     "boost_started": "Boost mode started!",
-    "boost_cancelled": "Boost mode cancelled."
+    "boost_cancelled": "Boost mode cancelled.",
+    "dry_run_on": "Dry-Run (test mode) enabled.",
+    "dry_run_off": "Dry-Run disabled — live mode active.",
+    "learning_started": "Schedule Learner recording started!",
+    "learning_stopped": "Recording stopped. You can preview and apply the learned schedule.",
+    "learning_applied": "Learned schedule applied ({slots} hourly slots)!",
+    "learning_discarded": "Recorded learning data discarded."
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -359,7 +376,7 @@
     "err_soc_stop_must_be_lower": "Battery stop SOC must be lower than start SOC.",
     "err_frost_min_16": "Frost protection temperature must be at least 16.0 °C.",
     "params_comfort_title": "7. Calibration, Night Fan, Boost, Fire Reminder & Takeover",
-    "legacy_automations": "Legacy automations to pause while running (e.g. ZB mirrors)",
+    "legacy_automations": "Legacy automations to pause while running (e.g. thermostat mirrors)",
     "restore_legacy_on_pause": "Restore legacy automations when paused",
     "pause_behavior": "Default HA switch OFF behavior",
     "pause_only": "Pause only (keep current device states)",
@@ -412,6 +429,47 @@
     "fire_reminder": "Fire reminder: buffer {buffer}°C, outdoor {outdoor}°C",
     "dynamic_calib_adjusted": "Dynamic AC calibration: {entity} offset → {offset}°C",
     "fan_mode_set": "AC fan mode set: {entity} → {fan}",
-    "sensor_fault": "Required buffer/return sensor unavailable (fail-safe)"
+    "sensor_fault": "Required buffer/return sensor unavailable (fail-safe)",
+    "learning_started": "Schedule Learner started ({mode}, {days} day(s))",
+    "learning_stopped": "Schedule Learner stopped ({samples} samples)",
+    "learning_completed": "Schedule Learner finished planned duration ({samples} samples)",
+    "learning_applied": "Learned schedule applied ({slots} hourly slots)",
+    "dry_run_toggled": "Dry-Run test mode switched → {state}"
+  },
+  "release": {
+    "title": "Version & Release Info",
+    "running_version": "Installed version: v{version}",
+    "open_github": "Open Releases on GitHub"
+  },
+  "learning": {
+    "title": "Self-Learning Schedule Recorder",
+    "hint": "Passively monitors every registered thermostat in the background (even while Automation is paused!) and builds a standardized hourly schedule. You can record from 1 day up to 4 weeks for your main Winter/Summer cycle, or record a single day as a custom 24-hour template.",
+    "mode": "Recording Target",
+    "mode_cycle": "Weekly Rotation Cycle (1–4 weeks)",
+    "mode_template": "Custom 24-Hour Template (1 day / Special day)",
+    "duration": "Recording Duration",
+    "dur_1d": "1 day (24 hours)",
+    "dur_1w": "1 week (7 days)",
+    "dur_2w": "2 weeks (14 days)",
+    "dur_3w": "3 weeks (21 days)",
+    "dur_4w": "4 weeks (28 days)",
+    "target_season": "Target Season Profile",
+    "template_name": "New Template Name",
+    "template_name_placeholder": "e.g. Home Office / Holiday",
+    "status_title": "Recording Status",
+    "status_active": "RECORDING IN PROGRESS",
+    "status_completed": "RECORDING READY TO APPLY",
+    "status_idle": "IDLE",
+    "started_at": "Started",
+    "ends_at": "Planned End",
+    "progress": "Progress",
+    "samples": "Samples (30s ticks)",
+    "sampled_slots": "Recorded Hourly Slots",
+    "merge_only": "Keep unrecorded hours unchanged (merge only recorded slots)",
+    "preview_title": "Learned Schedule Preview",
+    "preview_empty": "Start recording to collect hourly thermostat states. Preview cells appear automatically as samples arrive.",
+    "no_sample": "—",
+    "samples_abbr": "{n}x",
+    "apply_confirm": "Apply the learned hourly schedule to the selected target?"
   }
 }

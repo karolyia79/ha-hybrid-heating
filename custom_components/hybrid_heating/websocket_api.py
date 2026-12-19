@@ -69,6 +69,7 @@ from .const import (
     DOMAIN,
     PAUSE_BEHAVIOR_ONLY,
     PAUSE_BEHAVIORS,
+    RELEASE_INFO,
     STATIC_URL_PATH,
     VERSION,
     infer_subsystems,
@@ -180,6 +181,7 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     connection.send_result(msg["id"], {
         "entry_id": coord.entry_id,
         "version": VERSION,
+        "release_info": RELEASE_INFO,
         "static_url": STATIC_URL_PATH,
         "status": coord.data or {},
         "schedule": coord.schedule.get_snapshot(),
@@ -345,16 +347,26 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("room_id"): str,
     vol.Optional("pause_mode"): vol.In(PAUSE_BEHAVIORS),
     vol.Optional("restore_legacy"): bool,
+    vol.Optional("learning_mode"): vol.In(["cycle", "template"]),
+    vol.Optional("duration_days"): vol.Coerce(int),
+    vol.Optional("target_season"): vol.In(["winter", "summer"]),
+    vol.Optional("template_name"): str,
+    vol.Optional("merge_only_sampled"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
         "pause_with_mode",
         "toggle_auto_away",
+        "toggle_dry_run",
         "clear_away_today",
         "clear_manual_override",
         "clear_room_override",
         "start_boost",
         "cancel_boost",
         "clear_decision_log",
+        "learning_start",
+        "learning_stop",
+        "learning_apply",
+        "learning_discard",
         "force_refresh",
         "add_hu_holidays",
     ]),
@@ -393,8 +405,49 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         coord.activate_boost()
     elif act == "cancel_boost":
         coord.cancel_boost()
+    elif act == "toggle_dry_run":
+        new_dry = not bool(coord.cfg.get(CONF_DRY_RUN, False))
+        coord.cfg[CONF_DRY_RUN] = new_dry
+        entry = hass.config_entries.async_get_entry(coord.entry_id)
+        if entry is not None:
+            merged = {**entry.data, **entry.options, CONF_DRY_RUN: new_dry}
+            hass.config_entries.async_update_entry(entry, options=merged)
+        coord._log_decision("dry_run_toggled", {"state": "ON" if new_dry else "OFF"})
+        extra["dry_run"] = new_dry
     elif act == "clear_decision_log":
         coord.clear_decision_log()
+    elif act == "learning_start":
+        from homeassistant.util import dt as dt_util
+        await coord.learner.async_start(
+            dt_util.now(),
+            mode=msg.get("learning_mode", "cycle"),
+            duration_days=int(msg.get("duration_days", 7)),
+            target_season=msg.get("target_season", coord.schedule.active_season),
+            template_name=msg.get("template_name", ""),
+        )
+        coord._log_decision("learning_started", {
+            "mode": coord.learner.state["mode"],
+            "days": coord.learner.state["duration_days"],
+        })
+    elif act == "learning_stop":
+        await coord.learner.async_stop()
+        coord._log_decision("learning_stopped", {"samples": coord.learner.state.get("total_samples", 0)})
+    elif act == "learning_apply":
+        try:
+            res_apply = await coord.learner.async_apply_to_schedule(
+                coord.schedule,
+                target_season=msg.get("target_season"),
+                template_name=msg.get("template_name"),
+                merge_only_sampled=bool(msg.get("merge_only_sampled", True)),
+            )
+            coord.reset_applied_keys()
+            coord._log_decision("learning_applied", {"slots": res_apply["applied_slots"]})
+            extra["applied"] = res_apply
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_state", str(err))
+            return
+    elif act == "learning_discard":
+        await coord.learner.async_discard()
     elif act == "add_hu_holidays":
         lang = msg.get("lang") or hass.config.language or "en"
         added = coord.schedule.add_hungarian_fixed_holidays(lang=lang)

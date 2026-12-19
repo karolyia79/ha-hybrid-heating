@@ -41,7 +41,14 @@
     "boost_cancel": "Boost aktív ({min} perc) ✕",
     "add_room": "Új helyiség / zóna",
     "clear_log": "Napló törlése",
-    "cancel": "Mégse"
+    "cancel": "Mégse",
+    "close": "Bezárás",
+    "dry_run_turn_off": "Dry-Run kikapcsolása (Éles mód)",
+    "dry_run_turn_on": "Dry-Run bekapcsolása (Teszt mód)",
+    "learning_start": "Rögzítés indítása",
+    "learning_stop": "Rögzítés leállítása",
+    "learning_apply": "Tanult órarend alkalmazása",
+    "learning_discard": "Rögzítés elvetése"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -50,7 +57,8 @@
     "templates": "Egyedi sablonok",
     "devices": "Eszközök & Szobák",
     "help": "Működés és entitások",
-    "settings": "Beállítások"
+    "settings": "Beállítások",
+    "learning": "Öntanuló"
   },
   "reasons": {
     "sensor_fault": "Egy kötelező hőmérséklet-érzékelő nem érhető el.",
@@ -154,7 +162,7 @@
     "col_room": "Helyiség",
     "col_room_target": "Szoba célhőfok",
     "col_active_source": "Aktív hőtermelő",
-    "col_wall_ctrls": "Fali termosztátok",
+    "col_wall_ctrls": "Külső / tükör termosztátok",
     "col_offset": "Eltolás",
     "prot_room_override": "Szoba felülbírálás ({min} perc)",
     "decision_log_title": "Élő döntésnapló (Utolsó 50 esemény — 0 DB írás)",
@@ -235,14 +243,14 @@
     "circuit_devices": "Körhöz tartozó fancoilok",
     "circuits_empty": "Még nincs külön fűtőkör felvéve.",
     "col_offset": "Eltolás (°C)",
-    "rooms_title": "Helyiségek / Zónák és fizikai fali termosztátok (ZB / Generic)",
-    "rooms_hint": "Vond egy helyiségbe az azonos térben lévő hőtermelőket (pl. fancoil + klíma), és rendeld hozzá a fizikai Zigbee vagy logikai termosztátokat. Bármelyiket tekered el, 120 percre az egész helyiséget felülbírálja (mindig csak az épp aktív hőtermelőt vezérelve, hőforrás-váltáskor automatikus átadással). Minden helyiség saját natív HA klíma-entitást is kap.",
+    "rooms_title": "Helyiségek / Zónák és külső / tükör vezérlő termosztátok",
+    "rooms_hint": "Vond egy helyiségbe az azonos térben lévő hőtermelőket (pl. fancoil + klíma + hőszivattyú). Opcionálisan bármilyen külső, fali vagy tükrözött climate entitást hozzárendelhetsz (Zigbee, Wi-Fi, ESPHome, generic stb.) — például egy klímának nem kell külső termosztát, míg egy fancoilhoz akár több is tartozhat. Bármelyiket tekered el, 120 percre az egész helyiséget felülbírálja (mindig csak az aktív hőtermelőt vezérelve, hőforrás-váltáskor automatikus átadással). Minden helyiség saját natív HA klíma-entitást is kap.",
     "room_name": "Helyiség neve",
     "room_name_placeholder": "pl. Ebédlő",
     "room_temp_sensor": "Külső szobahőmérő",
     "room_devices": "Hőtermelők a helyiségben",
-    "room_wall_thermostats": "Fizikai / fali termosztátok (ZB / Generic)",
-    "rooms_empty": "Még nincs helyiség felvéve. Hozz létre egyet a szobaszintű 120 perces felülbíráláshoz, a ZB termosztát szinkronhoz és a virtuális szobatermosztátokhoz."
+    "room_wall_thermostats": "Külső / tükör termosztátok (opcionális)",
+    "rooms_empty": "Még nincs helyiség felvéve. Hozz létre egyet a szobaszintű 120 perces felülbíráláshoz, a külső termosztát-szinkronhoz és a virtuális szobatermosztátokhoz."
   },
   "help": {
     "title": "A rendszer működése",
@@ -272,7 +280,10 @@
     "switches": "Fő automatika- és Auto-Away-vezérlés.",
     "away_sensor": "Jelzi, hogy aktív-e az Auto-Away mód.",
     "diagnostics": "Diagnosztikai mérések és PV-lépcsőzés.",
-    "safety_sensors": "Opcionális fagyvédelmi és puffer-túlmelegedési bináris szenzorok."
+    "safety_sensors": "Opcionális fagyvédelmi és puffer-túlmelegedési bináris szenzorok.",
+    "dry_run_title": "Teszt mód (Dry-Run / Száraz teszt)",
+    "dry_run_on_desc": "A Dry-Run jelenleg BE van kapcsolva. A vezérlő minden szabályt kiszámol és naplóz, de NEM küld ki valós parancsokat a fűtési eszközökre.",
+    "dry_run_off_desc": "A Dry-Run jelenleg KI van kapcsolva. A vezérlő éles módban működik, és parancsokat küld a fűtési eszközöknek."
   },
   "save_bar": {
     "unsaved": "Mentetlen módosításaid vannak a naptárban / eszközbeállításokban."
@@ -301,7 +312,13 @@
     "override_cleared": "Kézi felülbírálás törölve.",
     "rooms_reloaded": "Helyiségek frissítve — a virtuális szobatermosztátok újratöltődnek.",
     "boost_started": "Boost gyors felfűtés elindítva!",
-    "boost_cancelled": "Boost mód leállítva."
+    "boost_cancelled": "Boost mód leállítva.",
+    "dry_run_on": "Dry-Run (teszt mód) bekapcsolva.",
+    "dry_run_off": "Dry-Run kikapcsolva — éles mód aktív.",
+    "learning_started": "Öntanuló rögzítés elindítva!",
+    "learning_stopped": "Rögzítés leállítva. Megnézheted az előnézetet és alkalmazhatod.",
+    "learning_applied": "Tanult órarend alkalmazva ({slots} órasáv)!",
+    "learning_discarded": "Rögzített tanuló adatok elvetve."
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -359,7 +376,7 @@
     "err_soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
     "err_frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
     "params_comfort_title": "7. Kalibráció, éjszakai ventilátor, Boost, begyújtás-jelző és átvétel",
-    "legacy_automations": "Futás közben átveendő (leállítandó) régi automatizációk (pl. ZB tükrök)",
+    "legacy_automations": "Futás közben átveendő (leállítandó) régi automatizációk (pl. termosztát tükrök)",
     "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
     "pause_behavior": "HA főkapcsoló kikapcsolási alapművelet",
     "pause_only": "Csak szüneteltetés (jelenlegi állapot meghagyása)",
@@ -412,6 +429,47 @@
     "fire_reminder": "Begyújtás-emlékeztető: puffer {buffer}°C, külső {outdoor}°C",
     "dynamic_calib_adjusted": "Dinamikus klíma-kalibráció: {entity} eltolás → {offset}°C",
     "fan_mode_set": "Klíma ventilátor állítva: {entity} → {fan}",
-    "sensor_fault": "Kötelező puffer/visszatérő szenzor nem elérhető (fail-safe)"
+    "sensor_fault": "Kötelező puffer/visszatérő szenzor nem elérhető (fail-safe)",
+    "learning_started": "Öntanuló rögzítés elindítva ({mode}, {days} nap)",
+    "learning_stopped": "Öntanuló rögzítés leállítva ({samples} minta)",
+    "learning_completed": "Öntanuló rögzítés befejeződött ({samples} minta)",
+    "learning_applied": "Tanult órarend alkalmazva ({slots} órasáv)",
+    "dry_run_toggled": "Dry-Run teszt mód váltva → {state}"
+  },
+  "release": {
+    "title": "Verzió és kiadási információk",
+    "running_version": "Futó verzió: v{version}",
+    "open_github": "Kiadások megnyitása GitHubon"
+  },
+  "learning": {
+    "title": "Öntanuló órarend-rögzítő",
+    "hint": "A háttérben figyeli a rendszerben rögzített összes termosztátot (akkor is, ha az Automatika szünetel!), és a szabványosított órarenddel egyező órás bontásban rögzíti a beállításokat. Futtatható 1 naptól akár 4 hétig a téli/nyári ciklushoz, vagy 1 napig egyedi 24 órás sablon létrehozásához.",
+    "mode": "Rögzítés célja",
+    "mode_cycle": "Heti rotációs ciklus (1–4 hét)",
+    "mode_template": "Egyedi 24 órás sablon (1 nap / különleges nap)",
+    "duration": "Rögzítés időtartama",
+    "dur_1d": "1 nap (24 óra)",
+    "dur_1w": "1 hét (7 nap)",
+    "dur_2w": "2 hét (14 nap)",
+    "dur_3w": "3 hét (21 nap)",
+    "dur_4w": "4 hét (28 nap)",
+    "target_season": "Cél szezonális profil",
+    "template_name": "Új sablon neve",
+    "template_name_placeholder": "pl. Home Office / Ünnepnap",
+    "status_title": "Rögzítés állapota",
+    "status_active": "RÖGZÍTÉS FOLYAMATBAN",
+    "status_completed": "RÖGZÍTÉS KÉSZ — ALKALMAZHATÓ",
+    "status_idle": "INAKTÍV",
+    "started_at": "Indítás ideje",
+    "ends_at": "Tervezett vége",
+    "progress": "Haladás",
+    "samples": "Minták (30 mp-es ciklus)",
+    "sampled_slots": "Rögzített órasávok",
+    "merge_only": "A nem rögzített órák maradjanak változatlanok (csak a rögzítettek beírása)",
+    "preview_title": "Tanult órarend előnézete",
+    "preview_empty": "Indítsd el a rögzítést az órás termosztát-állapotok gyűjtéséhez. A cellák automatikusan telnek meg a minták beérkezésekor.",
+    "no_sample": "—",
+    "samples_abbr": "{n} minta",
+    "apply_confirm": "Alkalmazod a tanult órás beállításokat a kiválasztott célra?"
   }
 }

@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.4.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.5.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -33,16 +33,45 @@ class HybridHeatingPanel extends HTMLElement {
     this._saving = false;
     this._savingConfig = false;
     this._showPauseModal = false;
+    this._showReleaseModal = false;
     this._pauseRestoreLegacy = true;
     this._toast = "";
     this._selectedDevice = null;
     this._selectedWeek = "1";
     this._selectedDay = "mon";
     this._selectedTemplate = null;
+    this._learnPreviewWeek = "1";
+    this._learnPreviewDay = "mon";
     this._pollTimer = null;
     this._loadedOnce = false;
     this._draftRevision = 0;
     this._loadSequence = 0;
+
+    // Persistent transient UI form states (prevents any control from ever snapping back to defaults!)
+    const todayIso = new Date().toISOString().slice(0, 10);
+    this._qState = { from: 6, to: 22, on: "1", temp: "" };
+    this._tplQState = { from: 6, to: 22, on: "1", temp: "" };
+    this._copyTargetDev = "";
+    this._newTplName = "";
+    this._spDraft = {
+      name: "",
+      start: todayIso,
+      end: todayIso,
+      type: "use_cycle_day",
+      repeat: false,
+      week: 1,
+      day: "sun",
+      vacTemp: 16.5,
+      retHour: "",
+      tpl: "",
+    };
+    this._learnDraft = {
+      mode: "cycle",
+      durationDays: 7,
+      season: "winter",
+      templateName: "",
+      mergeOnly: true,
+    };
   }
 
   set hass(hass) {
@@ -73,7 +102,13 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._panel?.config?.version || this._data?.version || "1.4.1";
+    return this._data?.version || this._panel?.config?.version || "1.5.0";
+  }
+
+  _hasActiveInputFocus() {
+    const ae = this.shadowRoot?.activeElement;
+    if (!ae) return false;
+    return ["INPUT", "SELECT", "TEXTAREA"].includes(ae.tagName);
   }
 
   async _fetchLocaleJson(lang) {
@@ -120,19 +155,30 @@ class HybridHeatingPanel extends HTMLElement {
       this._loadState(true, true);
     }
     this._pollTimer = setInterval(() => {
-      if (!this._dirty && !this._configDirty && !this._showPauseModal && this._hass && this._tab !== "settings") {
+      // ONLY poll on live monitoring tabs, and NEVER while user is interacting with inputs/dropdowns/modals!
+      const isLiveTab = this._tab === "live" || this._tab === "learning";
+      if (
+        isLiveTab &&
+        !this._dirty &&
+        !this._configDirty &&
+        !this._showPauseModal &&
+        !this._showReleaseModal &&
+        !this._hasActiveInputFocus() &&
+        this._hass
+      ) {
         this._pollState();
       }
     }, 5000);
   }
 
   async _pollState() {
-    await this._loadState(false, false);
+    await this._loadState(false, false, true);
     if (
       !this._dirty &&
+      !this._hasActiveInputFocus() &&
       this._schedule?.active_season !== this._data?.status?.season_profile
     ) {
-      await this._loadState(true, false);
+      await this._loadState(true, false, true);
     }
   }
 
@@ -143,7 +189,7 @@ class HybridHeatingPanel extends HTMLElement {
     }
   }
 
-  async _loadState(overwriteSchedule = false, discardDraft = false) {
+  async _loadState(overwriteSchedule = false, discardDraft = false, isBackgroundPoll = false) {
     if (!this._hass) return;
     const requestId = ++this._loadSequence;
     const draftRevision = this._draftRevision;
@@ -154,6 +200,10 @@ class HybridHeatingPanel extends HTMLElement {
         ...(entryId ? { entry_id: entryId } : {}),
       });
       if (requestId !== this._loadSequence) return;
+      // If user started editing an input while background poll was in flight, do NOT clobber the DOM!
+      if (isBackgroundPoll && (this._hasActiveInputFocus() || this._dirty || this._configDirty)) {
+        return;
+      }
       this._data = res;
       if (!this._configDraft || discardDraft || !this._configDirty) {
         this._configDraft = JSON.parse(JSON.stringify(res.config || {}));
@@ -175,12 +225,17 @@ class HybridHeatingPanel extends HTMLElement {
         if (!this._selectedTemplate || !tIds.includes(this._selectedTemplate)) {
           this._selectedTemplate = tIds[0] || null;
         }
+        if (res.schedule?.active_season) {
+          this._learnDraft.season = res.schedule.active_season;
+        }
         this._dirty = false;
       }
       this._render();
     } catch (err) {
       console.error("Hybrid Heating WS error:", err);
-      this._showToast(this.t("toasts.load_error", { err: err.message || err }));
+      if (!isBackgroundPoll) {
+        this._showToast(this.t("toasts.load_error", { err: err.message || err }));
+      }
     }
   }
 
@@ -390,11 +445,27 @@ class HybridHeatingPanel extends HTMLElement {
       if (this._data) {
         this._data.status = res.status;
         this._data.schedule = res.schedule;
+        if (action === "toggle_dry_run" && res.dry_run !== undefined) {
+          if (this._data.config) this._data.config.dry_run_mode = res.dry_run;
+          if (this._configDraft) this._configDraft.dry_run_mode = res.dry_run;
+        }
       }
       if (action === "add_hu_holidays") {
         this._schedule = JSON.parse(JSON.stringify(res.schedule));
         this._dirty = false;
         this._showToast(this.t("toasts.holidays_added", { count: res.added || 0 }));
+      } else if (action === "toggle_dry_run") {
+        this._showToast(this.t(res.dry_run ? "toasts.dry_run_on" : "toasts.dry_run_off"));
+      } else if (action === "learning_start") {
+        this._showToast(this.t("toasts.learning_started"));
+      } else if (action === "learning_stop") {
+        this._showToast(this.t("toasts.learning_stopped"));
+      } else if (action === "learning_apply") {
+        this._schedule = JSON.parse(JSON.stringify(res.schedule));
+        this._dirty = false;
+        this._showToast(this.t("toasts.learning_applied", { slots: res.applied?.applied_slots || 0 }));
+      } else if (action === "learning_discard") {
+        this._showToast(this.t("toasts.learning_discarded"));
       } else if (action === "clear_manual_override" || action === "clear_room_override") {
         this._showToast(this.t("toasts.override_cleared"));
       } else if (action === "start_boost") {
@@ -413,11 +484,20 @@ class HybridHeatingPanel extends HTMLElement {
 
   _showToast(msg) {
     this._toast = msg;
-    this._render();
+    const toastEl = this.shadowRoot?.querySelector("#toast-box");
+    if (toastEl) {
+      toastEl.textContent = msg;
+      toastEl.style.display = msg ? "block" : "none";
+    } else {
+      this._render();
+    }
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
       this._toast = "";
-      this._render();
+      const el = this.shadowRoot?.querySelector("#toast-box");
+      if (el) {
+        el.style.display = "none";
+      }
     }, 3500);
   }
 
@@ -429,13 +509,22 @@ class HybridHeatingPanel extends HTMLElement {
     );
   }
 
+  _syncSaveBarsInPlace() {
+    const sb = this.shadowRoot?.querySelector("#save-bar-schedule");
+    if (sb) sb.style.display = (this._dirty && this._tab !== "settings") ? "flex" : "none";
+    const cb = this.shadowRoot?.querySelector("#save-bar-config");
+    if (cb) cb.style.display = (this._configDirty && this._tab === "settings") ? "flex" : "none";
+  }
+
   _markDirty() {
     this._draftRevision += 1;
     this._dirty = true;
+    this._syncSaveBarsInPlace();
   }
 
   _markConfigDirty() {
     this._configDirty = true;
+    this._syncSaveBarsInPlace();
   }
 
   _storeActiveProfile() {
@@ -477,6 +566,8 @@ class HybridHeatingPanel extends HTMLElement {
     const cfg = this._data?.config || {};
     const modeLabel = status.mode ? this.t(`modes.${status.mode}`) : this.t("loading");
     const boostDelta = cfg.boost_delta_temp ?? 2.0;
+    const ver = this._versionTag();
+    const learningActive = Boolean(status.learning?.active);
 
     root.innerHTML = `
       <style>
@@ -500,6 +591,12 @@ class HybridHeatingPanel extends HTMLElement {
           display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
           background: rgba(255,255,255,0.2);
         }
+        .ver-btn {
+          padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+          background: rgba(0,0,0,0.22); color: inherit; border: 1px solid rgba(255,255,255,0.35);
+          cursor: pointer;
+        }
+        .ver-btn:hover { background: rgba(0,0,0,0.38); }
         .badge-ok { background: #2e7d32; color: #fff; }
         .badge-warn { background: #ef6c00; color: #fff; }
         .badge-err { background: #c62828; color: #fff; }
@@ -576,11 +673,19 @@ class HybridHeatingPanel extends HTMLElement {
           display: flex; flex-direction: column; gap: 6px;
         }
         .hour-cell.off { opacity: 0.55; }
+        .hour-cell.empty { opacity: 0.35; border-style: dashed; }
         .hour-hdr { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; }
         .hour-cell input[type="number"] { width: 100%; text-align: center; font-weight: 600; }
         .multi-box {
           max-height: 160px; overflow: auto; border: 1px solid var(--divider-color, #444);
           border-radius: 6px; padding: 6px 8px; background: var(--primary-background-color, #111);
+        }
+        .progress-track {
+          width: 100%; height: 12px; border-radius: 999px; overflow: hidden;
+          background: rgba(128,128,128,0.22); margin: 10px 0;
+        }
+        .progress-fill {
+          height: 100%; background: var(--primary-color, #03a9f4); transition: width 0.3s ease;
         }
         .log-list {
           max-height: 260px; overflow: auto; font-family: monospace; font-size: 12px;
@@ -596,7 +701,7 @@ class HybridHeatingPanel extends HTMLElement {
         }
         .modal {
           background: var(--card-background-color, #222); border: 1px solid var(--divider-color, #444);
-          border-radius: 14px; max-width: 520px; width: 100%; padding: 20px;
+          border-radius: 14px; max-width: 620px; width: 100%; max-height: 85vh; overflow: auto; padding: 20px;
           box-shadow: 0 12px 32px rgba(0,0,0,0.6);
         }
         .modal h2 { margin: 0 0 10px 0; font-size: 18px; }
@@ -620,8 +725,10 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="topbar">
         <h1>
           <span>${esc(this.t("app_title"))}</span>
+          <button class="ver-btn" id="btn-version-info" title="${esc(this.t("release.title"))}">v${esc(ver)}</button>
           <span class="badge">${esc(modeLabel)}</span>
           ${status.dry_run ? `<span class="badge badge-warn">${esc(this.t("live.dry_run_badge"))}</span>` : ""}
+          ${learningActive ? `<span class="badge badge-purple">● REC</span>` : ""}
         </h1>
         <div class="row">
           <button class="btn ${status.automation_enabled ? "btn-ok" : "btn-danger"}" id="btn-toggle-auto">
@@ -648,6 +755,7 @@ class HybridHeatingPanel extends HTMLElement {
         <button class="tab ${this._tab === "schedule" ? "active" : ""}" data-tab="schedule">${esc(this.t("tabs.schedule"))}</button>
         <button class="tab ${this._tab === "special" ? "active" : ""}" data-tab="special">${esc(this.t("tabs.special"))}</button>
         <button class="tab ${this._tab === "templates" ? "active" : ""}" data-tab="templates">${esc(this.t("tabs.templates"))}</button>
+        <button class="tab ${this._tab === "learning" ? "active" : ""}" data-tab="learning">${esc(this.t("tabs.learning"))}${learningActive ? " ●" : ""}</button>
         <button class="tab ${this._tab === "devices" ? "active" : ""}" data-tab="devices">${esc(this.t("tabs.devices"))}</button>
         <button class="tab ${this._tab === "settings" ? "active" : ""}" data-tab="settings">${esc(this.t("tabs.settings"))}</button>
         <button class="tab ${this._tab === "help" ? "active" : ""}" data-tab="help">${esc(this.t("tabs.help"))}</button>
@@ -659,40 +767,64 @@ class HybridHeatingPanel extends HTMLElement {
         ${sched && this._tab === "schedule" ? this._renderSchedule(sched) : ""}
         ${sched && this._tab === "special" ? this._renderSpecial(sched) : ""}
         ${sched && this._tab === "templates" ? this._renderTemplates(sched) : ""}
+        ${sched && this._tab === "learning" ? this._renderLearning(status, sched) : ""}
         ${sched && this._tab === "devices" ? this._renderDevices(sched) : ""}
         ${this._configDraft && this._tab === "settings" ? this._renderSettings(this._configDraft) : ""}
         ${sched && this._tab === "help" ? this._renderHelp(status) : ""}
 
-        ${this._dirty && this._tab !== "settings" ? `
-          <div class="save-bar">
-            <span>${esc(this.t("save_bar.unsaved"))}</span>
-            <div class="row">
-              <button class="btn" id="btn-discard">${esc(this.t("buttons.discard"))}</button>
-              <button class="btn btn-ok" id="btn-save" ${this._saving ? "disabled" : ""}>
-                ${esc(this._saving ? this.t("buttons.saving") : this.t("buttons.save_apply"))}
-              </button>
-            </div>
+        <div class="save-bar" id="save-bar-schedule" style="display:${(this._dirty && this._tab !== "settings") ? "flex" : "none"}">
+          <span>${esc(this.t("save_bar.unsaved"))}</span>
+          <div class="row">
+            <button class="btn" id="btn-discard">${esc(this.t("buttons.discard"))}</button>
+            <button class="btn btn-ok" id="btn-save" ${this._saving ? "disabled" : ""}>
+              ${esc(this._saving ? this.t("buttons.saving") : this.t("buttons.save_apply"))}
+            </button>
           </div>
-        ` : ""}
+        </div>
 
-        ${this._configDirty && this._tab === "settings" ? `
-          <div class="save-bar">
-            <span>${esc(this.t("settings.unsaved_settings"))}</span>
-            <div class="row">
-              <button class="btn" id="btn-discard-config">${esc(this.t("buttons.discard"))}</button>
-              <button class="btn btn-ok" id="btn-save-config" ${this._savingConfig ? "disabled" : ""}>
-                ${esc(this._savingConfig ? this.t("buttons.saving") : this.t("buttons.save_settings"))}
-              </button>
-            </div>
+        <div class="save-bar" id="save-bar-config" style="display:${(this._configDirty && this._tab === "settings") ? "flex" : "none"}">
+          <span>${esc(this.t("settings.unsaved_settings"))}</span>
+          <div class="row">
+            <button class="btn" id="btn-discard-config">${esc(this.t("buttons.discard"))}</button>
+            <button class="btn btn-ok" id="btn-save-config" ${this._savingConfig ? "disabled" : ""}>
+              ${esc(this._savingConfig ? this.t("buttons.saving") : this.t("buttons.save_settings"))}
+            </button>
           </div>
-        ` : ""}
+        </div>
       </div>
 
       ${this._showPauseModal ? this._renderPauseModal(status) : ""}
-      ${this._toast ? `<div class="toast">${esc(this._toast)}</div>` : ""}
+      ${this._showReleaseModal ? this._renderReleaseModal() : ""}
+      <div class="toast" id="toast-box" style="display:${this._toast ? "block" : "none"}">${esc(this._toast)}</div>
     `;
 
     this._bindEvents();
+  }
+
+  _renderReleaseModal() {
+    const rel = this._data?.release_info || { version: this._versionTag(), entries: [] };
+    const isHu = (this._lang || "en").startsWith("hu");
+    const entries = rel.entries || [];
+    return `
+      <div class="modal-backdrop" id="release-modal-bg">
+        <div class="modal">
+          <h2>${esc(this.t("release.title"))}</h2>
+          <p style="margin-top:0"><strong>${esc(this.t("release.running_version", { version: rel.version || this._versionTag() }))}</strong></p>
+          ${entries.map((e) => `
+            <div class="stat" style="margin-bottom:10px">
+              <div style="font-weight:700;margin-bottom:6px">v${esc(e.version)} — ${esc(isHu ? e.title_hu : e.title_en)}</div>
+              <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.45">
+                ${(isHu ? (e.changes_hu || []) : (e.changes_en || [])).map((c) => `<li>${esc(c)}</li>`).join("")}
+              </ul>
+            </div>
+          `).join("")}
+          <div class="row" style="justify-content:space-between;margin-top:14px">
+            ${rel.releases_url ? `<a class="btn btn-primary" style="text-decoration:none" href="${esc(rel.releases_url)}" target="_blank" rel="noopener">${esc(this.t("release.open_github"))}</a>` : "<span></span>"}
+            <button class="btn" id="btn-close-release">${esc(this.t("buttons.close"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   _renderPauseModal(status) {
@@ -740,7 +872,10 @@ class HybridHeatingPanel extends HTMLElement {
     return `
       ${s.dry_run ? `
         <div class="card card-warn">
-          <strong>${esc(this.t("live.dry_run_banner"))}</strong>
+          <div class="row" style="justify-content:space-between">
+            <strong>${esc(this.t("live.dry_run_banner"))}</strong>
+            <button class="btn btn-ok btn-sm" id="btn-live-dry-off">${esc(this.t("buttons.dry_run_turn_off"))}</button>
+          </div>
           ${(s.dry_run_actions || []).length ? `
             <div style="margin-top:8px;font-size:12px">
               <strong>${esc(this.t("live.dry_run_actions_title"))}</strong>
@@ -953,6 +1088,7 @@ class HybridHeatingPanel extends HTMLElement {
     const cw = sched.cycle_weeks || 1;
     if (parseInt(this._selectedWeek, 10) > cw) this._selectedWeek = "1";
     const hours = dev.weeks[this._selectedWeek][this._selectedDay];
+    const qTempVal = this._qState.temp !== "" ? this._qState.temp : (dev.type === "ac" ? "20" : "22");
 
     return `
       ${backupControls}
@@ -1004,11 +1140,11 @@ class HybridHeatingPanel extends HTMLElement {
 
         <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:10px">
           <strong style="font-size:12px">${esc(this.t("schedule.quick_fill"))}</strong>
-          <select id="q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 6 ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
+          <select id="q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.from ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
           <span>–</span>
-          <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 22 ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
-          <select id="q-on"><option value="1">${esc(this.t("on"))}</option><option value="0">${esc(this.t("off"))}</option></select>
-          <input type="number" id="q-temp" step="0.5" value="${dev.type === "ac" ? "20" : "22"}" style="width:80px">
+          <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.to ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
+          <select id="q-on"><option value="1" ${this._qState.on === "1" ? "selected" : ""}>${esc(this.t("on"))}</option><option value="0" ${this._qState.on === "0" ? "selected" : ""}>${esc(this.t("off"))}</option></select>
+          <input type="number" id="q-temp" step="0.5" value="${esc(qTempVal)}" style="width:80px">
           <button class="btn btn-primary btn-sm" id="btn-quick-fill">${esc(this.t("buttons.apply"))}</button>
           <span style="opacity:.4">|</span>
           <button class="btn btn-sm" id="btn-copy-weekdays">${esc(this.t("buttons.copy_weekdays"))}</button>
@@ -1016,7 +1152,7 @@ class HybridHeatingPanel extends HTMLElement {
           ${cw > 1 ? `<button class="btn btn-sm" id="btn-copy-allweeks">${esc(this.t("buttons.copy_allweeks"))}</button>` : ""}
           <select id="sel-copy-target-dev">
             <option value="">${esc(this.t("schedule.copy_device_placeholder"))}</option>
-            ${devIds.filter((e) => e !== devId).map((e) => `<option value="${esc(e)}">${esc(this._devName(e))}</option>`).join("")}
+            ${devIds.filter((e) => e !== devId).map((e) => `<option value="${esc(e)}" ${this._copyTargetDev === e ? "selected" : ""}>${esc(this._devName(e))}</option>`).join("")}
           </select>
           <button class="btn btn-sm" id="btn-copy-dev">${esc(this.t("buttons.copy"))}</button>
         </div>
@@ -1040,7 +1176,7 @@ class HybridHeatingPanel extends HTMLElement {
     const tpls = sched.templates || {};
     const specials = sched.special_days || [];
     const cw = sched.cycle_weeks || 1;
-    const today = new Date().toISOString().slice(0, 10);
+    const sp = this._spDraft;
 
     return `
       <div class="card">
@@ -1057,42 +1193,42 @@ class HybridHeatingPanel extends HTMLElement {
           <button class="btn btn-primary btn-sm" id="btn-add-hu-holidays">${esc(this.t("buttons.add_hu_holidays"))}</button>
         </div>
         <div class="row" style="margin-top:10px">
-          <label>${esc(this.t("special.name"))} <input type="text" id="sp-name" placeholder="${esc(this.t("special.name_placeholder"))}"></label>
-          <label>${esc(this.t("special.start_date"))} <input type="date" id="sp-start" value="${today}"></label>
-          <label>${esc(this.t("special.end_date"))} <input type="date" id="sp-end" value="${today}"></label>
+          <label>${esc(this.t("special.name"))} <input type="text" id="sp-name" value="${esc(sp.name)}" placeholder="${esc(this.t("special.name_placeholder"))}"></label>
+          <label>${esc(this.t("special.start_date"))} <input type="date" id="sp-start" value="${esc(sp.start)}"></label>
+          <label>${esc(this.t("special.end_date"))} <input type="date" id="sp-end" value="${esc(sp.end)}"></label>
           <label>${esc(this.t("special.type"))}
             <select id="sp-type">
-              <option value="use_cycle_day">${esc(this.t("special.type_cycle_day"))}</option>
-              <option value="vacation">${esc(this.t("special.type_vacation"))}</option>
-              <option value="template">${esc(this.t("special.type_template"))}</option>
+              <option value="use_cycle_day" ${sp.type === "use_cycle_day" ? "selected" : ""}>${esc(this.t("special.type_cycle_day"))}</option>
+              <option value="vacation" ${sp.type === "vacation" ? "selected" : ""}>${esc(this.t("special.type_vacation"))}</option>
+              <option value="template" ${sp.type === "template" ? "selected" : ""}>${esc(this.t("special.type_template"))}</option>
             </select>
           </label>
           <label class="inline-check" style="margin-top:16px">
-            <input type="checkbox" id="sp-repeat"> ${esc(this.t("special.repeat_yearly"))}
+            <input type="checkbox" id="sp-repeat" ${sp.repeat ? "checked" : ""}> ${esc(this.t("special.repeat_yearly"))}
           </label>
         </div>
 
         <div class="row" style="margin-top:10px">
           <label>${esc(this.t("special.cycle_week"))}
             <select id="sp-week">
-              ${Array.from({ length: cw }, (_, i) => `<option value="${i + 1}">${esc(this.t("schedule.week_tab", { w: i + 1 }))}</option>`).join("")}
+              ${Array.from({ length: cw }, (_, i) => `<option value="${i + 1}" ${sp.week === (i + 1) ? "selected" : ""}>${esc(this.t("schedule.week_tab", { w: i + 1 }))}</option>`).join("")}
             </select>
           </label>
           <label>${esc(this.t("special.cycle_day"))}
             <select id="sp-day">
-              ${DAY_KEYS.map((dk) => `<option value="${dk}" ${dk === "sun" ? "selected" : ""}>${esc(this.t(`days.${dk}`))}</option>`).join("")}
+              ${DAY_KEYS.map((dk) => `<option value="${dk}" ${sp.day === dk ? "selected" : ""}>${esc(this.t(`days.${dk}`))}</option>`).join("")}
             </select>
           </label>
           <label>${esc(this.t("special.vacation_temp"))}
-            <input type="number" id="sp-vac-temp" step="0.5" min="16" value="16.5" style="width:100px">
+            <input type="number" id="sp-vac-temp" step="0.5" min="16" value="${esc(sp.vacTemp)}" style="width:100px">
           </label>
           <label>${esc(this.t("special.return_hour"))}
-            <input type="number" id="sp-ret-hour" min="0" max="23" placeholder="${esc(this.t("special.return_hour_placeholder"))}" style="width:110px">
+            <input type="number" id="sp-ret-hour" min="0" max="23" value="${esc(sp.retHour)}" placeholder="${esc(this.t("special.return_hour_placeholder"))}" style="width:110px">
           </label>
           <label>${esc(this.t("special.template"))}
             <select id="sp-tpl">
               <option value="">${esc(this.t("select_placeholder"))}</option>
-              ${Object.entries(tpls).map(([tid, t]) => `<option value="${esc(tid)}">${esc(t.name)}</option>`).join("")}
+              ${Object.entries(tpls).map(([tid, t]) => `<option value="${esc(tid)}" ${sp.tpl === tid ? "selected" : ""}>${esc(t.name)}</option>`).join("")}
             </select>
           </label>
           <button class="btn btn-ok" id="btn-add-special" style="margin-top:16px">${esc(this.t("buttons.add"))}</button>
@@ -1113,22 +1249,22 @@ class HybridHeatingPanel extends HTMLElement {
           </thead>
           <tbody>
             ${specials.length === 0 ? `<tr><td colspan="5">${esc(this.t("special.empty"))}</td></tr>` : ""}
-            ${specials.map((sp, i) => {
+            ${specials.map((item, i) => {
               let desc = "";
-              if (sp.type === "use_cycle_day") {
-                desc = this.t("special.desc_cycle_day", { week: sp.cycle_week, day: this.t(`days.${sp.cycle_day}`) });
-              } else if (sp.type === "vacation") {
-                desc = sp.return_hour != null
-                  ? this.t("special.desc_vacation_return", { temp: sp.vacation_temp, hour: sp.return_hour })
-                  : this.t("special.desc_vacation", { temp: sp.vacation_temp });
+              if (item.type === "use_cycle_day") {
+                desc = this.t("special.desc_cycle_day", { week: item.cycle_week, day: this.t(`days.${item.cycle_day}`) });
+              } else if (item.type === "vacation") {
+                desc = item.return_hour != null
+                  ? this.t("special.desc_vacation_return", { temp: item.vacation_temp, hour: item.return_hour })
+                  : this.t("special.desc_vacation", { temp: item.vacation_temp });
               } else {
-                desc = this.t("special.desc_template", { name: tpls[sp.template_id]?.name || sp.template_id });
+                desc = this.t("special.desc_template", { name: tpls[item.template_id]?.name || item.template_id });
               }
               return `
                 <tr>
-                  <td><strong>${esc(sp.name)}</strong></td>
-                  <td>${esc(sp.start_date)} → ${esc(sp.end_date)}</td>
-                  <td>${esc(sp.repeat_yearly ? this.t("special.yearly") : this.t("special.once"))}</td>
+                  <td><strong>${esc(item.name)}</strong></td>
+                  <td>${esc(item.start_date)} → ${esc(item.end_date)}</td>
+                  <td>${esc(item.repeat_yearly ? this.t("special.yearly") : this.t("special.once"))}</td>
                   <td>${esc(desc)}</td>
                   <td><button class="btn btn-danger btn-sm" data-del-special="${i}">${esc(this.t("buttons.delete"))}</button></td>
                 </tr>
@@ -1146,6 +1282,9 @@ class HybridHeatingPanel extends HTMLElement {
     const devIds = Object.keys(sched.devices || {});
     const selTpl = this._selectedTemplate && tpls[this._selectedTemplate] ? this._selectedTemplate : (tIds[0] || null);
     const devId = this._selectedDevice || devIds[0];
+    const tplTempVal = this._tplQState.temp !== ""
+      ? this._tplQState.temp
+      : (selTpl && devId && tpls[selTpl].devices[devId] ? String(tpls[selTpl].devices[devId][0].temp) : "21");
 
     return `
       <div class="card">
@@ -1159,7 +1298,7 @@ class HybridHeatingPanel extends HTMLElement {
           </label>
         </div>
         <div class="row">
-          <input type="text" id="inp-new-tpl-name" placeholder="${esc(this.t("templates.name_placeholder"))}">
+          <input type="text" id="inp-new-tpl-name" value="${esc(this._newTplName)}" placeholder="${esc(this.t("templates.name_placeholder"))}">
           <button class="btn btn-primary" id="btn-create-tpl">${esc(this.t("buttons.create_template"))}</button>
         </div>
         <div class="row" style="margin-top:12px">
@@ -1180,13 +1319,13 @@ class HybridHeatingPanel extends HTMLElement {
           <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:10px">
             <strong style="font-size:12px">${esc(this.t("templates.quick_fill"))}</strong>
             <label>${esc(this.t("templates.from"))}
-              <select id="tpl-q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 6 ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
+              <select id="tpl-q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._tplQState.from ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
             </label>
             <label>${esc(this.t("templates.to"))}
-              <select id="tpl-q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === 22 ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
+              <select id="tpl-q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._tplQState.to ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
             </label>
-            <select id="tpl-q-on"><option value="1">${esc(this.t("on"))}</option><option value="0">${esc(this.t("off"))}</option></select>
-            <input type="number" id="tpl-q-temp" step="0.5" value="${tpls[selTpl].devices[devId][0].temp}" style="width:80px">
+            <select id="tpl-q-on"><option value="1" ${this._tplQState.on === "1" ? "selected" : ""}>${esc(this.t("on"))}</option><option value="0" ${this._tplQState.on === "0" ? "selected" : ""}>${esc(this.t("off"))}</option></select>
+            <input type="number" id="tpl-q-temp" step="0.5" value="${esc(tplTempVal)}" style="width:80px">
             <button class="btn btn-primary btn-sm" id="btn-template-quick-fill">${esc(this.t("buttons.apply"))}</button>
           </div>
           <div class="hour-grid">
@@ -1202,6 +1341,141 @@ class HybridHeatingPanel extends HTMLElement {
           </div>
         </div>
       ` : ""}
+    `;
+  }
+
+  _renderLearning(status, sched) {
+    const lr = status.learning || {};
+    const ld = this._learnDraft;
+    const devIds = Object.keys(sched.devices || {});
+    const devId = this._selectedDevice && devIds.includes(this._selectedDevice) ? this._selectedDevice : devIds[0];
+    const statusBadge = lr.active
+      ? `<span class="badge badge-purple">● ${esc(this.t("learning.status_active"))}</span>`
+      : (lr.has_data
+        ? `<span class="badge badge-ok">${esc(this.t("learning.status_completed"))}</span>`
+        : `<span class="badge badge-muted">${esc(this.t("learning.status_idle"))}</span>`);
+
+    const preview = lr.preview || {};
+    let previewHours = [];
+    if (devId && preview[devId]) {
+      if (lr.mode === "template") {
+        previewHours = Array.isArray(preview[devId]) ? preview[devId] : [];
+      } else {
+        previewHours = preview[devId]?.[this._learnPreviewWeek]?.[this._learnPreviewDay] || [];
+      }
+    }
+    const maxWeeks = Math.max(1, Math.min(4, lr.recorded_weeks || 1));
+
+    return `
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px">
+          <h2 style="margin:0">${esc(this.t("learning.title"))}</h2>
+          ${statusBadge}
+        </div>
+        <p style="font-size:13px; opacity:.85; margin-top:0">${esc(this.t("learning.hint"))}</p>
+
+        <div class="grid-form">
+          <label>${esc(this.t("learning.mode"))}
+            <select id="lr-mode" ${lr.active ? "disabled" : ""}>
+              <option value="cycle" ${ld.mode === "cycle" ? "selected" : ""}>${esc(this.t("learning.mode_cycle"))}</option>
+              <option value="template" ${ld.mode === "template" ? "selected" : ""}>${esc(this.t("learning.mode_template"))}</option>
+            </select>
+          </label>
+          ${ld.mode === "cycle" ? `
+            <label>${esc(this.t("learning.duration"))}
+              <select id="lr-duration" ${lr.active ? "disabled" : ""}>
+                <option value="1" ${ld.durationDays === 1 ? "selected" : ""}>${esc(this.t("learning.dur_1d"))}</option>
+                <option value="7" ${ld.durationDays === 7 ? "selected" : ""}>${esc(this.t("learning.dur_1w"))}</option>
+                <option value="14" ${ld.durationDays === 14 ? "selected" : ""}>${esc(this.t("learning.dur_2w"))}</option>
+                <option value="21" ${ld.durationDays === 21 ? "selected" : ""}>${esc(this.t("learning.dur_3w"))}</option>
+                <option value="28" ${ld.durationDays === 28 ? "selected" : ""}>${esc(this.t("learning.dur_4w"))}</option>
+              </select>
+            </label>
+          ` : `
+            <label>${esc(this.t("learning.template_name"))}
+              <input type="text" id="lr-tpl-name" value="${esc(ld.templateName)}" placeholder="${esc(this.t("learning.template_name_placeholder"))}" ${lr.active ? "disabled" : ""}>
+            </label>
+          `}
+          <label>${esc(this.t("learning.target_season"))}
+            <select id="lr-season" ${lr.active ? "disabled" : ""}>
+              <option value="winter" ${ld.season === "winter" ? "selected" : ""}>${esc(this.t("schedule.winter_profile"))}</option>
+              <option value="summer" ${ld.season === "summer" ? "selected" : ""}>${esc(this.t("schedule.summer_profile"))}</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:14px">
+          ${!lr.active ? `<button class="btn btn-ok" id="btn-lr-start">${esc(this.t("buttons.learning_start"))}</button>` : ""}
+          ${lr.active ? `<button class="btn btn-warn" id="btn-lr-stop">${esc(this.t("buttons.learning_stop"))}</button>` : ""}
+          ${lr.has_data ? `<button class="btn btn-primary" id="btn-lr-apply">${esc(this.t("buttons.learning_apply"))}</button>` : ""}
+          ${(lr.active || lr.has_data) ? `<button class="btn btn-danger" id="btn-lr-discard">${esc(this.t("buttons.learning_discard"))}</button>` : ""}
+        </div>
+
+        ${lr.has_data ? `
+          <div style="margin-top:10px">
+            <label class="inline-check">
+              <input type="checkbox" id="lr-merge-only" ${ld.mergeOnly ? "checked" : ""}>
+              <span>${esc(this.t("learning.merge_only"))}</span>
+            </label>
+          </div>
+        ` : ""}
+      </div>
+
+      ${(lr.active || lr.has_data) ? `
+        <div class="card">
+          <h2>${esc(this.t("learning.status_title"))}</h2>
+          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, lr.progress_pct || 0)}%"></div></div>
+          <div class="grid-stats">
+            <div class="stat"><div class="lbl">${esc(this.t("learning.progress"))}</div><div class="val">${lr.progress_pct ?? 0} %</div></div>
+            <div class="stat"><div class="lbl">${esc(this.t("learning.started_at"))}</div><div class="val" style="font-size:14px">${esc(lr.started_at || "—")}</div></div>
+            <div class="stat"><div class="lbl">${esc(this.t("learning.ends_at"))}</div><div class="val" style="font-size:14px">${esc(lr.ends_at || "—")}</div></div>
+            <div class="stat"><div class="lbl">${esc(this.t("learning.samples"))}</div><div class="val">${lr.total_samples ?? 0}</div></div>
+            <div class="stat"><div class="lbl">${esc(this.t("learning.sampled_slots"))}</div><div class="val">${lr.sampled_slots ?? 0}</div></div>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <h2>${esc(this.t("learning.preview_title"))}</h2>
+        ${!lr.has_data || !devId ? `<p style="font-size:13px;opacity:.75;margin:0">${esc(this.t("learning.preview_empty"))}</p>` : `
+          <div class="row" style="margin-bottom:10px">
+            ${devIds.map((eid) => `<button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">${esc(this._devName(eid))}</button>`).join("")}
+          </div>
+          ${lr.mode !== "template" ? `
+            <div class="row" style="margin-bottom:10px">
+              ${Array.from({ length: maxWeeks }, (_, i) => String(i + 1)).map((w) =>
+                `<button class="pill ${this._learnPreviewWeek === w ? "active" : ""}" data-lr-week="${w}">${esc(this.t("schedule.week_tab", { w }))}</button>`
+              ).join("")}
+              <span style="opacity:.4">|</span>
+              ${DAY_KEYS.map((dk) =>
+                `<button class="pill ${this._learnPreviewDay === dk ? "active" : ""}" data-lr-day="${dk}">${esc(this.t(`days.${dk}`))}</button>`
+              ).join("")}
+            </div>
+          ` : ""}
+          <div class="hour-grid">
+            ${Array.from({ length: 24 }, (_, h) => {
+              const cell = previewHours[h];
+              if (!cell) {
+                return `
+                  <div class="hour-cell empty">
+                    <div class="hour-hdr"><span>${String(h).padStart(2, "0")}:00</span><span>${esc(this.t("learning.no_sample"))}</span></div>
+                  </div>
+                `;
+              }
+              return `
+                <div class="hour-cell ${cell.on ? "" : "off"}">
+                  <div class="hour-hdr">
+                    <span>${String(h).padStart(2, "0")}:00</span>
+                    <span class="badge ${cell.on ? "badge-ok" : "badge-muted"}">${esc(cell.on ? this.t("on") : this.t("off"))}</span>
+                  </div>
+                  <div style="text-align:center;font-weight:700;font-size:15px">${cell.on ? cell.temp + " °C" : esc(this.t("off"))}</div>
+                  <div style="text-align:center;font-size:11px;opacity:.7">${esc(this.t("learning.samples_abbr", { n: cell.samples }))}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `}
+      </div>
     `;
   }
 
@@ -1414,9 +1688,9 @@ class HybridHeatingPanel extends HTMLElement {
         <input type="text" data-cfg-text="${esc(key)}" value="${esc(c[key] ?? def)}">
       </label>
     `;
-    const boolField = (key, def) => `
+    const boolField = (key, def, structural = false) => `
       <label class="inline-check">
-        <input type="checkbox" data-cfg-bool="${esc(key)}" ${(c[key] ?? def) ? "checked" : ""}>
+        <input type="checkbox" data-cfg-bool="${esc(key)}" ${structural ? 'data-cfg-structural="1"' : ""} ${(c[key] ?? def) ? "checked" : ""}>
         <span>${esc(this.t(`settings.${key}`))}</span>
       </label>
     `;
@@ -1428,11 +1702,11 @@ class HybridHeatingPanel extends HTMLElement {
 
         <h3>${esc(this.t("settings.subsystems_title"))}</h3>
         <div class="grid-form">
-          ${boolField("has_buffer", false)}
-          ${boolField("has_fancoils", false)}
-          ${boolField("has_acs", false)}
-          ${boolField("has_pv", false)}
-          ${boolField("has_battery", false)}
+          ${boolField("has_buffer", false, true)}
+          ${boolField("has_fancoils", false, true)}
+          ${boolField("has_acs", false, true)}
+          ${boolField("has_pv", false, true)}
+          ${boolField("has_battery", false, true)}
         </div>
       </div>
 
@@ -1604,7 +1878,20 @@ class HybridHeatingPanel extends HTMLElement {
 
   _renderHelp(status) {
     const diagnostics = Boolean(this._data?.config?.enable_diagnostics);
+    const isDry = Boolean(status.dry_run);
     return `
+      <div class="card ${isDry ? "card-warn" : ""}">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <h2 style="margin:0 0 6px 0">${esc(this.t("help.dry_run_title"))}</h2>
+            <p style="font-size:13px;opacity:.9;margin:0">${esc(this.t(isDry ? "help.dry_run_on_desc" : "help.dry_run_off_desc"))}</p>
+          </div>
+          <button class="btn ${isDry ? "btn-ok" : "btn-warn"}" id="btn-help-toggle-dry">
+            ${esc(this.t(isDry ? "buttons.dry_run_turn_off" : "buttons.dry_run_turn_on"))}
+          </button>
+        </div>
+      </div>
+
       <div class="card">
         <h2>${esc(this.t("help.title"))}</h2>
         <p>${esc(this.t("help.description"))}</p>
@@ -1642,6 +1929,12 @@ class HybridHeatingPanel extends HTMLElement {
     const on = (sel, ev, fn) => { const el = r.querySelector(sel); if (el) el.addEventListener(ev, fn); };
     const status = this._data?.status || {};
 
+    on("#btn-version-info", "click", () => { this._showReleaseModal = true; this._render(); });
+    on("#btn-close-release", "click", () => { this._showReleaseModal = false; this._render(); });
+    on("#release-modal-bg", "click", (e) => {
+      if (e.target.id === "release-modal-bg") { this._showReleaseModal = false; this._render(); }
+    });
+
     on("#btn-toggle-auto", "click", () => {
       if (status.automation_enabled) {
         this._pauseRestoreLegacy = Boolean(this._data?.config?.restore_legacy_on_pause ?? true);
@@ -1658,6 +1951,8 @@ class HybridHeatingPanel extends HTMLElement {
     on("#btn-clear-away", "click", () => this._runAction("clear_away_today"));
     on("#btn-clear-all-ov", "click", () => this._runAction("clear_manual_override"));
     on("#btn-clear-log", "click", () => this._runAction("clear_decision_log"));
+    on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
+    on("#btn-live-dry-off", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty, false));
     on("#btn-save", "click", () => this._saveSchedule());
     on("#btn-discard", "click", () => this._loadState(true, true));
@@ -1698,7 +1993,12 @@ class HybridHeatingPanel extends HTMLElement {
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); })
     );
     r.querySelectorAll("[data-sel-dev]").forEach((b) =>
-      b.addEventListener("click", () => { this._selectedDevice = b.dataset.selDev; this._render(); })
+      b.addEventListener("click", () => {
+        this._selectedDevice = b.dataset.selDev;
+        this._qState.temp = "";
+        this._tplQState.temp = "";
+        this._render();
+      })
     );
     r.querySelectorAll("[data-sel-week]").forEach((b) =>
       b.addEventListener("click", () => { this._selectedWeek = b.dataset.selWeek; this._render(); })
@@ -1707,39 +2007,69 @@ class HybridHeatingPanel extends HTMLElement {
       b.addEventListener("click", () => { this._selectedDay = b.dataset.selDay; this._render(); })
     );
     r.querySelectorAll("[data-sel-tpl]").forEach((b) =>
-      b.addEventListener("click", () => { this._selectedTemplate = b.dataset.selTpl; this._render(); })
+      b.addEventListener("click", () => {
+        this._selectedTemplate = b.dataset.selTpl;
+        this._tplQState.temp = "";
+        this._render();
+      })
     );
 
-    // Settings tab bindings
+    // Learning tab bindings
+    on("#lr-mode", "change", (e) => { this._learnDraft.mode = e.target.value; this._render(); });
+    on("#lr-duration", "change", (e) => { this._learnDraft.durationDays = parseInt(e.target.value, 10) || 7; });
+    on("#lr-season", "change", (e) => { this._learnDraft.season = e.target.value; });
+    on("#lr-tpl-name", "input", (e) => { this._learnDraft.templateName = e.target.value; });
+    on("#lr-merge-only", "change", (e) => { this._learnDraft.mergeOnly = e.target.checked; });
+    on("#btn-lr-start", "click", () => this._runAction("learning_start", {
+      learning_mode: this._learnDraft.mode,
+      duration_days: this._learnDraft.mode === "template" ? 1 : this._learnDraft.durationDays,
+      target_season: this._learnDraft.season,
+      template_name: this._learnDraft.templateName,
+    }));
+    on("#btn-lr-stop", "click", () => this._runAction("learning_stop"));
+    on("#btn-lr-discard", "click", () => this._runAction("learning_discard"));
+    on("#btn-lr-apply", "click", () => {
+      if (!window.confirm(this.t("learning.apply_confirm"))) return;
+      this._runAction("learning_apply", {
+        target_season: this._learnDraft.season,
+        template_name: this._learnDraft.templateName,
+        merge_only_sampled: this._learnDraft.mergeOnly,
+      });
+    });
+    r.querySelectorAll("[data-lr-week]").forEach((b) =>
+      b.addEventListener("click", () => { this._learnPreviewWeek = b.dataset.lrWeek; this._render(); })
+    );
+    r.querySelectorAll("[data-lr-day]").forEach((b) =>
+      b.addEventListener("click", () => { this._learnPreviewDay = b.dataset.lrDay; this._render(); })
+    );
+
+    // Settings tab bindings (no destructive full _render on text/number edits!)
     if (this._configDraft && this._tab === "settings") {
       r.querySelectorAll("[data-cfg-bool]").forEach((chk) =>
         chk.addEventListener("change", (e) => {
           this._configDraft[chk.dataset.cfgBool] = e.target.checked;
           this._markConfigDirty();
-          this._render();
+          if (chk.dataset.cfgStructural === "1") this._render();
         })
       );
       r.querySelectorAll("[data-cfg-str]").forEach((sel) =>
         sel.addEventListener("change", (e) => {
           this._configDraft[sel.dataset.cfgStr] = e.target.value || null;
           this._markConfigDirty();
-          this._render();
         })
       );
       r.querySelectorAll("[data-cfg-text]").forEach((inp) =>
-        inp.addEventListener("change", (e) => {
+        inp.addEventListener("input", (e) => {
           this._configDraft[inp.dataset.cfgText] = e.target.value.trim() || null;
           this._markConfigDirty();
-          this._render();
         })
       );
       r.querySelectorAll("[data-cfg-num]").forEach((inp) =>
-        inp.addEventListener("change", (e) => {
+        inp.addEventListener("input", (e) => {
           const val = parseFloat(e.target.value);
           if (!Number.isNaN(val)) {
             this._configDraft[inp.dataset.cfgNum] = val;
             this._markConfigDirty();
-            this._render();
           }
         })
       );
@@ -1749,13 +2079,13 @@ class HybridHeatingPanel extends HTMLElement {
           const values = [...r.querySelectorAll(`[data-cfg-list="${key}"]:checked`)].map((el) => el.value);
           this._configDraft[key] = values;
           this._markConfigDirty();
-          this._render();
         })
       );
     }
 
     if (!this._schedule) return;
 
+    // Schedule tab bindings (transient controls stored in _qState; inputs never clobbered!)
     on("#sel-cycle-weeks", "change", (e) => {
       this._schedule.cycle_weeks = parseInt(e.target.value, 10);
       this._markDirty(); this._render();
@@ -1765,12 +2095,18 @@ class HybridHeatingPanel extends HTMLElement {
     });
     on("#inp-cycle-start", "change", (e) => {
       this._schedule.cycle_start_monday = e.target.value;
-      this._markDirty(); this._render();
+      this._markDirty();
     });
     on("#chk-dev-enabled", "change", (e) => {
       this._schedule.devices[this._selectedDevice].enabled = e.target.checked;
       this._markDirty(); this._render();
     });
+
+    on("#q-from", "change", (e) => { this._qState.from = parseInt(e.target.value, 10); });
+    on("#q-to", "change", (e) => { this._qState.to = parseInt(e.target.value, 10); });
+    on("#q-on", "change", (e) => { this._qState.on = e.target.value; });
+    on("#q-temp", "input", (e) => { this._qState.temp = e.target.value; });
+    on("#sel-copy-target-dev", "change", (e) => { this._copyTargetDev = e.target.value; });
 
     r.querySelectorAll("[data-toggle-hour]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -1781,12 +2117,12 @@ class HybridHeatingPanel extends HTMLElement {
       })
     );
     r.querySelectorAll("[data-temp-hour]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
+      inp.addEventListener("input", (e) => {
         const h = parseInt(inp.dataset.tempHour, 10);
         const val = parseFloat(e.target.value);
         if (!Number.isNaN(val)) {
           this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay][h].temp = val;
-          this._markDirty(); this._render();
+          this._markDirty();
         }
       })
     );
@@ -1834,26 +2170,39 @@ class HybridHeatingPanel extends HTMLElement {
       this._markDirty(); this._showToast(this.t("toasts.copied_device"));
     });
 
+    // Special days bindings (persist draft state on every edit!)
+    on("#sp-name", "input", (e) => { this._spDraft.name = e.target.value; });
+    on("#sp-start", "change", (e) => { this._spDraft.start = e.target.value; });
+    on("#sp-end", "change", (e) => { this._spDraft.end = e.target.value; });
+    on("#sp-type", "change", (e) => { this._spDraft.type = e.target.value; });
+    on("#sp-repeat", "change", (e) => { this._spDraft.repeat = e.target.checked; });
+    on("#sp-week", "change", (e) => { this._spDraft.week = parseInt(e.target.value, 10) || 1; });
+    on("#sp-day", "change", (e) => { this._spDraft.day = e.target.value; });
+    on("#sp-vac-temp", "input", (e) => { this._spDraft.vacTemp = e.target.value; });
+    on("#sp-ret-hour", "input", (e) => { this._spDraft.retHour = e.target.value; });
+    on("#sp-tpl", "change", (e) => { this._spDraft.tpl = e.target.value; });
+
     on("#btn-add-hu-holidays", "click", () => this._runAction("add_hu_holidays"));
     on("#btn-add-special", "click", () => {
-      const name = r.querySelector("#sp-name").value.trim() || this.t("special.default_name");
-      const start = r.querySelector("#sp-start").value;
-      const end = r.querySelector("#sp-end").value || start;
+      const name = this._spDraft.name.trim() || this.t("special.default_name");
+      const start = this._spDraft.start;
+      const end = this._spDraft.end || start;
       if (!start) return;
-      const retRaw = r.querySelector("#sp-ret-hour").value;
+      const retRaw = String(this._spDraft.retHour ?? "").trim();
       this._schedule.special_days.push({
         id: "sp_" + Date.now(),
         name,
         start_date: start,
         end_date: end,
-        repeat_yearly: r.querySelector("#sp-repeat").checked,
-        type: r.querySelector("#sp-type").value,
-        cycle_week: parseInt(r.querySelector("#sp-week").value, 10) || 1,
-        cycle_day: r.querySelector("#sp-day").value || "sun",
-        vacation_temp: Math.max(16, parseFloat(r.querySelector("#sp-vac-temp").value) || 16.5),
+        repeat_yearly: Boolean(this._spDraft.repeat),
+        type: this._spDraft.type,
+        cycle_week: parseInt(this._spDraft.week, 10) || 1,
+        cycle_day: this._spDraft.day || "sun",
+        vacation_temp: Math.max(16, parseFloat(this._spDraft.vacTemp) || 16.5),
         return_hour: retRaw === "" ? null : parseInt(retRaw, 10),
-        template_id: r.querySelector("#sp-tpl").value || "",
+        template_id: this._spDraft.tpl || "",
       });
+      this._spDraft.name = "";
       this._markDirty(); this._render();
     });
 
@@ -1864,8 +2213,15 @@ class HybridHeatingPanel extends HTMLElement {
       })
     );
 
+    // Templates bindings
+    on("#inp-new-tpl-name", "input", (e) => { this._newTplName = e.target.value; });
+    on("#tpl-q-from", "change", (e) => { this._tplQState.from = parseInt(e.target.value, 10); });
+    on("#tpl-q-to", "change", (e) => { this._tplQState.to = parseInt(e.target.value, 10); });
+    on("#tpl-q-on", "change", (e) => { this._tplQState.on = e.target.value; });
+    on("#tpl-q-temp", "input", (e) => { this._tplQState.temp = e.target.value; });
+
     on("#btn-create-tpl", "click", () => {
-      const name = r.querySelector("#inp-new-tpl-name").value.trim();
+      const name = this._newTplName.trim();
       if (!name) return;
       const tid = "tpl_" + Date.now();
       const devs = {};
@@ -1875,6 +2231,7 @@ class HybridHeatingPanel extends HTMLElement {
       });
       this._schedule.templates[tid] = { name, devices: devs };
       this._selectedTemplate = tid;
+      this._newTplName = "";
       this._markDirty(); this._render();
     });
 
@@ -1908,42 +2265,45 @@ class HybridHeatingPanel extends HTMLElement {
       })
     );
     r.querySelectorAll("[data-tpl-temp]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
+      inp.addEventListener("input", (e) => {
         const h = parseInt(inp.dataset.tplTemp, 10);
         const val = parseFloat(e.target.value);
         if (!Number.isNaN(val)) {
           this._schedule.templates[this._selectedTemplate].devices[this._selectedDevice][h].temp = val;
-          this._markDirty(); this._render();
+          this._markDirty();
         }
       })
     );
 
-    // Devices bindings
+    // Devices bindings (no full _render on typing/checkbox changes!)
     r.querySelectorAll("[data-dev-en]").forEach((chk) =>
       chk.addEventListener("change", (e) => {
         this._schedule.devices[chk.dataset.devEn].enabled = e.target.checked;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-dev-prio]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
-        this._schedule.devices[inp.dataset.devPrio].priority = parseInt(e.target.value, 10) || 1;
-        this._markDirty(); this._render();
+      inp.addEventListener("input", (e) => {
+        const v = parseInt(e.target.value, 10);
+        if (!Number.isNaN(v)) {
+          this._schedule.devices[inp.dataset.devPrio].priority = v;
+          this._markDirty();
+        }
       })
     );
     r.querySelectorAll("[data-dev-offset]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
+      inp.addEventListener("input", (e) => {
         const val = parseFloat(e.target.value);
         if (!Number.isNaN(val)) {
           this._schedule.devices[inp.dataset.devOffset].temp_offset = Math.max(-5, Math.min(5, val));
-          this._markDirty(); this._render();
+          this._markDirty();
         }
       })
     );
     r.querySelectorAll("[data-dev-room]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         this._schedule.devices[sel.dataset.devRoom].room_temp_sensor = e.target.value;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-dev-win]").forEach((sel) =>
@@ -1954,7 +2314,7 @@ class HybridHeatingPanel extends HTMLElement {
           .map((checkbox) => checkbox.value);
         this._schedule.devices[deviceId].window_sensors = sensors;
         delete this._schedule.devices[deviceId].window_sensor;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
 
@@ -1972,17 +2332,17 @@ class HybridHeatingPanel extends HTMLElement {
       this._markDirty(); this._render();
     });
     r.querySelectorAll("[data-room-name]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
+      inp.addEventListener("input", (e) => {
         const idx = parseInt(inp.dataset.roomName, 10);
         this._schedule.rooms[idx].name = e.target.value.trim() || `Room ${idx + 1}`;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-room-sensor]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.roomSensor, 10);
         this._schedule.rooms[idx].room_temp_sensor = e.target.value;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-room-dev]").forEach((chk) =>
@@ -1990,7 +2350,7 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(chk.dataset.roomDev, 10);
         const devs = [...r.querySelectorAll(`[data-room-dev="${idx}"]:checked`)].map((el) => el.value);
         this._schedule.rooms[idx].devices = devs;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-room-wall]").forEach((chk) =>
@@ -1998,7 +2358,7 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(chk.dataset.roomWall, 10);
         const walls = [...r.querySelectorAll(`[data-room-wall="${idx}"]:checked`)].map((el) => el.value);
         this._schedule.rooms[idx].wall_thermostats = walls;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-del-room]").forEach((b) =>
@@ -2025,38 +2385,38 @@ class HybridHeatingPanel extends HTMLElement {
       this._markDirty(); this._render();
     });
     r.querySelectorAll("[data-circ-name]").forEach((inp) =>
-      inp.addEventListener("change", (e) => {
+      inp.addEventListener("input", (e) => {
         const idx = parseInt(inp.dataset.circName, 10);
         this._schedule.heating_circuits[idx].name = e.target.value.trim() || `Circuit ${idx + 1}`;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-circ-en]").forEach((chk) =>
       chk.addEventListener("change", (e) => {
         const idx = parseInt(chk.dataset.circEn, 10);
         this._schedule.heating_circuits[idx].enabled = e.target.checked;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-circ-ctrl]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.circCtrl, 10);
         this._schedule.heating_circuits[idx].control_entity = e.target.value;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-circ-shutoff]").forEach((chk) =>
       chk.addEventListener("change", (e) => {
         const idx = parseInt(chk.dataset.circShutoff, 10);
         this._schedule.heating_circuits[idx].auto_shutoff = e.target.checked;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-circ-ret]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.circRet, 10);
         this._schedule.heating_circuits[idx].return_temp_sensor = e.target.value;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-circ-dev]").forEach((chk) =>
@@ -2064,7 +2424,7 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(chk.dataset.circDev, 10);
         const devs = [...r.querySelectorAll(`[data-circ-dev="${idx}"]:checked`)].map((el) => el.value);
         this._schedule.heating_circuits[idx].devices = devs;
-        this._markDirty(); this._render();
+        this._markDirty();
       })
     );
     r.querySelectorAll("[data-del-circ]").forEach((b) =>

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -185,3 +185,55 @@ def infer_subsystems(cfg: dict) -> dict[str, bool]:
         CONF_HAS_PV: bool(cfg.get(CONF_HAS_PV, bool(cfg.get(CONF_PV_POWER)))),
         CONF_HAS_BATTERY: bool(cfg.get(CONF_HAS_BATTERY, bool(cfg.get(CONF_BATTERY_SOC)))),
     }
+
+
+RELEASE_INFO = {
+    "version": VERSION,
+    "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
+    "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
+    "entries": [
+        {
+            "version": "1.5.0",
+            "title_hu": "Öntanuló órarend-rögzítő, WebUI javítás és verzió-infó",
+            "title_en": "Schedule Learner, WebUI Input Fix & Release Info",
+            "changes_hu": [
+                "Öntanuló órarend-rögzítő: háttérben figyeli az összes termosztátot 1 naptól akár 4 hétig (vagy egyedi 24 órás sablonhoz), majd előnézettel alkalmazható a naptárra vagy új sablonként.",
+                "Kritikus WebUI javítás: megszűnt a háttérfrissítés miatti visszaugrás minden fülön (idősávok, dátumok, mezők szerkesztése közben).",
+                "Aktuális verzió gomb a felső sávban kattintható kiadási információkkal.",
+                "Gyors Dry-Run (száraz teszt) ki/be kapcsoló közvetlenül a Működés és entitások fülön is.",
+                "Általánosított külső/tükör termosztát kezelés (Zigbee, Wi-Fi, ESPHome, generic — szobánként 0, 1 vagy több külső termosztát is megadható).",
+                "Frissített, verziószám-mentes README."
+            ],
+            "changes_en": [
+                "Self-learning Schedule Recorder: observes all registered thermostats in the background from 1 day up to 4 weeks (or a 24h custom template), with preview and one-click apply.",
+                "Critical WebUI fix: eliminated background-polling input resets across all tabs while editing times, dates, and fields.",
+                "Clickable running version button in the top bar opening release notes.",
+                "Direct Dry-Run quick toggle right on the About & Entities tab.",
+                "Hardware-agnostic external/mirror thermostat naming and sync (works with Zigbee, Wi-Fi, ESPHome, generic, or none).",
+                "Cleaned-up, version-agnostic README."
+            ]
+        },
+        {
+            "version": "1.4.1",
+            "title_hu": "Felhasználóbarát telepítővarázsló",
+            "title_en": "User-Friendly Setup Wizard",
+            "changes_hu": [
+                "Mezőnkénti magyar/angol magyarázó szövegek minden telepítési lépéshez és gyorsítótár-biztos lépésazonosítók."
+            ],
+            "changes_en": [
+                "Per-field helper descriptions across all 3 setup steps and cache-safe step IDs."
+            ]
+        },
+        {
+            "version": "1.4.0",
+            "title_hu": "Helyiségek, virtuális szobatermosztátok és kényelmi funkciók",
+            "title_en": "Rooms, Virtual Room Climates & Comfort Features",
+            "changes_hu": [
+                "Helyiségszintű 120 perces felülbírálás hőforrás-átadással, virtuális szobatermosztátok, régi automatizációk átvétele, kikapcsolási pillanatkép-ablak, eltolás és dinamikus klíma-kalibráció, éjszakai ventilátor-profil, Boost, begyújtás-emlékeztető, Dry-Run és élő döntésnapló."
+            ],
+            "changes_en": [
+                "120-minute room-level override with seamless heat-source handoff, virtual room climate entities, legacy automation takeover, shutdown snapshot modal, temperature offsets & dynamic AC calibration, night fan profile, Boost, fire reminder, Dry-Run, and live decision log."
+            ]
+        }
+    ]
+}
