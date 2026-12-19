@@ -1,13 +1,13 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
-PLATFORMS = ["switch", "binary_sensor", "sensor", "select"]
+PLATFORMS = ["switch", "binary_sensor", "sensor", "select", "climate"]
 
-# Modular subsystem flags (nothing is mandatory!)
+# Modular subsystem flags (nothing is mandatory)
 CONF_HAS_BUFFER = "has_buffer"
 CONF_HAS_FANCOILS = "has_fancoils"
 CONF_HAS_ACS = "has_acs"
@@ -26,6 +26,12 @@ CONF_PV_POWER = "pv_power_sensor"
 CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
 CONF_PRESENCE_ENTITY = "presence_entity"
+
+# Legacy automation takeover & shutdown snapshot
+CONF_LEGACY_AUTOMATIONS = "legacy_automations"
+CONF_RESTORE_LEGACY_ON_PAUSE = "restore_legacy_on_pause"
+CONF_PAUSE_BEHAVIOR = "pause_behavior"
+CONF_DRY_RUN = "dry_run_mode"
 
 # Buffer & Fancoil / Hydronic thresholds
 CONF_BUFFER_MIN = "buffer_min_temp"
@@ -57,9 +63,22 @@ CONF_AC_MIN_RUN_MIN = "ac_min_run_minutes"
 CONF_AC_MIN_OFF_MIN = "ac_min_off_minutes"
 CONF_SUMMER_CUTOFF = "summer_outdoor_cutoff"
 CONF_PUMP_ANTISEIZE = "pump_antiseize_enabled"
-CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"  # Opening delay before pausing heating
-CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"  # Closing delay before resuming heating
+CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"
+CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"
 CONF_MANUAL_OVERRIDE_MIN = "manual_override_minutes"
+
+# Comfort & Calibration: Dynamic AC calibration, Night fan, Boost, Fire reminder
+CONF_DYNAMIC_AC_CALIBRATION = "dynamic_ac_calibration"
+CONF_NIGHT_FAN_ENABLED = "night_fan_enabled"
+CONF_NIGHT_FAN_START_HOUR = "night_fan_start_hour"
+CONF_NIGHT_FAN_END_HOUR = "night_fan_end_hour"
+CONF_NIGHT_FAN_MODE = "night_fan_mode"
+CONF_DAY_FAN_MODE = "day_fan_mode"
+CONF_BOOST_MINUTES = "boost_minutes"
+CONF_BOOST_DELTA_TEMP = "boost_delta_temp"
+CONF_BOOST_DUAL_SOURCE = "boost_dual_source"
+CONF_FIRE_REMINDER_ENABLED = "fire_reminder_enabled"
+CONF_FIRE_REMINDER_BUFFER_TEMP = "fire_reminder_buffer_temp"
 
 # Recorder / Diagnostics toggle
 CONF_ENABLE_DIAGNOSTICS = "enable_diagnostics"
@@ -88,12 +107,26 @@ DEFAULT_SUMMER_CUTOFF = 18.0
 DEFAULT_WINDOW_OPEN_DELAY_SEC = 30
 DEFAULT_WINDOW_CLOSE_DELAY_SEC = 10
 DEFAULT_MANUAL_OVERRIDE_MIN = 120
+DEFAULT_NIGHT_FAN_START_HOUR = 21
+DEFAULT_NIGHT_FAN_END_HOUR = 7
+DEFAULT_NIGHT_FAN_MODE = "quiet"
+DEFAULT_DAY_FAN_MODE = "auto"
+DEFAULT_BOOST_MINUTES = 60
+DEFAULT_BOOST_DELTA_TEMP = 2.0
+DEFAULT_BOOST_DUAL_SOURCE = True
+DEFAULT_FIRE_REMINDER_BUFFER_TEMP = 45.0
+
+PAUSE_BEHAVIOR_ONLY = "pause_only"
+PAUSE_BEHAVIOR_RESTORE = "restore_snapshot"
+PAUSE_BEHAVIOR_ALL_OFF = "all_off"
+PAUSE_BEHAVIORS = [PAUSE_BEHAVIOR_ONLY, PAUSE_BEHAVIOR_RESTORE, PAUSE_BEHAVIOR_ALL_OFF]
 
 # Modes (canonical translation keys)
 MODE_PAUSED = "paused"
 MODE_SUMMER_STANDBY = "summer_standby"
 MODE_SENSOR_FAULT = "sensor_fault"
 MODE_BUFFER_OVERHEAT = "buffer_overheat_cooling"
+MODE_BOOST = "boost_heating"
 MODE_PURE_PV = "pure_pv_heating"
 MODE_BATTERY = "battery_heating"
 MODE_FANCOIL = "fancoil_heating"
@@ -117,6 +150,7 @@ ALL_MODES = [
     MODE_SUMMER_STANDBY,
     MODE_SENSOR_FAULT,
     MODE_BUFFER_OVERHEAT,
+    MODE_BOOST,
     MODE_PURE_PV,
     MODE_BATTERY,
     MODE_FANCOIL,
@@ -136,9 +170,9 @@ SIDEBAR_TITLES = {
     "en": "Hybrid Heating",
 }
 
-# Storage
+# Events & Storage
+EVENT_FIRE_REMINDER = "hybrid_heating_fire_reminder"
 DEFAULT_WEATHER_FALLBACK = "weather.forecast_home"
-
 STORAGE_VERSION = 1
 
 

@@ -36,7 +36,12 @@
     "clear_all_overrides": "Kézi felülbírálások törlése",
     "clear_override": "Törlés",
     "save_settings": "Beállítások mentése és újratöltés",
-    "add_circuit": "Új fűtőkör hozzáadása"
+    "add_circuit": "Új fűtőkör hozzáadása",
+    "boost_start": "Boost (+{delta}°C)",
+    "boost_cancel": "Boost aktív ({min} perc) ✕",
+    "add_room": "Új helyiség / zóna",
+    "clear_log": "Napló törlése",
+    "cancel": "Mégse"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -61,7 +66,8 @@
     "mild_outdoor": "A külső körülmények bivalens komfortfűtést tesznek lehetővé.",
     "indoor_below_minimum": "A belső hőmérséklet a beállított minimum alatt van.",
     "no_heating_demand": "Jelenleg nincs órarend szerinti fűtési igény.",
-    "selected_schedule_template": "A kiválasztott egyedi órarendsablon aktív."
+    "selected_schedule_template": "A kiválasztott egyedi órarendsablon aktív.",
+    "boost_active": "Aktív a Boost gyors felfűtés mód."
   },
   "modes": {
     "paused": "Szüneteltetve (Főkapcsoló KI)",
@@ -75,7 +81,8 @@
     "bivalent_comfort_heating": "Bivalens klíma (enyhe idő)",
     "min_temp_fallback_heating": "Minimum hőfok pótfűtés",
     "frost_protection_only": "Fagyvédelem aktív!",
-    "standby": "Készenlét"
+    "standby": "Készenlét",
+    "boost_heating": "Boost gyors felfűtés"
   },
   "days": {
     "mon": "Hétfő",
@@ -137,7 +144,21 @@
     "prot_manual_override": "Kézi ({min} perc)",
     "prot_window_opening": "Ablak nyitva (késleltetés)",
     "prot_window_closing": "Ablak zárva (késleltetés)",
-    "override_badge": "Kézi felülbírálás: {count} db"
+    "override_badge": "Kézi felülbírálás: {count} db",
+    "dry_run_badge": "DRY-RUN (CSAK SZIMULÁCIÓ)",
+    "dry_run_banner": "Száraz teszt (Dry-Run) mód aktív — a vezérlő nem küld ki valós parancsokat az eszközöknek.",
+    "dry_run_actions_title": "Szimulált parancsok ebben a ciklusban:",
+    "fire_reminder_badge": "BEGYÚJTÁS-EMLÉKEZTETŐ!",
+    "legacy_badge": "Átvett régi automatizációk: {count} db",
+    "rooms_title": "Helyiségek / Zónák (Egységes szobavezérlés és virtuális termosztátok)",
+    "col_room": "Helyiség",
+    "col_room_target": "Szoba célhőfok",
+    "col_active_source": "Aktív hőtermelő",
+    "col_wall_ctrls": "Fali termosztátok",
+    "col_offset": "Eltolás",
+    "prot_room_override": "Szoba felülbírálás ({min} perc)",
+    "decision_log_title": "Élő döntésnapló (Utolsó 50 esemény — 0 DB írás)",
+    "decision_log_empty": "Még nincs rögzített döntési esemény."
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -212,7 +233,16 @@
     "circuit_return_sensor": "Kör visszatérő hőmérője (opcionális)",
     "circuit_auto_shutoff": "Automatikus zárás/lekapcsolás ha nincs igény",
     "circuit_devices": "Körhöz tartozó fancoilok",
-    "circuits_empty": "Még nincs külön fűtőkör felvéve."
+    "circuits_empty": "Még nincs külön fűtőkör felvéve.",
+    "col_offset": "Eltolás (°C)",
+    "rooms_title": "Helyiségek / Zónák és fizikai fali termosztátok (ZB / Generic)",
+    "rooms_hint": "Vond egy helyiségbe az azonos térben lévő hőtermelőket (pl. fancoil + klíma), és rendeld hozzá a fizikai Zigbee vagy logikai termosztátokat. Bármelyiket tekered el, 120 percre az egész helyiséget felülbírálja (mindig csak az épp aktív hőtermelőt vezérelve, hőforrás-váltáskor automatikus átadással). Minden helyiség saját natív HA klíma-entitást is kap.",
+    "room_name": "Helyiség neve",
+    "room_name_placeholder": "pl. Ebédlő",
+    "room_temp_sensor": "Külső szobahőmérő",
+    "room_devices": "Hőtermelők a helyiségben",
+    "room_wall_thermostats": "Fizikai / fali termosztátok (ZB / Generic)",
+    "rooms_empty": "Még nincs helyiség felvéve. Hozz létre egyet a szobaszintű 120 perces felülbíráláshoz, a ZB termosztát szinkronhoz és a virtuális szobatermosztátokhoz."
   },
   "help": {
     "title": "A rendszer működése",
@@ -268,7 +298,10 @@
     "copied_device": "Eszköz órarendje átmásolva.",
     "settings_saved": "Beállítások elmentve, integráció újratöltve!",
     "settings_error": "Nem sikerült menteni a beállításokat: {err}",
-    "override_cleared": "Kézi felülbírálás törölve."
+    "override_cleared": "Kézi felülbírálás törölve.",
+    "rooms_reloaded": "Helyiségek frissítve — a virtuális szobatermosztátok újratöltődnek.",
+    "boost_started": "Boost gyors felfűtés elindítva!",
+    "boost_cancelled": "Boost mód leállítva."
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -324,6 +357,61 @@
     "enable_diagnostics": "Diagnosztikai entitások és történet mentése (Recorder)",
     "unsaved_settings": "Mentetlen módosításaid vannak a Beállítások fülön.",
     "err_soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
-    "err_frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+    "err_frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
+    "params_comfort_title": "7. Kalibráció, éjszakai ventilátor, Boost, begyújtás-jelző és átvétel",
+    "legacy_automations": "Futás közben átveendő (leállítandó) régi automatizációk (pl. ZB tükrök)",
+    "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
+    "pause_behavior": "HA főkapcsoló kikapcsolási alapművelet",
+    "pause_only": "Csak szüneteltetés (jelenlegi állapot meghagyása)",
+    "restore_snapshot": "Indulás előtti alapállapot visszaállítása",
+    "all_off": "Minden fűtés leállítása (KI)",
+    "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül",
+    "dynamic_ac_calibration": "Dinamikus klíma-kalibráció külső szobahőmérő alapján",
+    "night_fan_enabled": "Csendes / éjszakai ventilátor-profil engedélyezése klímákhoz",
+    "night_fan_start_hour": "Éjszakai ventilátor kezdőóra",
+    "night_fan_end_hour": "Éjszakai ventilátor záróóra",
+    "night_fan_mode": "Éjszakai fokozat (pl. quiet / low)",
+    "day_fan_mode": "Nappali fokozat (pl. auto / medium)",
+    "boost_minutes": "Boost időtartam (perc)",
+    "boost_delta_temp": "Boost hőfokemelés (+°C)",
+    "boost_dual_source": "Boost alatt fancoil ÉS klíma egyszerre fűtsön",
+    "fire_reminder_enabled": "Begyújtás-emlékeztető értesítés engedélyezése",
+    "fire_reminder_buffer_temp": "Begyújtás-emlékeztető puffer küszöb (°C)"
+  },
+  "modal": {
+    "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
+    "pause_desc": "Válaszd ki, mi történjen a fűtési eszközökkel a vezérlő leállításakor:",
+    "snapshot_info": "Mentett indulás előtti pillanatkép ({at}): {count} eszköz, szivattyú: {pump}",
+    "no_snapshot": "Még nincs mentett indulás előtti pillanatkép.",
+    "restore_legacy_chk": "Átvett régi automatizációk visszakapcsolása is",
+    "btn_restore": "Visszaállítás az indulás előtti állapotra",
+    "btn_pause_only": "Csak szüneteltetés (jelenlegi állapot marad)",
+    "btn_all_off": "Minden fűtés leállítása (KI)"
+  },
+  "log": {
+    "mode_changed": "Üzemmódváltás → {mode}",
+    "snapshot_captured": "Indulási pillanatkép mentve ({count} eszköz)",
+    "legacy_taken_over": "Régi automatizáció átvéve (leállítva): {entity}",
+    "legacy_restored": "{count} régi automatizáció visszakapcsolva",
+    "shutdown_restored": "Automatika leállítva, indulás előtti állapot visszaállítva ({at})",
+    "shutdown_all_off": "Automatika leállítva, minden fűtés kikapcsolva",
+    "shutdown_pause_only": "Automatika szüneteltetve (eszközök változatlanok)",
+    "restore_pump_skipped_cold": "Biztonság: hideg puffernél ({temp}°C) a szivattyú nem lett visszakapcsolva",
+    "room_override_set": "Szoba felülbírálás: {room} → {temp} ({min} perc)",
+    "device_override_set": "Kézi felülbírálás: {entity} → {temp} ({min} perc)",
+    "override_cleared": "Felülbírálás törölve: {target}",
+    "window_paused": "Ablaknyitás késleltetés letelt → szünet: {entity}",
+    "window_resumed": "Ablakzárás késleltetés letelt → folytatás: {entity}",
+    "frost_triggered": "FAGYVÉDELEM aktiválva: {entity} ({temp}°C)",
+    "buffer_overheat": "PUFFER VÉSZHŰTÉS aktiválva ({temp}°C)",
+    "pv_stage_on": "Direkt PV aktív: {stage}. klímalépcső",
+    "pv_stage_off": "Direkt PV vége (felhőszűrő letelt)",
+    "auto_away_on": "Auto-Away aktiválva (nincs begyújtás)",
+    "boost_started": "Boost elindítva: +{delta}°C ({min} perc)",
+    "boost_ended": "Boost befejezve",
+    "fire_reminder": "Begyújtás-emlékeztető: puffer {buffer}°C, külső {outdoor}°C",
+    "dynamic_calib_adjusted": "Dinamikus klíma-kalibráció: {entity} eltolás → {offset}°C",
+    "fan_mode_set": "Klíma ventilátor állítva: {entity} → {fan}",
+    "sensor_fault": "Kötelező puffer/visszatérő szenzor nem elérhető (fail-safe)"
   }
 }

@@ -36,7 +36,12 @@
     "clear_all_overrides": "Clear Manual Overrides",
     "clear_override": "Clear",
     "save_settings": "Save Settings & Reload",
-    "add_circuit": "Add Heating Circuit"
+    "add_circuit": "Add Heating Circuit",
+    "boost_start": "Boost (+{delta}°C)",
+    "boost_cancel": "Boost Active ({min}m) ✕",
+    "add_room": "Add Room / Zone",
+    "clear_log": "Clear Log",
+    "cancel": "Cancel"
   },
   "tabs": {
     "live": "Live Status",
@@ -61,7 +66,8 @@
     "mild_outdoor": "Outdoor conditions allow bivalent comfort heating.",
     "indoor_below_minimum": "Indoor temperature is below the configured minimum.",
     "no_heating_demand": "No scheduled heating demand is active.",
-    "selected_schedule_template": "The selected custom schedule template is active."
+    "selected_schedule_template": "The selected custom schedule template is active.",
+    "boost_active": "Boost rapid heating is active."
   },
   "modes": {
     "paused": "Paused (Master OFF)",
@@ -75,7 +81,8 @@
     "bivalent_comfort_heating": "Bivalent AC (Mild Weather)",
     "min_temp_fallback_heating": "Minimum Temp Fallback",
     "frost_protection_only": "Frost Protection Active!",
-    "standby": "Standby"
+    "standby": "Standby",
+    "boost_heating": "Boost Rapid Heating"
   },
   "days": {
     "mon": "Monday",
@@ -137,7 +144,21 @@
     "prot_manual_override": "Manual ({min}m)",
     "prot_window_opening": "Window open (delay)",
     "prot_window_closing": "Window closed (delay)",
-    "override_badge": "Manual overrides: {count}"
+    "override_badge": "Manual overrides: {count}",
+    "dry_run_badge": "DRY-RUN (SIMULATION ONLY)",
+    "dry_run_banner": "Dry-Run / Shadow mode is active — no real commands are sent to heating devices.",
+    "dry_run_actions_title": "Simulated actions this cycle:",
+    "fire_reminder_badge": "FIRE REMINDER: LIGHT BOILER!",
+    "legacy_badge": "Legacy automations paused: {count}",
+    "rooms_title": "Rooms / Zones (Unified Room Control & Virtual Thermostats)",
+    "col_room": "Room",
+    "col_room_target": "Room Target",
+    "col_active_source": "Active Heat Source",
+    "col_wall_ctrls": "Wall Controllers",
+    "col_offset": "Offset",
+    "prot_room_override": "Room Override ({min}m)",
+    "decision_log_title": "Live Decision Log (Last 50 Events — Zero Recorder Writes)",
+    "decision_log_empty": "No decision events recorded yet."
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -212,7 +233,16 @@
     "circuit_return_sensor": "Circuit Return Temp Sensor (optional)",
     "circuit_auto_shutoff": "Auto close/off when idle",
     "circuit_devices": "Assigned Fancoils",
-    "circuits_empty": "No separate heating circuits configured yet."
+    "circuits_empty": "No separate heating circuits configured yet.",
+    "col_offset": "Offset (°C)",
+    "rooms_title": "Rooms / Zones & Physical Wall Thermostats (ZB / Generic)",
+    "rooms_hint": "Group heat sources in the same room (e.g. fancoil + AC) and assign physical Zigbee or logical wall thermostats. Adjusting ANY thermostat in the room locks that room for 120 min (only steering the active heat source, and seamlessly handing off if the heat source switches). Each room also gets a native Home Assistant Climate entity.",
+    "room_name": "Room Name",
+    "room_name_placeholder": "e.g. Dining Room",
+    "room_temp_sensor": "External Room Thermometer",
+    "room_devices": "Heat Sources in Room",
+    "room_wall_thermostats": "Physical / Wall Thermostats (ZB / Generic)",
+    "rooms_empty": "No rooms defined yet. Add a room to enable room-level overrides, ZB wall controller sync, and virtual room thermostats."
   },
   "help": {
     "title": "How the integration works",
@@ -268,7 +298,10 @@
     "copied_device": "Device schedule copied.",
     "settings_saved": "Configuration saved and integration reloaded!",
     "settings_error": "Could not save settings: {err}",
-    "override_cleared": "Manual override cleared."
+    "override_cleared": "Manual override cleared.",
+    "rooms_reloaded": "Rooms updated — virtual room thermostats are reloading.",
+    "boost_started": "Boost mode started!",
+    "boost_cancelled": "Boost mode cancelled."
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -324,6 +357,61 @@
     "enable_diagnostics": "Enable diagnostic entities & Recorder history",
     "unsaved_settings": "You have unsaved changes on the Settings tab.",
     "err_soc_stop_must_be_lower": "Battery stop SOC must be lower than start SOC.",
-    "err_frost_min_16": "Frost protection temperature must be at least 16.0 °C."
+    "err_frost_min_16": "Frost protection temperature must be at least 16.0 °C.",
+    "params_comfort_title": "7. Calibration, Night Fan, Boost, Fire Reminder & Takeover",
+    "legacy_automations": "Legacy automations to pause while running (e.g. ZB mirrors)",
+    "restore_legacy_on_pause": "Restore legacy automations when paused",
+    "pause_behavior": "Default HA switch OFF behavior",
+    "pause_only": "Pause only (keep current device states)",
+    "restore_snapshot": "Restore pre-start snapshot",
+    "all_off": "Turn all heating OFF",
+    "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)",
+    "dynamic_ac_calibration": "Dynamic AC calibration from external room thermometer",
+    "night_fan_enabled": "Enable quiet / night fan profile for ACs",
+    "night_fan_start_hour": "Night fan start hour",
+    "night_fan_end_hour": "Night fan end hour",
+    "night_fan_mode": "Night fan mode (e.g. quiet / low)",
+    "day_fan_mode": "Day fan mode (e.g. auto / medium)",
+    "boost_minutes": "Boost duration (min)",
+    "boost_delta_temp": "Boost temperature increase (+°C)",
+    "boost_dual_source": "Boost uses BOTH fancoil & AC simultaneously",
+    "fire_reminder_enabled": "Enable boiler fire-lighting reminder",
+    "fire_reminder_buffer_temp": "Fire reminder buffer threshold (°C)"
+  },
+  "modal": {
+    "pause_title": "Turn Off Hybrid Heating Automation",
+    "pause_desc": "Choose what should happen to your heating devices when pausing the controller:",
+    "snapshot_info": "Saved pre-start snapshot ({at}): {count} device(s), pump: {pump}",
+    "no_snapshot": "No pre-start snapshot recorded yet.",
+    "restore_legacy_chk": "Also restore taken-over legacy automations",
+    "btn_restore": "Restore Pre-Start Snapshot",
+    "btn_pause_only": "Pause Only (Keep Current States)",
+    "btn_all_off": "Turn All Heating OFF"
+  },
+  "log": {
+    "mode_changed": "Mode switched → {mode}",
+    "snapshot_captured": "Startup snapshot saved ({count} devices)",
+    "legacy_taken_over": "Legacy automation paused: {entity}",
+    "legacy_restored": "Restored {count} legacy automation(s)",
+    "shutdown_restored": "Automation paused & pre-start snapshot restored ({at})",
+    "shutdown_all_off": "Automation paused & all heating turned OFF",
+    "shutdown_pause_only": "Automation paused (devices kept as-is)",
+    "restore_pump_skipped_cold": "Safety: skipped restoring pump ON (buffer {temp}°C < min)",
+    "room_override_set": "Room override: {room} → {temp} ({min} min)",
+    "device_override_set": "Manual override: {entity} → {temp} ({min} min)",
+    "override_cleared": "Override cleared: {target}",
+    "window_paused": "Window open delay elapsed → paused {entity}",
+    "window_resumed": "Window closed delay elapsed → resumed {entity}",
+    "frost_triggered": "FROST PROTECTION triggered on {entity} ({temp}°C)",
+    "buffer_overheat": "BUFFER OVERHEAT DUMP triggered ({temp}°C)",
+    "pv_stage_on": "Direct PV active: stage {stage} AC(s)",
+    "pv_stage_off": "Direct PV ended (cloud delay elapsed)",
+    "auto_away_on": "Auto-Away activated (no fire detected)",
+    "boost_started": "Boost started: +{delta}°C for {min} min",
+    "boost_ended": "Boost ended",
+    "fire_reminder": "Fire reminder: buffer {buffer}°C, outdoor {outdoor}°C",
+    "dynamic_calib_adjusted": "Dynamic AC calibration: {entity} offset → {offset}°C",
+    "fan_mode_set": "AC fan mode set: {entity} → {fan}",
+    "sensor_fault": "Required buffer/return sensor unavailable (fail-safe)"
   }
 }

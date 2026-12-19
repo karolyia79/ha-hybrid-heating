@@ -33,7 +33,8 @@
           "pv_power_sensor": "Total PV power sensor (W, optional)",
           "load_power_sensor": "House total load power sensor (W, optional)",
           "battery_soc_sensor": "Battery state of charge (%, optional)",
-          "presence_entity": "Optional presence entity (e.g. zone.home)"
+          "presence_entity": "Optional presence entity (e.g. zone.home)",
+          "legacy_automations": "Legacy heating/thermostat automations to take over (optional)"
         }
       },
       "params": {
@@ -66,7 +67,14 @@
           "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
           "window_open_delay_sec": "Window open pause delay (s)",
           "window_close_delay_sec": "Window close resume delay (s)",
-          "enable_diagnostics": "Enable diagnostic entities & Recorder history"
+          "enable_diagnostics": "Enable diagnostic entities & Recorder history",
+          "fire_reminder_enabled": "Boiler fire-lighting reminder notification",
+          "fire_reminder_buffer_temp": "Fire reminder buffer threshold (°C)",
+          "dynamic_ac_calibration": "Dynamic AC calibration using external room thermometer",
+          "night_fan_enabled": "Quiet / night fan profile for ACs",
+          "restore_legacy_on_pause": "Restore legacy automations when paused",
+          "pause_behavior": "Default action when HA master switch turns OFF",
+          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)"
         }
       }
     }
@@ -101,7 +109,8 @@
           "pv_power_sensor": "Total PV power sensor (W, optional)",
           "load_power_sensor": "House total load power sensor (W, optional)",
           "battery_soc_sensor": "Battery state of charge (%, optional)",
-          "presence_entity": "Optional presence entity (e.g. zone.home)"
+          "presence_entity": "Optional presence entity (e.g. zone.home)",
+          "legacy_automations": "Legacy heating/thermostat automations to take over (optional)"
         }
       },
       "params": {
@@ -133,7 +142,14 @@
           "pump_antiseize_enabled": "Weekly pump anti-seize exercise (2 min)",
           "window_open_delay_sec": "Window open pause delay (s)",
           "window_close_delay_sec": "Window close resume delay (s)",
-          "enable_diagnostics": "Enable diagnostic entities & Recorder history"
+          "enable_diagnostics": "Enable diagnostic entities & Recorder history",
+          "fire_reminder_enabled": "Boiler fire-lighting reminder notification",
+          "fire_reminder_buffer_temp": "Fire reminder buffer threshold (°C)",
+          "dynamic_ac_calibration": "Dynamic AC calibration using external room thermometer",
+          "night_fan_enabled": "Quiet / night fan profile for ACs",
+          "restore_legacy_on_pause": "Restore legacy automations when paused",
+          "pause_behavior": "Default action when HA master switch turns OFF",
+          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)"
         }
       }
     }
@@ -196,7 +212,8 @@
           "bivalent_comfort_heating": "Bivalent AC Comfort",
           "min_temp_fallback_heating": "Minimum Temp Fallback",
           "frost_protection_only": "Frost Protection",
-          "standby": "Standby"
+          "standby": "Standby",
+          "boost_heating": "Boost Rapid Heating"
         }
       },
       "system_summary": {
@@ -213,7 +230,8 @@
           "bivalent_comfort_heating": "Bivalent AC Comfort",
           "min_temp_fallback_heating": "Minimum Temp Fallback",
           "frost_protection_only": "Frost Protection",
-          "standby": "Standby"
+          "standby": "Standby",
+          "boost_heating": "Boost Heating"
         }
       },
       "pv_runtime": {
@@ -236,6 +254,15 @@
       },
       "pv_ac_stage": {
         "name": "PV AC Stage"
+      }
+    }
+  },
+  "selector": {
+    "pause_behavior": {
+      "options": {
+        "pause_only": "Pause only (leave devices as they are)",
+        "restore_snapshot": "Restore pre-start snapshot",
+        "all_off": "Turn all heating OFF"
       }
     }
   }

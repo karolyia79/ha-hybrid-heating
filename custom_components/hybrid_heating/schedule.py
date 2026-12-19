@@ -1,4 +1,4 @@
-"""Persistent schedule, multi-week rotation, special days, templates, devices and heating circuits."""
+"""Persistent schedule, multi-week rotation, special days, templates, devices, rooms and heating circuits."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _nearest_monday_iso(ref: date | None = None) -> str:
 
 
 class ScheduleManager:
-    """Manages 1-4 week rotation schedules, special days, templates, devices, and heating circuits."""
+    """Manages 1-4 week rotation schedules, special days, templates, devices, rooms, and heating circuits."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str, fancoils: list[str], acs: list[str]):
         self.hass = hass
@@ -47,6 +47,7 @@ class ScheduleManager:
         self.profiles: dict[str, dict[str, Any]] = {}
         self.selected_template_id: str | None = None
         self.heating_circuits: list[dict[str, Any]] = []
+        self.rooms: list[dict[str, Any]] = []
 
     async def async_load(self) -> dict[str, Any]:
         loaded = await self._store.async_load()
@@ -65,6 +66,7 @@ class ScheduleManager:
                 str(selected_template_id) if selected_template_id is not None else None
             )
             self.heating_circuits = self._normalize_circuits(loaded.get("heating_circuits", []))
+            self.rooms = self._normalize_rooms(loaded.get("rooms", []))
         else:
             legacy_profile = self._normalize(loaded)
             self.profiles = {
@@ -73,6 +75,7 @@ class ScheduleManager:
             }
             self.selected_template_id = None
             self.heating_circuits = self._normalize_circuits(loaded.get("heating_circuits", []))
+            self.rooms = self._normalize_rooms(loaded.get("rooms", []))
         self.data = self.profiles[self.active_season]
         if self._find_template(self.selected_template_id) is None:
             self.selected_template_id = None
@@ -86,6 +89,8 @@ class ScheduleManager:
                 self.active_season = season
             if "heating_circuits" in new_data:
                 self.heating_circuits = self._normalize_circuits(new_data.get("heating_circuits", []))
+            if "rooms" in new_data:
+                self.rooms = self._normalize_rooms(new_data.get("rooms", []))
             incoming_profiles = new_data.get("profiles")
             if isinstance(incoming_profiles, dict):
                 for profile_season in ("winter", "summer"):
@@ -95,13 +100,14 @@ class ScheduleManager:
             active_profile = {
                 key: value
                 for key, value in new_data.items()
-                if key not in ("active_season", "profiles", "heating_circuits", "selected_template_id")
+                if key not in ("active_season", "profiles", "heating_circuits", "rooms", "selected_template_id")
             }
             if active_profile:
                 self.profiles[self.active_season] = self._normalize(active_profile)
                 shared_device_fields = (
                     "enabled",
                     "priority",
+                    "temp_offset",
                     "room_temp_sensor",
                     "window_sensors",
                 )
@@ -146,6 +152,40 @@ class ScheduleManager:
             })
         return result
 
+    def _normalize_rooms(self, raw_rooms: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw_rooms, list):
+            return []
+        valid_devices = set(self.fancoils) | set(self.acs)
+        result: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for idx, r in enumerate(raw_rooms):
+            if not isinstance(r, dict):
+                continue
+            rid = str(r.get("id") or f"room_{idx + 1}")
+            if rid in seen_ids:
+                rid = f"{rid}_{idx + 1}"
+            seen_ids.add(rid)
+            raw_devs = r.get("devices", [])
+            devs = (
+                list(dict.fromkeys(str(d) for d in raw_devs if str(d) in valid_devices))
+                if isinstance(raw_devs, list)
+                else []
+            )
+            raw_walls = r.get("wall_thermostats", [])
+            walls = (
+                list(dict.fromkeys(str(w).strip() for w in raw_walls if str(w).strip() and str(w).strip() not in valid_devices))
+                if isinstance(raw_walls, list)
+                else []
+            )
+            result.append({
+                "id": rid,
+                "name": str(r.get("name") or f"Room {idx + 1}").strip() or f"Room {idx + 1}",
+                "room_temp_sensor": str(r.get("room_temp_sensor") or "").strip(),
+                "devices": devs,
+                "wall_thermostats": walls,
+            })
+        return result
+
     def get_circuits(self) -> list[dict[str, Any]]:
         return self.heating_circuits
 
@@ -154,6 +194,34 @@ class ScheduleManager:
             if circuit.get("enabled") and entity_id in circuit.get("devices", []):
                 return circuit
         return None
+
+    def get_rooms(self) -> list[dict[str, Any]]:
+        return self.rooms
+
+    def get_room(self, room_id: str) -> dict[str, Any] | None:
+        for room in self.rooms:
+            if room["id"] == room_id:
+                return room
+        return None
+
+    def get_room_for_device(self, entity_id: str) -> dict[str, Any] | None:
+        for room in self.rooms:
+            if entity_id in room.get("devices", []):
+                return room
+        return None
+
+    def get_room_for_wall_thermostat(self, entity_id: str) -> dict[str, Any] | None:
+        for room in self.rooms:
+            if entity_id in room.get("wall_thermostats", []):
+                return room
+        return None
+
+    def get_effective_room_temp_sensor(self, entity_id: str) -> str:
+        dev_sensor = self.get_device_config(entity_id).get("room_temp_sensor") or ""
+        if dev_sensor:
+            return dev_sensor
+        room = self.get_room_for_device(entity_id)
+        return (room.get("room_temp_sensor") or "") if room else ""
 
     async def async_set_active_season(self, season: str) -> None:
         if season not in ("winter", "summer"):
@@ -232,6 +300,7 @@ class ScheduleManager:
             "active_season": self.active_season,
             "selected_template_id": self.selected_template_id,
             "heating_circuits": self.heating_circuits,
+            "rooms": self.rooms,
             "profiles": self.profiles,
         })
 
@@ -240,6 +309,7 @@ class ScheduleManager:
             "active_season": self.active_season,
             "selected_template_id": self.selected_template_id,
             "heating_circuits": copy.deepcopy(self.heating_circuits),
+            "rooms": copy.deepcopy(self.rooms),
             "profiles": copy.deepcopy(self.profiles),
             **copy.deepcopy(self.data),
         }
@@ -291,10 +361,17 @@ class ScheduleManager:
                         week_norm[day] = _default_day_hours(def_temp, True)
                 weeks[wk] = week_norm
 
+            try:
+                raw_offset = float(existing.get("temp_offset", 0.0))
+            except (TypeError, ValueError):
+                raw_offset = 0.0
+            temp_offset = max(-5.0, min(5.0, round(raw_offset * 2) / 2))
+
             devices[entity_id] = {
                 "type": dev_type,
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
+                "temp_offset": temp_offset,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
                 "weeks": weeks,
@@ -470,6 +547,7 @@ class ScheduleManager:
             "type": "ac" if entity_id in self.acs else "fancoil",
             "enabled": True,
             "priority": 1,
+            "temp_offset": 0.0,
             "room_temp_sensor": "",
             "window_sensors": [],
         })

@@ -50,7 +50,6 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
             selector.EntitySelectorConfig(domain=["switch", "input_boolean"]),
         ))
     elif subs.get(CONF_HAS_FANCOILS):
-        # Hydronic circuits/fancoils without buffer may still have a return sensor or pump
         fields.update(_opt_entity(
             CONF_RETURN_TEMP, defaults,
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
@@ -88,7 +87,6 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
             selector.EntitySelectorConfig(domain="sensor", device_class="battery"),
         ))
 
-    # General optional sensors
     fields.update(_opt_entity(
         CONF_INDOOR_TEMP, defaults,
         selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
@@ -105,6 +103,10 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
     fields.update(_opt_entity(
         CONF_PRESENCE_ENTITY, defaults,
         selector.EntitySelectorConfig(domain=["zone", "person", "binary_sensor", "input_boolean"]),
+    ))
+    fields.update(_opt_entity(
+        CONF_LEGACY_AUTOMATIONS, defaults,
+        selector.EntitySelectorConfig(domain="automation", multiple=True),
     ))
 
     return vol.Schema(fields)
@@ -126,6 +128,10 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         )
         fields[vol.Required(CONF_BUFFER_MAX_SAFETY, default=defaults.get(CONF_BUFFER_MAX_SAFETY, DEFAULT_BUFFER_MAX_SAFETY))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=60, max=95, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_FIRE_REMINDER_ENABLED, default=defaults.get(CONF_FIRE_REMINDER_ENABLED, True))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_FIRE_REMINDER_BUFFER_TEMP, default=defaults.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=35, max=65, step=1.0, unit_of_measurement="°C", mode="slider")
         )
 
     if subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS):
@@ -176,6 +182,8 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         fields[vol.Required(CONF_AC_MIN_OFF_MIN, default=defaults.get(CONF_AC_MIN_OFF_MIN, DEFAULT_AC_MIN_OFF_MIN))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=0, max=60, step=1, unit_of_measurement="min", mode="slider")
         )
+        fields[vol.Required(CONF_DYNAMIC_AC_CALIBRATION, default=defaults.get(CONF_DYNAMIC_AC_CALIBRATION, False))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_NIGHT_FAN_ENABLED, default=defaults.get(CONF_NIGHT_FAN_ENABLED, False))] = selector.BooleanSelector()
         fields[vol.Required(CONF_AWAY_START_HOUR, default=defaults.get(CONF_AWAY_START_HOUR, DEFAULT_AWAY_START_HOUR))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=12, max=23, step=1, unit_of_measurement="h", mode="slider")
         )
@@ -188,7 +196,7 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         )
         fields[vol.Required(CONF_AWAY_ONLY_BELOW_BIVALENT, default=defaults.get(CONF_AWAY_ONLY_BELOW_BIVALENT, False))] = selector.BooleanSelector()
 
-    # Always-available general settings
+    # General settings
     fields[vol.Required(CONF_FROST_TEMP, default=defaults.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=16.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="slider")
     )
@@ -213,13 +221,17 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
     fields[vol.Required(CONF_SUMMER_CUTOFF, default=defaults.get(CONF_SUMMER_CUTOFF, DEFAULT_SUMMER_CUTOFF))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=12, max=28, step=0.5, unit_of_measurement="°C", mode="slider")
     )
+    fields[vol.Required(CONF_RESTORE_LEGACY_ON_PAUSE, default=defaults.get(CONF_RESTORE_LEGACY_ON_PAUSE, True))] = selector.BooleanSelector()
+    fields[vol.Required(CONF_PAUSE_BEHAVIOR, default=defaults.get(CONF_PAUSE_BEHAVIOR, PAUSE_BEHAVIOR_ONLY))] = selector.SelectSelector(
+        selector.SelectSelectorConfig(options=PAUSE_BEHAVIORS, translation_key="pause_behavior")
+    )
+    fields[vol.Required(CONF_DRY_RUN, default=defaults.get(CONF_DRY_RUN, False))] = selector.BooleanSelector()
     fields[vol.Required(CONF_ENABLE_DIAGNOSTICS, default=defaults.get(CONF_ENABLE_DIAGNOSTICS, False))] = selector.BooleanSelector()
 
     return vol.Schema(fields)
 
 
 def _merge_entity_step(base: dict, user_input: dict, subs: dict[str, bool]) -> dict:
-    """Explicitly clear optional entities omitted from the form submission."""
     merged = dict(base)
     single_keys = [
         CONF_BUFFER_TEMP, CONF_RETURN_TEMP, CONF_PUMP_SWITCH,
@@ -238,16 +250,9 @@ def _merge_entity_step(base: dict, user_input: dict, subs: dict[str, bool]) -> d
         ):
             merged[k] = None
 
-    if subs.get(CONF_HAS_FANCOILS):
-        merged[CONF_FANCOILS] = list(user_input.get(CONF_FANCOILS, []))
-    else:
-        merged[CONF_FANCOILS] = []
-
-    if subs.get(CONF_HAS_ACS):
-        merged[CONF_ACS] = list(user_input.get(CONF_ACS, []))
-    else:
-        merged[CONF_ACS] = []
-
+    merged[CONF_FANCOILS] = list(user_input.get(CONF_FANCOILS, [])) if subs.get(CONF_HAS_FANCOILS) else []
+    merged[CONF_ACS] = list(user_input.get(CONF_ACS, [])) if subs.get(CONF_HAS_ACS) else []
+    merged[CONF_LEGACY_AUTOMATIONS] = list(user_input.get(CONF_LEGACY_AUTOMATIONS, []))
     return merged
 
 

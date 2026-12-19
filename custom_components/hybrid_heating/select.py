@@ -6,8 +6,11 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    CONF_PAUSE_BEHAVIOR,
+    CONTROL_MODE_PAUSED,
     CONTROL_MODES,
     DOMAIN,
+    PAUSE_BEHAVIOR_ONLY,
     SEASONS,
 )
 from .coordinator import build_device_info
@@ -40,7 +43,11 @@ class HybridHeatingControlModeSelect(CoordinatorEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         if option not in CONTROL_MODES:
             raise ValueError(f"Unknown control mode: {option}")
-        self.coordinator.set_control_mode(option)
+        if option == CONTROL_MODE_PAUSED:
+            pause_mode = self.coordinator.cfg.get(CONF_PAUSE_BEHAVIOR, PAUSE_BEHAVIOR_ONLY)
+            await self.coordinator.async_pause_with_mode(pause_mode)
+        else:
+            await self.coordinator.async_set_control_mode(option)
         await self.coordinator.async_request_refresh()
 
 

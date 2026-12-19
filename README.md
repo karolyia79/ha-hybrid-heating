@@ -9,26 +9,33 @@
 
 ---
 
-Multilanguage, modular Home Assistant custom integration for automating hybrid heating systems combining any subset of: **solid-fuel boiler + buffer tank + multiple electrically controlled heating circuits + fancoils + split ACs + PV solar & battery**.
+Multilanguage, modular Home Assistant custom integration for automating hybrid heating systems combining any subset of: **solid-fuel boiler + buffer tank + multiple electrically controlled heating circuits + fancoils + split ACs + physical Zigbee/wall thermostats + PV solar & battery**.
 
-## Key Features (v1.3.0)
+## Key Features (v1.4.0)
 
-* **Modular Setup Wizard (Nothing Mandatory):** Choose at installation which subsystems exist in your home (Buffer/Boiler, Fancoils/Hydronic circuits, Split ACs, Solar PV, Battery). Only relevant entities and options are shown — works cleanly without PV, without battery, or without a buffer tank.
-* **Live Settings Tab in Sidebar WebUI:** Every subsystem toggle, entity mapping, and parameter can be edited directly from the **Settings / Beállítások** tab in the sidebar panel, without leaving the UI.
-* **2-Hour Manual Thermostat Override (Configurable):** Manual changes on any thermostat (fancoil or AC) are automatically detected, persisted across HA restarts, and held for 2 hours (configurable, 0–480 min) without reverting to the schedule. Safety protections (frost, overheat, window open) remain active; overrides can be cleared individually or globally from the Live Status tab.
-* **Optional Heating Pump Shutoff:** Automatic shutoff of the circulation pump is opt-in (`pump_auto_shutoff`, default `OFF`) so the integration never fights external boiler/thermostat pump controls unless explicitly enabled.
-* **Multiple Heating Circuits (Per-Circuit Electric Control):** Define multiple hydronic heating circuits controlled by `switch`, `valve`, `cover`, `input_boolean`, `number`, `input_number`, or `climate` entities, with optional per-circuit return temperature sensors, per-circuit auto-shutoff, and assigned fancoil groups.
-* **Ventilation / Window Automation (Open + Close Delays):** Supports multiple window/door sensors per device with **both** a configurable opening delay (before pausing heating) and a configurable closing delay (before resuming heating).
-* **Buffer, PV, Battery & Auto-Away Logic:** Buffer minimum + overheat dump (`80 °C`), return water override (`30 °C`), percentage PV coverage with staged AC startup, battery discharge heating (`35% → 30%`), outdoor bivalent point (with automatic `weather.forecast_home` fallback), and `17:00+` Auto-Away.
-* **Seasonal 1–4 Week Rotation Calendar:** Independent Winter and Summer profiles, 7 individual days, per-hour ON/OFF + uncapped target temperatures, special days, custom 24h templates, and JSON backup export/import.
-* **Multilanguage (HU / EN):** Native HA `strings.json` & `translations/` (`en`, `hu`) plus dictionary-based frontend locales (`frontend/locales/en.json`, `hu.json`).
+* **Rooms / Zones, Physical Wall Thermostats & Virtual Room Climates:**
+  * Group multiple heat sources in the same space (fancoil + AC + heat pump) and bind physical Zigbee or logical wall thermostats.
+  * Adjusting **any** thermostat in the room triggers a **120-minute room-level override** that only drives the currently active heat source — and seamlessly hands off if the system switches heat sources mid-override.
+  * Keeps physical wall thermostat displays synced without feedback loops.
+  * Automatically creates a unified Home Assistant `climate` entity per room (dashboard & Google Home ready).
+  * **Per-device independent schedules are 100% preserved** so each device can still run its own energy-optimized temperature profile.
+* **Legacy Automation Takeover & Shutdown Snapshot Modal:**
+  * Select existing HA `automation.*` entities (e.g. ZB thermostat mirrors) to pause automatically while Hybrid Heating runs, and restore when paused.
+  * Captures a persistent pre-start snapshot of all devices; turning off Automation from the sidebar opens a modal to **Restore Pre-Start Snapshot** (with cold-buffer pump safety guard), **Pause Only**, or **Turn All Heating OFF**.
+* **Per-Device Temperature Offset & Dynamic AC Calibration:** Static `±5 °C` offset per device plus optional slow dynamic calibration (`±0.5 °C` every 15 min) driven by the external room thermometer.
+* **Quiet / Night Fan Profile:** Optional night window automatically switches heating ACs to `quiet`/`low` fan mode and back to `auto`/`medium` during daytime.
+* **Quick Boost & Boiler Fire-Lighting Reminder:** One-click Boost (`+2 °C`, 60 min, optional simultaneous dual-source heating) and cold-buffer fire reminder notification + `hybrid_heating_fire_reminder` HA event.
+* **Dry-Run / Shadow Mode & Live Decision Log:** Simulate every decision without sending real commands, backed by a Recorder-free 50-event RAM decision log in the Live Status tab.
+* **Modular Setup & Live Sidebar Settings Tab:** Nothing is mandatory (works cleanly without PV, battery, or buffer); all entities and options can be edited live from the **Settings / Beállítások** tab.
+* **Multiple Heating Circuits, Optional Pump Shutoff & Window Open/Close Delays:** Per-circuit actuators (`switch`, `valve`, `cover`, `number`, `climate`), opt-in pump auto-shutoff, and separate window opening & closing delays.
+* **Seasonal 1–4 Week Rotation Calendar & Multilanguage (HU / EN):** Independent Winter/Summer schedules, special days, templates, JSON backup/restore, and full HA-compatible HU/EN dictionaries.
 
 ## Installation via HACS
 
 1. Upload the repository contents to GitHub (`hacs.json` and `custom_components/hybrid_heating/` at repo root).
 2. In Home Assistant: **HACS → (⋮) → Custom repositories** → add your repo URL as **Integration** → install and restart Home Assistant.
 3. Go to **Settings → Devices & Services → Add Integration → Hybrid Heating Controller**.
-4. Open the **Hybrid Heating** / **Hibrid Fűtés** sidebar panel to configure devices, heating circuits, weekly schedules, and live settings.
+4. Open the **Hybrid Heating** / **Hibrid Fűtés** sidebar panel to configure rooms, physical wall thermostats, devices, heating circuits, weekly schedules, and live settings.
 
 ## License / Licenc
 

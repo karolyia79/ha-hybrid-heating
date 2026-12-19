@@ -6,7 +6,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import MATCH_ALL
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONTROL_MODE_AUTO, CONTROL_MODE_PAUSED, DOMAIN
+from .const import CONF_PAUSE_BEHAVIOR, CONTROL_MODE_AUTO, DOMAIN, PAUSE_BEHAVIOR_ONLY
 from .coordinator import build_device_info
 
 
@@ -19,7 +19,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class HybridHeatingMasterSwitch(CoordinatorEntity, SwitchEntity):
-    """Master enable switch — translated via HA entity.switch.automation_enabled."""
+    """Master enable switch — turning off uses configured pause_behavior."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "automation_enabled"
@@ -36,16 +36,17 @@ class HybridHeatingMasterSwitch(CoordinatorEntity, SwitchEntity):
         return self.coordinator.automation_enabled
 
     async def async_turn_on(self, **kwargs):
-        self.coordinator.set_control_mode(CONTROL_MODE_AUTO)
+        await self.coordinator.async_set_control_mode(CONTROL_MODE_AUTO)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
-        self.coordinator.set_control_mode(CONTROL_MODE_PAUSED)
+        pause_mode = self.coordinator.cfg.get(CONF_PAUSE_BEHAVIOR, PAUSE_BEHAVIOR_ONLY)
+        await self.coordinator.async_pause_with_mode(pause_mode)
         await self.coordinator.async_request_refresh()
 
 
 class HybridHeatingAutoAwaySwitch(CoordinatorEntity, SwitchEntity):
-    """Auto-Away enable switch — translated via HA entity.switch.auto_away_enabled."""
+    """Auto-Away enable switch — turning off clears Auto-Away for today."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "auto_away_enabled"
