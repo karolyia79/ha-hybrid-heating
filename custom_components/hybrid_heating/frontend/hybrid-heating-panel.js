@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.2) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.3) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -102,7 +102,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.6.2";
+    return this._data?.version || this._panel?.config?.version || "1.6.3";
   }
 
   _hasActiveInputFocus() {
@@ -1012,7 +1012,13 @@ class HybridHeatingPanel extends HTMLElement {
                     <td>${rm.room_temp != null ? rm.room_temp + " °C" : "—"}</td>
                     <td><strong>${rm.effective_target != null ? rm.effective_target + " °C" : "—"}</strong></td>
                     <td>${(rm.active_heat_source_names || []).map((n) => `<span class="badge badge-ok">${esc(n)}</span>`).join(" ") || "—"}</td>
-                    <td>${(rm.wall_thermostats || []).map((w) => `<code>${esc(w)}</code>`).join("<br>") || "—"}</td>
+                    <td>${
+                      (rm.device_mirrors || []).length
+                        ? rm.device_mirrors.map((dm) =>
+                            `<div><small style="opacity:.75">${esc(dm.device_name)} →</small> ${(dm.mirrors || []).map((w) => `<code>${esc(w)}</code>`).join(", ")}</div>`
+                          ).join("")
+                        : ((rm.wall_thermostats || []).map((w) => `<code>${esc(w)}</code>`).join("<br>") || "—")
+                    }</td>
                     <td>
                       ${rm.manual_override_active ? `
                         <span class="badge badge-purple">${esc(this.t("live.prot_room_override", { min: rm.manual_override_remaining_min }))}</span>
@@ -1688,12 +1694,36 @@ class HybridHeatingPanel extends HTMLElement {
                     </div>
                   </td>
                   <td>
-                    <div style="max-height:140px;overflow:auto;min-width:210px">
-                      ${wallCandidates.map((cl) => `<label class="inline-check" style="margin:3px 0">
-                        <input type="checkbox" data-room-wall="${idx}" value="${esc(cl.entity_id)}" ${(rm.wall_thermostats || []).includes(cl.entity_id) ? "checked" : ""}>
-                        <span>${esc(cl.name)} <small style="opacity:.6">(${esc(cl.entity_id)})</small></span>
-                      </label>`).join("")}
-                      ${!wallCandidates.length ? `<small>${esc(this.t("none"))}</small>` : ""}
+                    <div style="min-width:240px;display:flex;flex-direction:column;gap:8px">
+                      ${!(rm.devices || []).length
+                        ? `<small style="opacity:.65">${esc(this.t("devices.no_room_devices_yet"))}</small>`
+                        : (rm.devices || []).map((did) => {
+                            const dObj = devs[did];
+                            if (!dObj) return "";
+                            const assigned = dObj.mirror_thermostats || [];
+                            const available = wallCandidates.filter((cl) => !assigned.includes(cl.entity_id));
+                            return `
+                              <div style="padding:6px 8px;border-radius:6px;background:rgba(128,128,128,0.08)">
+                                <div style="font-size:12px;font-weight:600;margin-bottom:4px">
+                                  ${dObj.type === "ac" ? "❄" : "🔥"} ${esc(this._devName(did))}
+                                </div>
+                                ${assigned.length ? `
+                                  <div class="row" style="gap:4px;margin-bottom:4px">
+                                    ${assigned.map((mid) => `
+                                      <span class="badge badge-info" style="display:inline-flex;align-items:center;gap:4px">
+                                        <span>${esc(this._devName(mid))}</span>
+                                        <button type="button" data-del-dev-mirror="${esc(did)}" data-mirror-id="${esc(mid)}" style="border:none;background:transparent;color:#fff;cursor:pointer;font-weight:700;padding:0 2px">×</button>
+                                      </span>
+                                    `).join("")}
+                                  </div>
+                                ` : ""}
+                                <select data-add-dev-mirror="${esc(did)}" style="width:100%;font-size:12px;padding:4px 6px">
+                                  <option value="">${esc(this.t("devices.add_mirror_placeholder"))}</option>
+                                  ${available.map((cl) => `<option value="${esc(cl.entity_id)}">${esc(cl.name)} (${esc(cl.entity_id)})</option>`).join("")}
+                                </select>
+                              </div>
+                            `;
+                          }).join("")}
                     </div>
                   </td>
                   <td style="text-align:center"><input type="checkbox" title="${esc(this.t("devices.room_wall_display_only_hint"))}" data-room-display-only="${idx}" ${rm.wall_display_only ? "checked" : ""}></td>
@@ -1703,6 +1733,43 @@ class HybridHeatingPanel extends HTMLElement {
             </tbody>
           </table>
         </div>
+        ${(() => {
+          const groupedIds = new Set(rooms.flatMap((rm) => rm.devices || []));
+          const standaloneIds = allDevIds.filter((did) => !groupedIds.has(did));
+          if (!standaloneIds.length) return "";
+          return `
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color,#333)">
+              <h3 style="margin:0 0 4px 0">${esc(this.t("devices.unassigned_mirrors_title"))}</h3>
+              <p style="font-size:12px;opacity:.75;margin:0 0 8px 0">${esc(this.t("devices.unassigned_mirrors_hint"))}</p>
+              <div class="grid-form">
+                ${standaloneIds.map((did) => {
+                  const dObj = devs[did];
+                  const assigned = dObj?.mirror_thermostats || [];
+                  const available = wallCandidates.filter((cl) => !assigned.includes(cl.entity_id));
+                  return `
+                    <div class="stat">
+                      <div style="font-size:12px;font-weight:600;margin-bottom:6px">${dObj.type === "ac" ? "❄" : "🔥"} ${esc(this._devName(did))}</div>
+                      ${assigned.length ? `
+                        <div class="row" style="gap:4px;margin-bottom:6px">
+                          ${assigned.map((mid) => `
+                            <span class="badge badge-info" style="display:inline-flex;align-items:center;gap:4px">
+                              <span>${esc(this._devName(mid))}</span>
+                              <button type="button" data-del-dev-mirror="${esc(did)}" data-mirror-id="${esc(mid)}" style="border:none;background:transparent;color:#fff;cursor:pointer;font-weight:700;padding:0 2px">×</button>
+                            </span>
+                          `).join("")}
+                        </div>
+                      ` : ""}
+                      <select data-add-dev-mirror="${esc(did)}" style="width:100%;font-size:12px;padding:4px 6px">
+                        <option value="">${esc(this.t("devices.add_mirror_placeholder"))}</option>
+                        ${available.map((cl) => `<option value="${esc(cl.entity_id)}">${esc(cl.name)} (${esc(cl.entity_id)})</option>`).join("")}
+                      </select>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          `;
+        })()}
       </div>
 
       <div class="card">
@@ -2650,6 +2717,30 @@ class HybridHeatingPanel extends HTMLElement {
         const devs = [...r.querySelectorAll(`[data-room-dev="${idx}"]:checked`)].map((el) => el.value);
         this._schedule.rooms[idx].devices = devs;
         this._markDirty();
+        this._render();
+      })
+    );
+    r.querySelectorAll("[data-add-dev-mirror]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const did = sel.dataset.addDevMirror;
+        const mid = e.target.value;
+        if (!mid || !this._schedule.devices[did]) return;
+        const cur = this._schedule.devices[did].mirror_thermostats || [];
+        if (!cur.includes(mid)) {
+          this._schedule.devices[did].mirror_thermostats = [...cur, mid];
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-del-dev-mirror]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const did = btn.dataset.delDevMirror;
+        const mid = btn.dataset.mirrorId;
+        if (!this._schedule.devices[did]) return;
+        this._schedule.devices[did].mirror_thermostats = (this._schedule.devices[did].mirror_thermostats || []).filter((x) => x !== mid);
+        this._markDirty();
+        this._render();
       })
     );
     r.querySelectorAll("[data-room-wall]").forEach((chk) =>

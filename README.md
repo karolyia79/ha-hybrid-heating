@@ -27,7 +27,7 @@ Multilanguage, modular Home Assistant custom integration for automating hybrid h
   * **Central A2W Dew-Point Condensation Guard:** Uses room/indoor humidity sensors + an adjustable ΔT safety margin (`0.5–6.0 °C`) and hard minimum supply water temp to prevent pipe/fancoil condensation. **Split ACs are never restricted** by dew-point guard (condensate drains via their drip tray).
   * Direct PV & battery priority, window delays, night fan mode, 120-minute room overrides, and virtual room thermostats all work in both **Heat** and **Cool** modes.
 * **Rooms / Zones, External Thermostats & Virtual Room Climates:**
-  * Group multiple heat/cool sources in the same room and optionally bind any external or mirrored `climate` entities (Zigbee, Wi-Fi, ESPHome, `generic_thermostat`, etc.).
+  * Group multiple heat/cool sources in the same room and bind external/physical mirror `climate` entities (Zigbee, Wi-Fi, ESPHome, etc.) **individually per heating device** (e.g. only to a fancoil, leaving same-room split ACs untouched without cross-override loops).
   * 120-minute room-level manual override with startup/reconnect grace protection, bounce-back-proof thermostat sync, per-room **Display Only (Child Lock)** mode, configurable valid override temperature bounds (`17–26 °C`), seamless heat-source handoff, and native Home Assistant `climate` entities (`heat` / `cool` / `off`) per room.
   * Optional per-device asymmetric hysteresis (Turn-on / Turn-off `ΔT`) enabled exclusively on hydronic emitters with a room thermometer (with `generic_thermostat` double-hysteresis warnings and intentional lock-out on inverter split ACs).
 * **Independent Per-Device 1–4 Week Schedules & Self-Learning Recorder:**

@@ -551,6 +551,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             room = self.schedule.get_room(room_id)
             if room:
                 for dev_id in room.get("devices", []):
+                    self._manual_overrides.pop(dev_id, None)
                     self._last_applied_key.pop(dev_id, None)
                 self._log_decision("override_cleared", {"target": room["name"]})
         elif entity_id:
@@ -1081,7 +1082,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     # Manual Override Detection (Startup Grace, Reconnect Guard, Child Lock & Bounds)
     # ------------------------------------------------------------------
     def _get_effective_override(self, entity_id: str, now_ts: float) -> tuple[dict[str, Any] | None, str | None]:
-        """Returns (override_dict, room_id_if_room_override)."""
+        """Returns (override_dict, room_id_if_room_override). Device-specific override wins over room override."""
+        ov = self._manual_overrides.get(entity_id)
+        if ov:
+            if now_ts >= ov["until"]:
+                self._manual_overrides.pop(entity_id, None)
+                self._last_applied_key.pop(entity_id, None)
+            else:
+                return ov, None
         room = self.schedule.get_room_for_device(entity_id)
         if room:
             rov = self._room_overrides.get(room["id"])
@@ -1092,13 +1100,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         self._last_applied_key.pop(d, None)
                 else:
                     return rov, room["id"]
-        ov = self._manual_overrides.get(entity_id)
-        if ov:
-            if now_ts >= ov["until"]:
-                self._manual_overrides.pop(entity_id, None)
-                self._last_applied_key.pop(entity_id, None)
-                return None, None
-            return ov, None
         return None, None
 
     def _detect_manual_overrides(
@@ -1134,11 +1135,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         ov_min_temp = float(self.cfg.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP))
         ov_max_temp = float(self.cfg.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP))
 
-        # 1) Check external/mirror wall thermostats assigned to rooms
-        for room in self.schedule.get_rooms():
-            rid = room["id"]
-            display_only = bool(room.get("wall_display_only", False))
-            for wt_id in room.get("wall_thermostats", []):
+        # 1) Check external/mirror thermostats bound PER DEVICE (never cross-overrides other devices in the room!)
+        for dev_id in all_devices:
+            mirrors = self.schedule.get_device_mirror_thermostats(dev_id)
+            if not mirrors:
+                continue
+            room = self.schedule.get_room_for_device(dev_id)
+            display_only = bool(room.get("wall_display_only", False)) if room else False
+            for wt_id in mirrors:
                 st = self.hass.states.get(wt_id)
                 if not st or st.state in ("unknown", "unavailable"):
                     self._unavailable_entities.add(wt_id)
@@ -1160,16 +1164,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 last_obs = self._last_wall_observed.get(wt_id)
                 if last_obs is None:
-                    # First observation: record baseline without firing override
                     self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                     continue
 
-                # Ignore during startup grace, reconnect grace (60s), or Child-Lock display-only mode
+                # Ignore during startup grace, reconnect grace (60s), or room Child-Lock display-only mode
                 if in_startup_grace or (now - self._reconnected_at.get(wt_id, -9999.0)) < 60.0 or display_only:
                     self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                     continue
 
-                # Ignore while our own sync command is still settling (45s), OR if value matches what we synced (delayed ACK)
+                # Ignore while our own sync command is settling (45s), OR if value matches what we synced (delayed ACK)
                 last_sent = self._last_wall_sync_sent.get(wt_id)
                 if last_sent is not None:
                     if (now - last_sent["ts"]) < 45.0:
@@ -1191,7 +1194,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 )
                 mode_changed = cur_mode in ("heat", "cool", "off") and cur_mode != last_obs.get("mode")
 
-                # Always update observed baseline to what the device ACTUALLY reported
                 self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
 
                 if temp_changed or mode_changed:
@@ -1202,7 +1204,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         eff_mode = "heat"
 
-                    # Reject out-of-range tweaks (e.g. accidental 15°C or 30°C twist) and let sync restore schedule
                     if eff_mode != "off" and cur_temp is not None and (cur_temp < ov_min_temp or cur_temp > ov_max_temp):
                         self._last_wall_sync_sent.pop(wt_id, None)
                         self._log_decision("override_rejected_range", {
@@ -1213,25 +1214,30 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         }, level="warn")
                         continue
 
-                    self._room_overrides[rid] = {
+                    # Override ONLY the bound device (never hijacks a same-room AC or other emitter!)
+                    self._manual_overrides[dev_id] = {
                         "until": now_ts + override_sec,
                         "mode": eff_mode,
                         "temp": cur_temp,
                         "set_at": now_ts,
                         "source": wt_id,
                     }
-                    for d in room.get("devices", []):
-                        self._manual_overrides.pop(d, None)
-                        self._last_applied_key.pop(d, None)
-                    self._log_decision("room_override_set", {
-                        "room": room["name"],
+                    self._last_applied_key.pop(dev_id, None)
+                    self._log_decision("device_override_set", {
+                        "entity": f"{dev_id} ({wt_id})",
                         "temp": f"{cur_temp}°C" if cur_temp is not None else eff_mode,
                         "min": int(round(override_sec / 60)),
                     })
-                    if self._away_active and eff_mode == "heat" and cur_temp is not None and cur_temp > (ac_away_target + 0.5):
+                    if (
+                        self._away_active
+                        and dev_id in acs
+                        and eff_mode == "heat"
+                        and cur_temp is not None
+                        and cur_temp > (ac_away_target + 0.5)
+                    ):
                         self.clear_away_for_today()
 
-        # 2) Check heating/cooling devices themselves (fancoils / ACs)
+        # 2) Check heating/cooling devices themselves (fancoils / ACs -> device-scoped override only!)
         for dev_id in all_devices:
             st = self.hass.states.get(dev_id)
             if not st or st.state in ("unknown", "unavailable"):
@@ -1271,7 +1277,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             )
 
             if mode_changed or temp_changed:
-                room = self.schedule.get_room_for_device(dev_id)
                 room_temp_target = self._to_room_target(dev_id, cur_temp) if cur_temp is not None else None
                 if (
                     cur_mode in ("heat", "cool")
@@ -1287,35 +1292,19 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     }, level="warn")
                     continue
 
-                if room:
-                    self._room_overrides[room["id"]] = {
-                        "until": now_ts + override_sec,
-                        "mode": cur_mode,
-                        "temp": room_temp_target,
-                        "set_at": now_ts,
-                        "source": dev_id,
-                    }
-                    for d in room.get("devices", []):
-                        self._manual_overrides.pop(d, None)
-                        self._last_applied_key.pop(d, None)
-                    self._log_decision("room_override_set", {
-                        "room": room["name"],
-                        "temp": f"{room_temp_target}°C" if room_temp_target is not None else cur_mode,
-                        "min": int(round(override_sec / 60)),
-                    })
-                else:
-                    self._manual_overrides[dev_id] = {
-                        "until": now_ts + override_sec,
-                        "mode": cur_mode,
-                        "temp": room_temp_target,
-                        "set_at": now_ts,
-                        "source": dev_id,
-                    }
-                    self._log_decision("device_override_set", {
-                        "entity": dev_id,
-                        "temp": f"{room_temp_target}°C" if room_temp_target is not None else cur_mode,
-                        "min": int(round(override_sec / 60)),
-                    })
+                self._manual_overrides[dev_id] = {
+                    "until": now_ts + override_sec,
+                    "mode": cur_mode,
+                    "temp": room_temp_target,
+                    "set_at": now_ts,
+                    "source": dev_id,
+                }
+                self._last_applied_key.pop(dev_id, None)
+                self._log_decision("device_override_set", {
+                    "entity": dev_id,
+                    "temp": f"{room_temp_target}°C" if room_temp_target is not None else cur_mode,
+                    "min": int(round(override_sec / 60)),
+                })
 
                 self._last_commanded[dev_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                 if (
@@ -1879,6 +1868,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         room_active_targets: dict[str, float] = {}
         room_active_sources: dict[str, list[str]] = {}
+        device_active_targets: dict[str, float] = {}
+        device_active_modes: dict[str, str] = {}
         circuits_live: list[dict[str, Any]] = []
         circuits = self.schedule.get_circuits() if (has_fancoils or has_buffer or has_a2w or has_gas) else []
         enabled_circuits = [c for c in circuits if c.get("enabled")]
@@ -2073,6 +2064,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         await self._apply_climate(fc, "cool", dev_sp, f"fc_cool:{slot['slot_key']}:{dev_sp}", force=False, respect_cooling=False)
                         any_a2w_cool_demand = True
                         any_fancoil_heating = True
+                        device_active_modes[fc] = "cool"
+                        if room_target_used is not None:
+                            device_active_targets[fc] = room_target_used
                         if room:
                             active_cool_fc_rooms.add(room["id"])
                             room_active_sources.setdefault(room["id"], []).append(fc)
@@ -2164,6 +2158,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 if want_on:
                     any_ac_cooling = True
+                    device_active_modes[ac] = "cool"
+                    if room_target_used is not None:
+                        device_active_targets[ac] = room_target_used
                     await self._apply_ac_fan_mode(ac, now_local)
                     if room:
                         room_active_sources.setdefault(room["id"], []).append(ac)
@@ -2185,17 +2182,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._log_decision("mode_changed", {"mode": self.current_mode})
                 self._last_reported_mode = self.current_mode
 
-            for room in self.schedule.get_rooms():
-                rid = room["id"]
-                rov = self._room_overrides.get(rid)
-                sync_temp = rov["temp"] if (rov and rov["temp"] is not None) else room_active_targets.get(rid)
-                if sync_temp is None:
-                    for d in room.get("devices", []):
-                        if d in slots:
-                            sync_temp = slots[d]["temp"]
-                            break
-                sync_mode = rov["mode"] if rov else ("cool" if rid in room_active_sources else "off")
-                for wt_id in room.get("wall_thermostats", []):
+            for dev_id in all_devices:
+                mirrors = self.schedule.get_device_mirror_thermostats(dev_id)
+                if not mirrors:
+                    continue
+                ov, _ = self._get_effective_override(dev_id, now_ts)
+                sync_temp = (
+                    ov["temp"]
+                    if (ov and ov["temp"] is not None)
+                    else device_active_targets.get(dev_id, slots[dev_id]["temp"])
+                )
+                sync_mode = ov["mode"] if ov else device_active_modes.get(dev_id, "off")
+                for wt_id in mirrors:
                     await self._sync_wall_thermostat(wt_id, sync_temp, sync_mode)
 
         # ==================================================================
@@ -2828,6 +2826,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if fc_heating_this_cycle:
                         any_fancoil_heating = True
                         active_fancoils_list.append(fc)
+                        device_active_modes[fc] = "heat"
+                        if room_target_used is not None:
+                            device_active_targets[fc] = room_target_used
                         if room:
                             active_fancoil_rooms.add(room["id"])
                             room_active_sources.setdefault(room["id"], []).append(fc)
@@ -3056,6 +3057,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     self._ac_last_off_ts[ac] = time.monotonic()
 
                 if want_on:
+                    device_active_modes[ac] = "heat"
+                    if room_target_used is not None:
+                        device_active_targets[ac] = room_target_used
                     await self._apply_ac_fan_mode(ac, now_local)
                     if room:
                         room_active_sources.setdefault(room["id"], []).append(ac)
@@ -3082,17 +3086,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._last_reported_mode = self.current_mode
 
             if normal_heating_allowed:
-                for room in self.schedule.get_rooms():
-                    rid = room["id"]
-                    rov = self._room_overrides.get(rid)
-                    sync_temp = rov["temp"] if (rov and rov["temp"] is not None) else room_active_targets.get(rid)
-                    if sync_temp is None:
-                        for d in room.get("devices", []):
-                            if d in slots:
-                                sync_temp = slots[d]["temp"]
-                                break
-                    sync_mode = rov["mode"] if rov else ("heat" if rid in room_active_sources else "off")
-                    for wt_id in room.get("wall_thermostats", []):
+                for dev_id in all_devices:
+                    mirrors = self.schedule.get_device_mirror_thermostats(dev_id)
+                    if not mirrors:
+                        continue
+                    ov, _ = self._get_effective_override(dev_id, now_ts)
+                    sync_temp = (
+                        ov["temp"]
+                        if (ov and ov["temp"] is not None)
+                        else device_active_targets.get(dev_id, slots[dev_id]["temp"])
+                    )
+                    sync_mode = ov["mode"] if ov else device_active_modes.get(dev_id, "off")
+                    for wt_id in mirrors:
                         await self._sync_wall_thermostat(wt_id, sync_temp, sync_mode)
 
         a2w_live = {
@@ -3226,6 +3231,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "hysteresis_off": float(device_config.get("hysteresis_off", 0.0) or 0.0),
                 "hysteresis_satisfied": bool(self._hysteresis_satisfied.get(dev_id, False)),
                 "is_generic_thermostat": self._is_generic_thermostat(dev_id),
+                "mirror_thermostats": self.schedule.get_device_mirror_thermostats(dev_id),
                 "current_target": st.attributes.get("temperature") if st else None,
                 "fan_mode": st.attributes.get("fan_mode") if st else None,
                 "temp_offset": static_off,
@@ -3301,7 +3307,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "active_heat_source": ", ".join(active_srcs) if active_srcs else None,
                 "active_heat_source_names": [devices_live[d]["friendly_name"] for d in active_srcs if d in devices_live],
                 "devices": list(room.get("devices", [])),
-                "wall_thermostats": list(room.get("wall_thermostats", [])),
+                "wall_thermostats": list(dict.fromkeys(
+                    wt for d in room.get("devices", []) for wt in self.schedule.get_device_mirror_thermostats(d)
+                )),
+                "device_mirrors": [
+                    {
+                        "device_id": d,
+                        "device_name": devices_live[d]["friendly_name"] if d in devices_live else d,
+                        "mirrors": self.schedule.get_device_mirror_thermostats(d),
+                    }
+                    for d in room.get("devices", [])
+                    if self.schedule.get_device_mirror_thermostats(d)
+                ],
                 "wall_display_only": bool(room.get("wall_display_only", False)),
                 "manual_override_active": rov_active,
                 "manual_override_remaining_min": rov_rem,
@@ -3326,9 +3343,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._update_mode_statistics(runtime_mode, estimated_watts)
 
         boost_rem = max(0, int(round((self._boost_until - ts_now) / 60.0))) if self._boost_until > ts_now else 0
-        override_total = len(self._room_overrides) + sum(
-            1 for d in self._manual_overrides if not self.schedule.get_room_for_device(d)
-        )
+        override_total = len(self._room_overrides) + len(self._manual_overrides)
 
         status = {
             "mode": self.current_mode,

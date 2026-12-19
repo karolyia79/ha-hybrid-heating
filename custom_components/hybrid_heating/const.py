@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -325,6 +325,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.6.3",
+            "title_hu": "Eszközönkénti tükörtermosztátok szobán belül (nincs klíma-fancoil kereszt-felülbírálás)",
+            "title_en": "Per-Device Mirror Thermostats Inside Rooms (No Cross-Device Override Loop)",
+            "changes_hu": [
+                "A külső/fizikai tükörtermosztátok mostantól szobán belül külön-külön az egyes fűtőeszközökhöz (pl. csak a fancoilhoz, a klímához nem) rendelhetők hozzá.",
+                "Megszűnt a kereszt-felülbírálás: a fancoil tükörtermosztátja kizárólag a hozzárendelt fancoil célhőfokát tükrözi, és annak elállítása többé nem bírálja felül a szobában lévő split klímát (és fordítva sem).",
+                "A helyiség továbbra is összefogja a fancoilt és a klímát (szobahőmérő, páratartalom, közös forrás-átadás és az egész szobát vezérlő Virtuális Szobatermosztát).",
+                "Automatikus migráció: a korábbi szobaszintű tükörtermosztátok frissítéskor automatikusan a szoba fancoiljára kerülnek át."
+            ],
+            "changes_en": [
+                "External/physical mirror thermostats are now bound per individual heating device inside each room (e.g., to a fancoil only, leaving residential split ACs without one).",
+                "Eliminated cross-device override loops: a fancoil's mirror thermostat only mirrors that fancoil's own target and never overrides a same-room split AC (and vice versa).",
+                "Rooms still unify same-room emitters for shared temperature/humidity sensors, heat-source handoff, and whole-room control via the Virtual Room Climate entity.",
+                "Automatic migration: existing room-level wall thermostats are automatically migrated to the room's fancoil(s) on upgrade."
+            ]
+        },
         {
             "version": "1.6.2",
             "title_hu": "Külső termosztát újraindulás-védelem, gyerekzár és eszközönkénti hiszterézis",

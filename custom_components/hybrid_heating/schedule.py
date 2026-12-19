@@ -76,6 +76,7 @@ class ScheduleManager:
             self.selected_template_id = None
             self.heating_circuits = self._normalize_circuits(loaded.get("heating_circuits", []))
             self.rooms = self._normalize_rooms(loaded.get("rooms", []))
+        self._migrate_room_wall_thermostats_to_devices()
         self.data = self.profiles[self.active_season]
         if self._find_template(self.selected_template_id) is None:
             self.selected_template_id = None
@@ -113,6 +114,7 @@ class ScheduleManager:
                     "can_cool",
                     "room_temp_sensor",
                     "window_sensors",
+                    "mirror_thermostats",
                 )
                 for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
                     for s_name in ("winter", "summer"):
@@ -216,7 +218,44 @@ class ScheduleManager:
                 return room
         return None
 
+    def _migrate_room_wall_thermostats_to_devices(self) -> None:
+        """One-time migration: moves legacy room-level wall_thermostats onto the room's fancoil(s)."""
+        for room in self.rooms:
+            legacy_walls = list(room.get("wall_thermostats") or [])
+            if not legacy_walls:
+                continue
+            r_devs = list(room.get("devices") or [])
+            if not r_devs:
+                continue
+            targets = [d for d in r_devs if d in self.fancoils]
+            if not targets:
+                targets = [r_devs[0]]
+            any_already = any(
+                bool(self.profiles[self.active_season].get("devices", {}).get(d, {}).get("mirror_thermostats"))
+                for d in r_devs
+            )
+            if not any_already:
+                for t_dev in targets:
+                    for s_name in ("winter", "summer"):
+                        dev_dict = self.profiles.get(s_name, {}).get("devices", {}).get(t_dev)
+                        if isinstance(dev_dict, dict):
+                            cur = list(dev_dict.get("mirror_thermostats") or [])
+                            dev_dict["mirror_thermostats"] = list(dict.fromkeys(cur + legacy_walls))
+            room["wall_thermostats"] = []
+
+    def get_device_mirror_thermostats(self, entity_id: str) -> list[str]:
+        return list(self.get_device_config(entity_id).get("mirror_thermostats") or [])
+
+    def get_device_for_mirror_thermostat(self, mirror_id: str) -> str | None:
+        for dev_id, dcfg in self.data.get("devices", {}).items():
+            if mirror_id in (dcfg.get("mirror_thermostats") or []):
+                return dev_id
+        return None
+
     def get_room_for_wall_thermostat(self, entity_id: str) -> dict[str, Any] | None:
+        owner = self.get_device_for_mirror_thermostat(entity_id)
+        if owner:
+            return self.get_room_for_device(owner)
         for room in self.rooms:
             if entity_id in room.get("wall_thermostats", []):
                 return room
@@ -401,6 +440,7 @@ class ScheduleManager:
                 "can_cool": bool(existing.get("can_cool", dev_type == "ac")),
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
+                "mirror_thermostats": self._normalize_mirror_thermostats(existing),
                 "weeks": weeks,
             }
 
@@ -484,6 +524,15 @@ class ScheduleManager:
             "templates": templates,
             "special_days": special_days,
         }
+
+    def _normalize_mirror_thermostats(self, device: dict[str, Any]) -> list[str]:
+        valid_controlled = set(self.fancoils) | set(self.acs)
+        raw = device.get("mirror_thermostats")
+        if isinstance(raw, list):
+            return list(dict.fromkeys(
+                str(s).strip() for s in raw if str(s).strip() and str(s).strip() not in valid_controlled
+            ))
+        return []
 
     @staticmethod
     def _normalize_window_sensors(device: dict[str, Any]) -> list[str]:
@@ -580,6 +629,7 @@ class ScheduleManager:
             "can_cool": entity_id in self.acs,
             "room_temp_sensor": "",
             "window_sensors": [],
+            "mirror_thermostats": [],
         })
 
     def get_ordered_acs(self) -> list[str]:
