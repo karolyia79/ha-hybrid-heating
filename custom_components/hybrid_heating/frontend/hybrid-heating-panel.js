@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.4) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -102,7 +102,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.6.3";
+    return this._data?.version || this._panel?.config?.version || "1.6.4";
   }
 
   _hasActiveInputFocus() {
@@ -1621,8 +1621,7 @@ class HybridHeatingPanel extends HTMLElement {
                   <td>
                     <input type="number" min="-5" max="5" step="0.5" style="width:72px" data-dev-offset="${esc(eid)}" value="${d.temp_offset ?? 0}">
                   </td>
-                  <td>${hystCell}</td>`;
-
+                  <td>${hystCell}</td>
                   <td>
                     <input type="checkbox" data-dev-cool="${esc(eid)}" ${(d.can_cool ?? (d.type === "ac")) ? "checked" : ""}>
                   </td>

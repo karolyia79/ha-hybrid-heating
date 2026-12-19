@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -325,6 +325,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.6.4",
+            "title_hu": "WebUI panel szintaxishiba javítása (üres oldal Nabu Casa / mobilapp elérésnél)",
+            "title_en": "Fix: WebUI Panel JS Syntax Error (Blank Panel on Nabu Casa / Companion App)",
+            "changes_hu": [
+                "Kritikus WebUI javítás: a hybrid-heating-panel.js 1624. sorában lévő kóbor sablonlezárás (`;`) eltávolítva, ami friss betöltéskor (Nabu Casa, mobilapp vagy cache-ürítés után) üres fehér panelt és SyntaxError hibát okozott.",
+                "Teljes JavaScript szintaxis- és sablonzárójel-ellenőrzés lefuttatva a teljes panel-fájlra (0 hiba)."
+            ],
+            "changes_en": [
+                "Critical WebUI fix: removed a stray template-literal terminator (`;`) on line 1624 of hybrid-heating-panel.js that caused a SyntaxError and blank panel on fresh loads (Nabu Casa, Companion App, or after clearing browser cache).",
+                "Verified full JavaScript syntax and nested template-literal balance across the entire panel bundle (0 errors)."
+            ]
+        },
         {
             "version": "1.6.3",
             "title_hu": "Eszközönkénti tükörtermosztátok szobán belül (nincs klíma-fancoil kereszt-felülbírálás)",
