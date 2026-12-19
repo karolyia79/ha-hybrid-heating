@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.5.0"
+VERSION = "1.5.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -48,6 +48,8 @@ CONF_AC_STAGGER_SEC = "ac_stagger_sec"
 CONF_SOC_START = "soc_start_percent"
 CONF_SOC_STOP = "soc_stop_percent"
 CONF_SOLAR_PAUSES_FANCOIL = "solar_pauses_fancoil"
+CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = "solar_pause_min_outdoor_enabled"
+CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = "solar_pause_min_outdoor_temp"
 
 # Bivalent, Fallback & Auto-Away
 CONF_OUTDOOR_BIVALENT = "outdoor_bivalent_temp"
@@ -79,6 +81,10 @@ CONF_BOOST_DELTA_TEMP = "boost_delta_temp"
 CONF_BOOST_DUAL_SOURCE = "boost_dual_source"
 CONF_FIRE_REMINDER_ENABLED = "fire_reminder_enabled"
 CONF_FIRE_REMINDER_BUFFER_TEMP = "fire_reminder_buffer_temp"
+CONF_FIRE_REMINDER_START_HOUR = "fire_reminder_start_hour"
+CONF_FIRE_REMINDER_END_HOUR = "fire_reminder_end_hour"
+CONF_FIRE_REMINDER_MUTE_SOLAR = "fire_reminder_mute_during_solar"
+CONF_FIRE_REMINDER_DYING_FIRE = "fire_reminder_on_dying_fire"
 
 # Recorder / Diagnostics toggle
 CONF_ENABLE_DIAGNOSTICS = "enable_diagnostics"
@@ -95,6 +101,8 @@ DEFAULT_PV_STOP_DELAY = 300
 DEFAULT_AC_STAGGER_SEC = 7
 DEFAULT_SOC_START = 35.0
 DEFAULT_SOC_STOP = 30.0
+DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
+DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = -5.0
 DEFAULT_OUTDOOR_BIVALENT = 0.0
 DEFAULT_INDOOR_MIN_TEMP = 20.0
 DEFAULT_AWAY_START_HOUR = 17
@@ -115,6 +123,14 @@ DEFAULT_BOOST_MINUTES = 60
 DEFAULT_BOOST_DELTA_TEMP = 2.0
 DEFAULT_BOOST_DUAL_SOURCE = True
 DEFAULT_FIRE_REMINDER_BUFFER_TEMP = 45.0
+DEFAULT_FIRE_REMINDER_START_HOUR = 7
+DEFAULT_FIRE_REMINDER_END_HOUR = 22
+DEFAULT_FIRE_REMINDER_MUTE_SOLAR = True
+DEFAULT_FIRE_REMINDER_DYING_FIRE = True
+
+TREND_RISING = "rising"
+TREND_STAGNATING = "stagnating"
+TREND_COOLING = "cooling"
 
 PAUSE_BEHAVIOR_ONLY = "pause_only"
 PAUSE_BEHAVIOR_RESTORE = "restore_snapshot"
@@ -192,6 +208,40 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.5.2",
+            "title_hu": "Automatikus leolvasztás-védelem (PV klíma-átváltás alsó külső hőfok-határa)",
+            "title_en": "Automatic Defrost Guard (Min Outdoor Temp for Solar AC Override)",
+            "changes_hu": [
+                "Új, ki/be kapcsolható külső hőmérséklet-határ a PV/akkus klíma-átváltáshoz (alapból BE, -5,0 °C, +1,0 °C hiszterézissel).",
+                "Extrém hidegben, ha van meleg tartalék a pufferben, nem erőlteti a klíma-átváltást (elkerülve a leolvasztási fogyasztási csúcsokat), a napenergia pedig közben az akkut tölti; hideg puffernél továbbra is átadja a klímáknak.",
+                "Magyarázó szövegek a telepítőben és a Beállítások fülön, valamint élő Leolvasztás-védelem jelvény az Élő állapot fülön."
+            ],
+            "changes_en": [
+                "New toggleable minimum outdoor temperature cutoff for solar/battery AC buffer override (default ON, -5.0 °C, +1.0 °C hysteresis).",
+                "In severe cold with a warm buffer, keeps heating from the buffer to avoid AC defrost power spikes while solar charges the battery; still allows solar ACs when the buffer is cold.",
+                "Added helper explanations in both the setup wizard and Settings tab, plus a live Defrost Guard badge on Live Status."
+            ]
+        },
+        {
+            "version": "1.5.1",
+            "title_hu": "Folyamatos puffer-trend és okosabb begyújtás-emlékeztető",
+            "title_en": "Continuous Buffer Trend & Smarter Fire Reminder",
+            "changes_hu": [
+                "Valós idejű, folyamatos puffer hőmérséklet-trend (Emelkedik / Stagnál / Hűl + °C/óra) az Élő állapot fülön — akkor is méri, amikor mennek a fancoilok.",
+                "Begyújtás-emlékeztető némítása Direkt PV és akkus klímafűtés alatt (csak akkor jelez, ha elfogy a napenergia és a kazán jönne).",
+                "Éjszakai csendes idősáv a begyújtás-emlékeztetőhöz (alapból 07:00–22:00 között riaszt).",
+                "Leégő tűz figyelés enyhe időben is: ha a puffer 55+ °C-ról hűl vissza a küszöb alá, bivalens pont felett is szól, hogy ne aludjon ki a parázs.",
+                "Tiszta prioritáskezelés, ha a 'PV/akku szüneteltesse a fancoilokat' opció ki van kapcsolva (előbb kifogyasztja a puffert)."
+            ],
+            "changes_en": [
+                "Continuous real-time buffer thermal trend (Rising / Stagnating / Cooling + °C/h) on the Live Status tab — tracked even while fancoils are running.",
+                "Mutes fire-lighting reminder during Direct PV and battery AC heating so it only alerts once solar energy ends.",
+                "Configurable active hours / night quiet window for the fire reminder (default 07:00–22:00).",
+                "Dying-fire detection even in mild weather: alerts if a recently heated buffer cools back below threshold so embers don't go out.",
+                "Clean buffer-first priority when 'Pause fancoils during solar AC heating' is turned OFF."
+            ]
+        },
         {
             "version": "1.5.0",
             "title_hu": "Öntanuló órarend-rögzítő, WebUI javítás és verzió-infó",

@@ -102,6 +102,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._away_applied_at: float | None = None
         self._fire_reminder_active: bool = False
         self._fire_reminder_sent_ts: float = 0.0
+        self._buffer_history: deque[tuple[float, float]] = deque(maxlen=40)
+        self._buffer_trend: str = TREND_STAGNATING
+        self._buffer_rate_c_per_h: float = 0.0
+        self._buffer_was_warm_recently: bool = False
+        self._solar_pause_blocked_by_cold: bool = False
 
         # Cloud filter timers
         self._pv_on_since: float | None = None
@@ -695,6 +700,46 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     # ------------------------------------------------------------------
     # Night / Quiet Fan Profile
     # ------------------------------------------------------------------
+    def _update_buffer_trend(self, buffer_temp: float | None, now_mono: float, buffer_delta_t: float, away_delta_t: float) -> tuple[str, float]:
+        """Continuously classifies buffer as rising / stagnating / cooling using a rolling ~15-min window."""
+        if buffer_temp is None:
+            self._buffer_trend = TREND_STAGNATING
+            self._buffer_rate_c_per_h = 0.0
+            return self._buffer_trend, self._buffer_rate_c_per_h
+
+        self._buffer_history.append((now_mono, buffer_temp))
+        # Prune samples older than 15 minutes
+        while len(self._buffer_history) > 2 and (now_mono - self._buffer_history[0][0]) > 900.0:
+            self._buffer_history.popleft()
+
+        oldest_t, oldest_temp = self._buffer_history[0]
+        dt_sec = now_mono - oldest_t
+        if dt_sec < 120.0:
+            if buffer_delta_t >= away_delta_t:
+                self._buffer_trend = TREND_RISING
+            return self._buffer_trend, self._buffer_rate_c_per_h
+
+        delta_w = buffer_temp - oldest_temp
+        rate = round(delta_w / (dt_sec / 3600.0), 2)
+        self._buffer_rate_c_per_h = rate
+
+        if (rate >= 1.0 and delta_w >= 0.2) or buffer_delta_t >= away_delta_t:
+            self._buffer_trend = TREND_RISING
+        elif rate <= -0.8 and delta_w <= -0.2:
+            self._buffer_trend = TREND_COOLING
+        else:
+            self._buffer_trend = TREND_STAGNATING
+
+        return self._buffer_trend, self._buffer_rate_c_per_h
+
+    @staticmethod
+    def _is_hour_in_window(hour: int, start_h: int, end_h: int) -> bool:
+        if start_h == end_h:
+            return True
+        if start_h < end_h:
+            return start_h <= hour < end_h
+        return hour >= start_h or hour < end_h
+
     def _is_night_fan_window(self, now_local) -> bool:
         start_h = int(self.cfg.get(CONF_NIGHT_FAN_START_HOUR, DEFAULT_NIGHT_FAN_START_HOUR))
         end_h = int(self.cfg.get(CONF_NIGHT_FAN_END_HOUR, DEFAULT_NIGHT_FAN_END_HOUR))
@@ -1393,6 +1438,25 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         soc_start = float(self.cfg.get(CONF_SOC_START, DEFAULT_SOC_START))
         soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
         solar_pauses_fancoil = bool(self.cfg.get(CONF_SOLAR_PAUSES_FANCOIL, True))
+        solar_min_out_enabled = bool(
+            self.cfg.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED)
+        )
+        solar_min_out_temp = float(
+            self.cfg.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP)
+        )
+        if solar_pauses_fancoil and solar_min_out_enabled and outdoor_temp is not None:
+            if not self._solar_pause_blocked_by_cold and outdoor_temp < solar_min_out_temp:
+                self._solar_pause_blocked_by_cold = True
+                self._log_decision("solar_pause_blocked_cold", {
+                    "outdoor": outdoor_temp,
+                    "limit": solar_min_out_temp,
+                })
+            elif self._solar_pause_blocked_by_cold and outdoor_temp >= (solar_min_out_temp + 1.0):
+                self._solar_pause_blocked_by_cold = False
+        else:
+            self._solar_pause_blocked_by_cold = False
+
+        effective_solar_pauses_fancoil = solar_pauses_fancoil and (not self._solar_pause_blocked_by_cold)
         normal_heating_allowed = (
             self.control_mode != CONTROL_MODE_PAUSED and not self._summer_standby
         )
@@ -1526,32 +1590,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._away_active = False
             self._away_applied_at = None
 
-        # 3/B. Fire-Lighting Reminder (below bivalent, cold buffer, not rising)
-        fire_rem_enabled = bool(self.cfg.get(CONF_FIRE_REMINDER_ENABLED, True)) and has_buffer
-        fire_rem_temp = float(self.cfg.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))
-        if fire_rem_enabled and buffer_temp is not None and outdoor_temp is not None:
-            if buffer_temp >= (fire_rem_temp + 5.0):
-                self._fire_reminder_active = False
-            elif (
-                normal_heating_allowed
-                and not self._away_active
-                and not any_vacation
-                and outdoor_temp < outdoor_bivalent
-                and buffer_temp < fire_rem_temp
-                and buffer_delta_t < away_delta_t
-            ):
-                self._fire_reminder_active = True
-                if (now_ts - self._fire_reminder_sent_ts) >= (6 * 3600):
-                    self._fire_reminder_sent_ts = now_ts
-                    self._log_decision("fire_reminder", {"buffer": buffer_temp, "outdoor": outdoor_temp}, level="warn")
-                    if not self.dry_run and hasattr(self.hass, "bus"):
-                        self.hass.bus.async_fire(EVENT_FIRE_REMINDER, {
-                            "buffer_temp": buffer_temp,
-                            "outdoor_temp": outdoor_temp,
-                            "indoor_temp": indoor_temp,
-                        })
-        else:
-            self._fire_reminder_active = False
+        # Update continuous rolling buffer trend (rising / stagnating / cooling)
+        buffer_trend, buffer_rate_c_per_h = self._update_buffer_trend(buffer_temp, now, buffer_delta_t, away_delta_t)
 
         # 4. Battery discharge heating
         self._battery_heating_active = (
@@ -1578,8 +1618,66 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             and (not self._buffer_overheat)
         )
 
+        # 4/B. Smart Fire-Lighting Reminder (PV/battery mute + active hours + dying fire in mild weather + trend)
+        fire_rem_enabled = bool(self.cfg.get(CONF_FIRE_REMINDER_ENABLED, True)) and has_buffer
+        fire_rem_temp = float(self.cfg.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))
+        fire_rem_start_h = int(self.cfg.get(CONF_FIRE_REMINDER_START_HOUR, DEFAULT_FIRE_REMINDER_START_HOUR))
+        fire_rem_end_h = int(self.cfg.get(CONF_FIRE_REMINDER_END_HOUR, DEFAULT_FIRE_REMINDER_END_HOUR))
+        fire_rem_mute_solar = bool(self.cfg.get(CONF_FIRE_REMINDER_MUTE_SOLAR, DEFAULT_FIRE_REMINDER_MUTE_SOLAR))
+        fire_rem_dying_fire = bool(self.cfg.get(CONF_FIRE_REMINDER_DYING_FIRE, DEFAULT_FIRE_REMINDER_DYING_FIRE))
+
+        if buffer_temp is not None:
+            if buffer_temp >= (fire_rem_temp + 10.0):
+                self._buffer_was_warm_recently = True
+            elif buffer_temp < (buf_min - 5.0):
+                self._buffer_was_warm_recently = False
+
+        in_fire_rem_window = self._is_hour_in_window(now_local.hour, fire_rem_start_h, fire_rem_end_h)
+        buffer_has_usable_heat = (buffer_temp is None) or (buffer_temp >= buf_min)
+        muted_by_solar = fire_rem_mute_solar and solar_priority_active and (
+            effective_solar_pauses_fancoil or not buffer_has_usable_heat
+        )
+
+        if fire_rem_enabled and buffer_temp is not None:
+            if buffer_temp >= (fire_rem_temp + 5.0) or buffer_trend == TREND_RISING or muted_by_solar:
+                self._fire_reminder_active = False
+            else:
+                cold_outside = outdoor_temp is not None and outdoor_temp < outdoor_bivalent
+                dying_fire_condition = (
+                    fire_rem_dying_fire
+                    and self._buffer_was_warm_recently
+                    and buffer_trend == TREND_COOLING
+                )
+                if (
+                    normal_heating_allowed
+                    and in_fire_rem_window
+                    and not self._away_active
+                    and not any_vacation
+                    and buffer_temp < fire_rem_temp
+                    and buffer_delta_t < away_delta_t
+                    and (cold_outside or dying_fire_condition)
+                ):
+                    self._fire_reminder_active = True
+                    if (now_ts - self._fire_reminder_sent_ts) >= (6 * 3600):
+                        self._fire_reminder_sent_ts = now_ts
+                        reason_tag = "dying_fire" if (dying_fire_condition and not cold_outside) else "cold_weather"
+                        self._log_decision("fire_reminder", {
+                            "buffer": buffer_temp,
+                            "outdoor": outdoor_temp if outdoor_temp is not None else "—",
+                        }, level="warn")
+                        if not self.dry_run and hasattr(self.hass, "bus"):
+                            self.hass.bus.async_fire(EVENT_FIRE_REMINDER, {
+                                "buffer_temp": buffer_temp,
+                                "outdoor_temp": outdoor_temp,
+                                "indoor_temp": indoor_temp,
+                                "buffer_trend": buffer_trend,
+                                "reason": reason_tag,
+                            })
+        else:
+            self._fire_reminder_active = False
+
         # 5. Buffer + Optional Pump Control + Multiple Heating Circuits + Fancoils
-        pause_fancoil_for_solar = solar_priority_active and solar_pauses_fancoil and (not any_fc_frost)
+        pause_fancoil_for_solar = solar_priority_active and effective_solar_pauses_fancoil and (not any_fc_frost)
         circuits = self.schedule.get_circuits() if (has_fancoils or has_buffer) else []
         enabled_circuits = [c for c in circuits if c.get("enabled")]
 
@@ -1799,6 +1897,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 ac_mode_group = MODE_BIVALENT_COMFORT
             else:
                 ac_mode_group = MODE_STANDBY
+            self._min_temp_active = False
+        elif hydronic_carrying_load and not effective_solar_pauses_fancoil:
+            ac_mode_group = MODE_FANCOIL
             self._min_temp_active = False
         elif self._pure_pv_active:
             ac_mode_group = MODE_PURE_PV
@@ -2181,6 +2282,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "away_active": self._away_active,
             "pure_pv_active": self._pure_pv_active,
             "pure_pv_stage": self._pure_pv_stage,
+            "solar_pause_blocked_by_cold": self._solar_pause_blocked_by_cold,
             "battery_can_discharge": self._battery_can_discharge,
             "battery_heating_active": self._battery_heating_active,
             "buffer_overheat": self._buffer_overheat,
@@ -2202,6 +2304,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "soc": round(soc, 1),
             "pv_coverage_pct": pv_coverage_pct,
             "buffer_delta_t": buffer_delta_t,
+            "buffer_trend": self._buffer_trend,
+            "buffer_rate_c_per_h": self._buffer_rate_c_per_h,
             "buffer_min_since_stop": self._buffer_min_since_stop,
             "cycle_week": cycle_week,
             "cycle_day": cycle_day,

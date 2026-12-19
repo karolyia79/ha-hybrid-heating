@@ -133,6 +133,14 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         fields[vol.Required(CONF_FIRE_REMINDER_BUFFER_TEMP, default=defaults.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=35, max=65, step=1.0, unit_of_measurement="°C", mode="slider")
         )
+        fields[vol.Required(CONF_FIRE_REMINDER_START_HOUR, default=defaults.get(CONF_FIRE_REMINDER_START_HOUR, DEFAULT_FIRE_REMINDER_START_HOUR))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0, max=23, step=1, unit_of_measurement="h", mode="slider")
+        )
+        fields[vol.Required(CONF_FIRE_REMINDER_END_HOUR, default=defaults.get(CONF_FIRE_REMINDER_END_HOUR, DEFAULT_FIRE_REMINDER_END_HOUR))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0, max=23, step=1, unit_of_measurement="h", mode="slider")
+        )
+        fields[vol.Required(CONF_FIRE_REMINDER_MUTE_SOLAR, default=defaults.get(CONF_FIRE_REMINDER_MUTE_SOLAR, DEFAULT_FIRE_REMINDER_MUTE_SOLAR))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_FIRE_REMINDER_DYING_FIRE, default=defaults.get(CONF_FIRE_REMINDER_DYING_FIRE, DEFAULT_FIRE_REMINDER_DYING_FIRE))] = selector.BooleanSelector()
 
     if subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS):
         fields[vol.Required(CONF_RETURN_MIN, default=defaults.get(CONF_RETURN_MIN, DEFAULT_RETURN_MIN))] = selector.NumberSelector(
@@ -165,6 +173,10 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
 
     if (subs.get(CONF_HAS_PV) or subs.get(CONF_HAS_BATTERY)) and (subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS)):
         fields[vol.Required(CONF_SOLAR_PAUSES_FANCOIL, default=defaults.get(CONF_SOLAR_PAUSES_FANCOIL, True))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, default=defaults.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP, default=defaults.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=-20.0, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
 
     if subs.get(CONF_HAS_ACS):
         fields[vol.Required(CONF_AC_STAGGER_SEC, default=defaults.get(CONF_AC_STAGGER_SEC, DEFAULT_AC_STAGGER_SEC))] = selector.NumberSelector(

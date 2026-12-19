@@ -113,7 +113,13 @@
           "night_fan_enabled": "Quiet / night fan profile for ACs",
           "restore_legacy_on_pause": "Restore legacy automations when paused",
           "pause_behavior": "Default action when HA master switch turns OFF",
-          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)"
+          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)",
+          "fire_reminder_start_hour": "Fire reminder active from (hour)",
+          "fire_reminder_end_hour": "Fire reminder active until (hour)",
+          "fire_reminder_mute_during_solar": "Mute fire reminder during PV / battery AC heating",
+          "fire_reminder_on_dying_fire": "Alert on dying fire even in mild weather",
+          "solar_pause_min_outdoor_enabled": "Defrost guard: keep warm buffer below outdoor temp limit",
+          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -149,7 +155,13 @@
           "restore_legacy_on_pause": "Re-enables any taken-over legacy automations when Hybrid Heating is paused.",
           "pause_behavior": "Action performed when turning off the native HA Automation switch (sidebar button always asks).",
           "dry_run_mode": "Safe testing mode: calculates everything and logs actions without sending real commands to devices.",
-          "enable_diagnostics": "Creates extra diagnostic sensors in HA Recorder (off by default to keep your database clean)."
+          "enable_diagnostics": "Creates extra diagnostic sensors in HA Recorder (off by default to keep your database clean).",
+          "fire_reminder_start_hour": "Start of daytime notification window (prevents alerts during night sleep).",
+          "fire_reminder_end_hour": "End of daytime notification window (e.g. 22 = quiet after 22:00).",
+          "fire_reminder_mute_during_solar": "Suppresses the fire reminder while free solar PV or battery is actively heating with ACs.",
+          "fire_reminder_on_dying_fire": "If the buffer was recently heated (+10 °C above threshold) and is cooling back down, alerts even above the bivalent point.",
+          "solar_pause_min_outdoor_enabled": "Optional extreme-cold protection: below the set outdoor temperature, keeps heating from a warm buffer instead of switching to ACs (avoids frequent AC defrost power spikes while solar charges the battery). If the buffer is cold, solar ACs still run.",
+          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable)."
         }
       }
     }
@@ -265,7 +277,13 @@
           "night_fan_enabled": "Quiet / night fan profile for ACs",
           "restore_legacy_on_pause": "Restore legacy automations when paused",
           "pause_behavior": "Default action when HA master switch turns OFF",
-          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)"
+          "dry_run_mode": "Dry-Run / Shadow mode (simulate without sending commands)",
+          "fire_reminder_start_hour": "Fire reminder active from (hour)",
+          "fire_reminder_end_hour": "Fire reminder active until (hour)",
+          "fire_reminder_mute_during_solar": "Mute fire reminder during PV / battery AC heating",
+          "fire_reminder_on_dying_fire": "Alert on dying fire even in mild weather",
+          "solar_pause_min_outdoor_enabled": "Defrost guard: keep warm buffer below outdoor temp limit",
+          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -301,7 +319,13 @@
           "restore_legacy_on_pause": "Re-enables any taken-over legacy automations when Hybrid Heating is paused.",
           "pause_behavior": "Action performed when turning off the native HA Automation switch (sidebar button always asks).",
           "dry_run_mode": "Safe testing mode: calculates everything and logs actions without sending real commands to devices.",
-          "enable_diagnostics": "Creates extra diagnostic sensors in HA Recorder (off by default to keep your database clean)."
+          "enable_diagnostics": "Creates extra diagnostic sensors in HA Recorder (off by default to keep your database clean).",
+          "fire_reminder_start_hour": "Start of daytime notification window (prevents alerts during night sleep).",
+          "fire_reminder_end_hour": "End of daytime notification window (e.g. 22 = quiet after 22:00).",
+          "fire_reminder_mute_during_solar": "Suppresses the fire reminder while free solar PV or battery is actively heating with ACs.",
+          "fire_reminder_on_dying_fire": "If the buffer was recently heated (+10 °C above threshold) and is cooling back down, alerts even above the bivalent point.",
+          "solar_pause_min_outdoor_enabled": "Optional extreme-cold protection: below the set outdoor temperature, keeps heating from a warm buffer instead of switching to ACs (avoids frequent AC defrost power spikes while solar charges the battery). If the buffer is cold, solar ACs still run.",
+          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable)."
         }
       }
     }

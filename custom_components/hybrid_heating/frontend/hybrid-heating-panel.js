@@ -102,7 +102,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.5.0";
+    return this._data?.version || this._panel?.config?.version || "1.5.2";
   }
 
   _hasActiveInputFocus() {
@@ -890,7 +890,7 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="card">
         <h2>${esc(this.t("live.snapshot_title"))}</h2>
         <div class="grid-stats">
-          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp ?? "—"} °C</div></div>` : ""}
+          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp ?? "—"} °C</div>${s.buffer_trend ? `<div style="font-size:11px;opacity:.8;margin-top:2px">${esc(this.t(`live.trend_${s.buffer_trend}`))} (${s.buffer_rate_c_per_h > 0 ? "+" : ""}${s.buffer_rate_c_per_h ?? 0} °C/h)</div>` : ""}</div>` : ""}
           ${(subs.has_buffer || subs.has_fancoils) && s.return_temp != null ? `<div class="stat"><div class="lbl">${esc(this.t("live.return_water"))}</div><div class="val">${s.return_temp} °C</div></div>` : ""}
           ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer_delta"))}</div><div class="val">+${s.buffer_delta_t ?? 0} °C</div></div>` : ""}
           <div class="stat" title="${esc(s.outdoor_temp_source || "")}"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp ?? "—"} / ${s.outdoor_temp ?? "—"} °C</div>${s.outdoor_temp_source && s.outdoor_temp_source.startsWith("weather.") ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${esc(s.outdoor_temp_source)}</div>` : ""}</div>
@@ -916,6 +916,7 @@ class HybridHeatingPanel extends HTMLElement {
           <span class="badge ${s.away_active ? "badge-warn" : "badge-muted"}">${esc(this.t("live.away_badge", { state: s.away_active ? this.t("active") : this.t("off") }))}</span>
           ${(s.legacy_taken_over_count || 0) > 0 ? `<span class="badge badge-info">${esc(this.t("live.legacy_badge", { count: s.legacy_taken_over_count }))}</span>` : ""}
           ${(s.manual_override_count || 0) > 0 ? `<span class="badge badge-purple">${esc(this.t("live.override_badge", { count: s.manual_override_count }))}</span>` : ""}
+          ${s.solar_pause_blocked_by_cold ? `<span class="badge badge-info">${esc(this.t("live.defrost_guard_badge"))}</span>` : ""}
           ${s.fire_reminder_active ? `<span class="badge badge-warn">${esc(this.t("live.fire_reminder_badge"))}</span>` : ""}
           ${s.buffer_overheat ? `<span class="badge badge-err">${esc(this.t("live.overheat_badge"))}</span>` : ""}
           ${s.frost_any_active ? `<span class="badge badge-err">${esc(this.t("live.frost_badge"))}</span>` : ""}
@@ -1832,7 +1833,18 @@ class HybridHeatingPanel extends HTMLElement {
             ${hasBattery ? numField("soc_start_percent", 35, 20, 98, 1) : ""}
             ${hasBattery ? numField("soc_stop_percent", 30, 10, 90, 1) : ""}
           </div>
-          ${(hasBuffer || hasFancoils) ? `<div class="row" style="margin-top:12px">${boolField("solar_pauses_fancoil", true)}</div>` : ""}
+          ${(hasBuffer || hasFancoils) ? `
+            <div class="row" style="margin-top:12px">
+              ${boolField("solar_pauses_fancoil", true, true)}
+              ${(c.solar_pauses_fancoil ?? true) ? boolField("solar_pause_min_outdoor_enabled", true, true) : ""}
+            </div>
+            ${(c.solar_pauses_fancoil ?? true) && (c.solar_pause_min_outdoor_enabled ?? true) ? `
+              <div class="grid-form" style="margin-top:10px">
+                ${numField("solar_pause_min_outdoor_temp", -5.0, -20.0, 10.0, 0.5)}
+              </div>
+            ` : ""}
+            ${(c.solar_pauses_fancoil ?? true) ? `<p style="font-size:12px;opacity:.78;margin:8px 0 0 0">${esc(this.t("settings.solar_pause_min_outdoor_hint"))}</p>` : ""}
+          ` : ""}
         </div>
       ` : ""}
 
@@ -1861,6 +1873,8 @@ class HybridHeatingPanel extends HTMLElement {
           ${numField("boost_minutes", 60, 10, 240, 10)}
           ${numField("boost_delta_temp", 2.0, 0.5, 5.0, 0.5)}
           ${hasBuffer ? numField("fire_reminder_buffer_temp", 45.0, 35.0, 65.0, 1.0) : ""}
+          ${hasBuffer ? numField("fire_reminder_start_hour", 7, 0, 23, 1) : ""}
+          ${hasBuffer ? numField("fire_reminder_end_hour", 22, 0, 23, 1) : ""}
           ${hasAcs ? numField("night_fan_start_hour", 21, 0, 23, 1) : ""}
           ${hasAcs ? numField("night_fan_end_hour", 7, 0, 23, 1) : ""}
           ${hasAcs ? strInput("night_fan_mode", "quiet") : ""}
@@ -1869,6 +1883,8 @@ class HybridHeatingPanel extends HTMLElement {
         <div class="row" style="margin-top:12px">
           ${boolField("boost_dual_source", true)}
           ${hasBuffer ? boolField("fire_reminder_enabled", true) : ""}
+          ${hasBuffer ? boolField("fire_reminder_mute_during_solar", true) : ""}
+          ${hasBuffer ? boolField("fire_reminder_on_dying_fire", true) : ""}
           ${hasAcs ? boolField("dynamic_ac_calibration", false) : ""}
           ${hasAcs ? boolField("night_fan_enabled", false) : ""}
         </div>

@@ -166,7 +166,11 @@
     "col_offset": "Offset",
     "prot_room_override": "Room Override ({min}m)",
     "decision_log_title": "Live Decision Log (Last 50 Events — Zero Recorder Writes)",
-    "decision_log_empty": "No decision events recorded yet."
+    "decision_log_empty": "No decision events recorded yet.",
+    "trend_rising": "Rising ↑",
+    "trend_stagnating": "Stagnating →",
+    "trend_cooling": "Cooling ↓",
+    "defrost_guard_badge": "Defrost Guard: Buffer Priority"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -393,7 +397,14 @@
     "boost_delta_temp": "Boost temperature increase (+°C)",
     "boost_dual_source": "Boost uses BOTH fancoil & AC simultaneously",
     "fire_reminder_enabled": "Enable boiler fire-lighting reminder",
-    "fire_reminder_buffer_temp": "Fire reminder buffer threshold (°C)"
+    "fire_reminder_buffer_temp": "Fire reminder buffer threshold (°C)",
+    "fire_reminder_start_hour": "Fire reminder active from (hour)",
+    "fire_reminder_end_hour": "Fire reminder active until (hour)",
+    "fire_reminder_mute_during_solar": "Mute fire reminder during PV / battery heating",
+    "fire_reminder_on_dying_fire": "Alert on dying fire even in mild weather",
+    "solar_pause_min_outdoor_enabled": "Defrost guard: keep warm buffer below outdoor temp limit",
+    "solar_pause_min_outdoor_temp": "Defrost guard outdoor temp limit (°C)",
+    "solar_pause_min_outdoor_hint": "When enabled and outdoor temperature drops below this limit while the buffer is warm, the controller stays on the buffer instead of switching to PV/battery ACs (avoiding high-consumption defrost cycles; solar charges the battery in the meantime). If the buffer is cold, solar ACs still operate normally."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -434,7 +445,8 @@
     "learning_stopped": "Schedule Learner stopped ({samples} samples)",
     "learning_completed": "Schedule Learner finished planned duration ({samples} samples)",
     "learning_applied": "Learned schedule applied ({slots} hourly slots)",
-    "dry_run_toggled": "Dry-Run test mode switched → {state}"
+    "dry_run_toggled": "Dry-Run test mode switched → {state}",
+    "solar_pause_blocked_cold": "Defrost guard active ({outdoor}°C < {limit}°C): keeping warm buffer over solar AC"
   },
   "release": {
     "title": "Version & Release Info",

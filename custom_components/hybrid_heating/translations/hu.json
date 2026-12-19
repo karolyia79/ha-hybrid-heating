@@ -113,7 +113,13 @@
           "night_fan_enabled": "Csendes / éjszakai ventilátor-profil klímákhoz",
           "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
           "pause_behavior": "Alapértelmezett művelet a HA főkapcsoló kikapcsolásakor",
-          "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül"
+          "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül",
+          "fire_reminder_start_hour": "Begyújtás-emlékeztető aktív ettől (óra)",
+          "fire_reminder_end_hour": "Begyújtás-emlékeztető aktív eddig (óra)",
+          "fire_reminder_mute_during_solar": "Emlékeztető némítása PV / akkus klímafűtés alatt",
+          "fire_reminder_on_dying_fire": "Leégő tűz jelzése enyhe időben is",
+          "solar_pause_min_outdoor_enabled": "Leolvasztás-védelem: nagy hidegben maradjon a meleg puffer",
+          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -149,7 +155,13 @@
           "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
           "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
           "dry_run_mode": "Biztonságos próbaüzem: mindent kiszámol és naplóz, de nem küld ki valós parancsot az eszközökre.",
-          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért)."
+          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért).",
+          "fire_reminder_start_hour": "Nappali értesítési sáv kezdete (éjszaka nem zavar alvás közben).",
+          "fire_reminder_end_hour": "Nappali értesítési sáv vége (pl. 22 = 22:00 után csendes).",
+          "fire_reminder_mute_during_solar": "Nem küld begyújtási riasztást, amíg a napelem vagy az akku ingyen fűti a házat klímákkal.",
+          "fire_reminder_on_dying_fire": "Ha a puffer nemrég meleg volt (+10 °C a küszöb felett) és hűl vissza, enyhe időben is szól, hogy ne aludjon ki a parázs.",
+          "solar_pause_min_outdoor_enabled": "Opcionális extrém hideg védelem: a beállított külső hőmérséklet alatt meleg puffernél nem vált át klímára (elkerülve a leolvasztás miatti fogyasztásugrást), a napenergia közben az akkut tölti. Hideg puffernél a napelemes klímafűtés továbbra is elindul.",
+          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza)."
         }
       }
     }
@@ -265,7 +277,13 @@
           "night_fan_enabled": "Csendes / éjszakai ventilátor-profil klímákhoz",
           "restore_legacy_on_pause": "Régi automatizációk visszakapcsolása szüneteltetéskor",
           "pause_behavior": "Alapértelmezett művelet a HA főkapcsoló kikapcsolásakor",
-          "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül"
+          "dry_run_mode": "Száraz teszt (Dry-Run) mód — parancsok kiküldése nélkül",
+          "fire_reminder_start_hour": "Begyújtás-emlékeztető aktív ettől (óra)",
+          "fire_reminder_end_hour": "Begyújtás-emlékeztető aktív eddig (óra)",
+          "fire_reminder_mute_during_solar": "Emlékeztető némítása PV / akkus klímafűtés alatt",
+          "fire_reminder_on_dying_fire": "Leégő tűz jelzése enyhe időben is",
+          "solar_pause_min_outdoor_enabled": "Leolvasztás-védelem: nagy hidegben maradjon a meleg puffer",
+          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -301,7 +319,13 @@
           "restore_legacy_on_pause": "Az automatika szüneteltetésekor visszakapcsolja a korábban átvett régi automatizációkat.",
           "pause_behavior": "Mit tegyen, ha a sima HA főkapcsolót kikapcsolod (az oldalsáv-panel gombja mindig rákérdez).",
           "dry_run_mode": "Biztonságos próbaüzem: mindent kiszámol és naplóz, de nem küld ki valós parancsot az eszközökre.",
-          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért)."
+          "enable_diagnostics": "Extra diagnosztikai szenzorok létrehozása a Recorderben (alapból KI az adatbázis kíméléséért).",
+          "fire_reminder_start_hour": "Nappali értesítési sáv kezdete (éjszaka nem zavar alvás közben).",
+          "fire_reminder_end_hour": "Nappali értesítési sáv vége (pl. 22 = 22:00 után csendes).",
+          "fire_reminder_mute_during_solar": "Nem küld begyújtási riasztást, amíg a napelem vagy az akku ingyen fűti a házat klímákkal.",
+          "fire_reminder_on_dying_fire": "Ha a puffer nemrég meleg volt (+10 °C a küszöb felett) és hűl vissza, enyhe időben is szól, hogy ne aludjon ki a parázs.",
+          "solar_pause_min_outdoor_enabled": "Opcionális extrém hideg védelem: a beállított külső hőmérséklet alatt meleg puffernél nem vált át klímára (elkerülve a leolvasztás miatti fogyasztásugrást), a napenergia közben az akkut tölti. Hideg puffernél a napelemes klímafűtés továbbra is elindul.",
+          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza)."
         }
       }
     }

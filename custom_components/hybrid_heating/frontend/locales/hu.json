@@ -166,7 +166,11 @@
     "col_offset": "Eltolás",
     "prot_room_override": "Szoba felülbírálás ({min} perc)",
     "decision_log_title": "Élő döntésnapló (Utolsó 50 esemény — 0 DB írás)",
-    "decision_log_empty": "Még nincs rögzített döntési esemény."
+    "decision_log_empty": "Még nincs rögzített döntési esemény.",
+    "trend_rising": "Emelkedik ↑",
+    "trend_stagnating": "Stagnál →",
+    "trend_cooling": "Hűl ↓",
+    "defrost_guard_badge": "Leolvasztás-védelem: Puffer előnyben"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -393,7 +397,14 @@
     "boost_delta_temp": "Boost hőfokemelés (+°C)",
     "boost_dual_source": "Boost alatt fancoil ÉS klíma egyszerre fűtsön",
     "fire_reminder_enabled": "Begyújtás-emlékeztető értesítés engedélyezése",
-    "fire_reminder_buffer_temp": "Begyújtás-emlékeztető puffer küszöb (°C)"
+    "fire_reminder_buffer_temp": "Begyújtás-emlékeztető puffer küszöb (°C)",
+    "fire_reminder_start_hour": "Begyújtás-jelző aktív ettől (óra)",
+    "fire_reminder_end_hour": "Begyújtás-jelző aktív eddig (óra)",
+    "fire_reminder_mute_during_solar": "Emlékeztető némítása PV / akkus fűtés alatt",
+    "fire_reminder_on_dying_fire": "Leégő tűz jelzése enyhe időben is",
+    "solar_pause_min_outdoor_enabled": "Leolvasztás-védelem: nagy hidegben maradjon a meleg puffer",
+    "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)",
+    "solar_pause_min_outdoor_hint": "Bekapcsolva, ha a külső hőmérséklet ez alá esik és a puffer meleg, nem vált át PV/akkus klímafűtésre (elkerülve a leolvasztás miatti fogyasztási csúcsokat — a napelem közben az akkut tölti). Ha a puffer hideg, a napelemes klímák továbbra is elindulnak."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -434,7 +445,8 @@
     "learning_stopped": "Öntanuló rögzítés leállítva ({samples} minta)",
     "learning_completed": "Öntanuló rögzítés befejeződött ({samples} minta)",
     "learning_applied": "Tanult órarend alkalmazva ({slots} órasáv)",
-    "dry_run_toggled": "Dry-Run teszt mód váltva → {state}"
+    "dry_run_toggled": "Dry-Run teszt mód váltva → {state}",
+    "solar_pause_blocked_cold": "Leolvasztás-védelem aktív ({outdoor}°C < {limit}°C): meleg puffer marad a klíma helyett"
   },
   "release": {
     "title": "Verzió és kiadási információk",

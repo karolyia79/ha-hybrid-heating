@@ -29,7 +29,7 @@ Multilanguage, modular Home Assistant custom integration for automating hybrid h
   * Saves a persistent pre-start snapshot; pausing from the sidebar opens a dialog to **Restore Pre-Start Snapshot** (with cold-buffer pump safety protection), **Pause Only**, or **Turn All Heating OFF**.
 * **Energy & Hydronic Automation:**
   * Buffer minimum & overheat heat dump (`80 °C`), return water override (`30 °C`), optional circulation pump auto-shutoff, weekly pump anti-seize, and multiple electrically controlled heating circuits (`switch`, `valve`, `cover`, `number`, `climate`).
-  * Percentage-based Direct PV heating with priority-ordered staged AC startup, stagger delay, and cloud filtering; battery discharge heating (`35% → 30%`); outdoor bivalent point (with automatic `weather.forecast_home` fallback) and `17:00+` Auto-Away.
+  * Percentage-based Direct PV heating with priority-ordered staged AC startup, stagger delay, and cloud filtering; optional extreme-cold defrost guard (keeps warm buffer below a configurable outdoor threshold so solar charges the battery instead of triggering AC defrost spikes); battery discharge heating (`35% → 30%`); outdoor bivalent point (with automatic `weather.forecast_home` fallback) and `17:00+` Auto-Away.
 * **Comfort, Calibration & Safety:**
   * Hard minimum `16 °C` per-room frost protection via external room thermometers, multi-sensor window/door ventilation pause with separate opening and closing delays, per-device static offsets (`±5 °C`) + optional dynamic AC calibration, quiet/night AC fan profile, quick Boost mode, and cold-buffer fire-lighting reminder.
 * **Dry-Run Mode, Live Decision Log & Recorder-Friendly Architecture:**
