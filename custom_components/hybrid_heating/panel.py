@@ -20,6 +20,12 @@ async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
         ])
         domain_data["static_registered"] = True
 
+    if not domain_data.get("card_registered"):
+        card_url = f"{STATIC_URL_PATH}/hybrid-heating-card.js?v={VERSION}"
+        if hasattr(frontend, "add_extra_js_url"):
+            frontend.add_extra_js_url(hass, card_url)
+        domain_data["card_registered"] = True
+
     if domain_data.get("panel_registered"):
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
 

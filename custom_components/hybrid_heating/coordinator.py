@@ -552,11 +552,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         """Sets a room-level manual override for configured manual_override_minutes (default 120m)."""
         mins = max(1, int(self.cfg.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN) or DEFAULT_MANUAL_OVERRIDE_MIN))
         now_ts = time.time()
+        clamped_temp = min(30.0, max(16.0, round(float(temp) * 2) / 2)) if temp is not None else None
         room = self.schedule.get_room(room_id)
         self._room_overrides[room_id] = {
             "until": now_ts + (mins * 60.0),
             "mode": mode,
-            "temp": round(float(temp) * 2) / 2 if temp is not None else None,
+            "temp": clamped_temp,
             "set_at": now_ts,
             "source": source,
         }
@@ -566,9 +567,40 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._last_applied_key.pop(dev_id, None)
             self._log_decision("room_override_set", {
                 "room": room["name"],
-                "temp": f"{temp}°C" if temp is not None else mode,
+                "temp": f"{clamped_temp}°C" if clamped_temp is not None else mode,
                 "min": mins,
             })
+        ac_away_target = float(self.cfg.get(CONF_AC_AWAY_TARGET, DEFAULT_AC_AWAY_TARGET))
+        if self._away_active and mode == "heat" and clamped_temp is not None and clamped_temp > (ac_away_target + 0.5):
+            self.clear_away_for_today()
+
+    def set_device_manual_override(
+        self,
+        entity_id: str,
+        mode: str,
+        temp: float | None,
+        source: str = "dashboard_card",
+    ) -> None:
+        """Sets a device-level manual override for configured manual_override_minutes."""
+        mins = max(1, int(self.cfg.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN) or DEFAULT_MANUAL_OVERRIDE_MIN))
+        now_ts = time.time()
+        clamped_temp = min(30.0, max(16.0, round(float(temp) * 2) / 2)) if temp is not None else None
+        self._manual_overrides[entity_id] = {
+            "until": now_ts + (mins * 60.0),
+            "mode": mode,
+            "temp": clamped_temp,
+            "set_at": now_ts,
+            "source": source,
+        }
+        self._last_applied_key.pop(entity_id, None)
+        self._log_decision("device_override_set", {
+            "entity": entity_id,
+            "temp": f"{clamped_temp}°C" if clamped_temp is not None else mode,
+            "min": mins,
+        })
+        ac_away_target = float(self.cfg.get(CONF_AC_AWAY_TARGET, DEFAULT_AC_AWAY_TARGET))
+        if self._away_active and mode == "heat" and clamped_temp is not None and clamped_temp > (ac_away_target + 0.5):
+            self.clear_away_for_today()
 
     def clear_manual_override(self, entity_id: str | None = None, room_id: str | None = None) -> None:
         if room_id:

@@ -25,6 +25,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     if domain_data.get("ws_registered"):
         return
     websocket_api.async_register_command(hass, ws_get_state)
+    websocket_api.async_register_command(hass, ws_get_card_state)
     websocket_api.async_register_command(hass, ws_save_schedule)
     websocket_api.async_register_command(hass, ws_save_config)
     websocket_api.async_register_command(hass, ws_action)
@@ -118,6 +119,29 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         "schedule": coord.schedule.get_snapshot(),
         "config": cfg_out,
         **_collect_entity_pickers(hass),
+    })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/get_card_state",
+    vol.Optional("entry_id"): str,
+})
+@callback
+def ws_get_card_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Lightweight status payload optimized for the Lovelace Dashboard Card."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+
+    connection.send_result(msg["id"], {
+        "entry_id": coord.entry_id,
+        "version": VERSION,
+        "panel_url": f"/{PANEL_URL_PATH}",
+        "boost_delta_temp": float(coord.cfg.get(CONF_BOOST_DELTA_TEMP, DEFAULT_BOOST_DELTA_TEMP)),
+        "override_min_temp": float(coord.cfg.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP)),
+        "override_max_temp": float(coord.cfg.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP)),
+        "status": coord.data or {},
     })
 
 
@@ -314,6 +338,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("lang"): str,
     vol.Optional("entity_id"): str,
     vol.Optional("room_id"): str,
+    vol.Optional("temp"): vol.Coerce(float),
+    vol.Optional("hvac_mode"): vol.In(["heat", "cool", "off"]),
     vol.Optional("control_mode"): vol.In(CONTROL_MODES),
     vol.Optional("pause_mode"): vol.In(PAUSE_BEHAVIORS),
     vol.Optional("restore_legacy"): bool,
@@ -331,6 +357,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "clear_away_today",
         "clear_manual_override",
         "clear_room_override",
+        "set_room_override",
+        "set_device_override",
         "start_boost",
         "cancel_boost",
         "clear_decision_log",
@@ -389,6 +417,36 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         coord.clear_manual_override(entity_id=msg.get("entity_id"))
     elif act == "clear_room_override":
         coord.clear_manual_override(room_id=msg.get("room_id"))
+    elif act == "set_room_override":
+        rid = msg.get("room_id")
+        if not rid:
+            connection.send_error(msg["id"], "invalid_format", "room_id is required")
+            return
+        is_cool = bool((coord.data or {}).get("cooling_mode_active", False))
+        mode_str = msg.get("hvac_mode") or ("cool" if is_cool else "heat")
+        temp_val = msg.get("temp")
+        coord.set_room_manual_override(
+            rid,
+            mode=mode_str,
+            temp=float(temp_val) if (temp_val is not None and mode_str != "off") else None,
+            source="dashboard_card",
+        )
+        await coord._async_persist_runtime()
+    elif act == "set_device_override":
+        eid = msg.get("entity_id")
+        if not eid:
+            connection.send_error(msg["id"], "invalid_format", "entity_id is required")
+            return
+        is_cool = bool((coord.data or {}).get("cooling_mode_active", False))
+        mode_str = msg.get("hvac_mode") or ("cool" if is_cool else "heat")
+        temp_val = msg.get("temp")
+        coord.set_device_manual_override(
+            eid,
+            mode=mode_str,
+            temp=float(temp_val) if (temp_val is not None and mode_str != "off") else None,
+            source="dashboard_card",
+        )
+        await coord._async_persist_runtime()
     elif act == "start_boost":
         coord.activate_boost()
     elif act == "cancel_boost":

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -334,6 +334,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.8.0",
+            "title_hu": "Beépített Dashboard kártya (Lovelace) vizuális szerkesztővel és élő szobavezérléssel",
+            "title_en": "Built-in Lovelace Dashboard Card with Visual Editor & Live Room Controls",
+            "changes_hu": [
+                "Beépített, nulla konfigurációs Dashboard kártya (custom:hybrid-heating-card), amely automatikusan megjelenik a Home Assistant Kártya hozzáadása listájában (kézi Lovelace erőforrás felvétel nélkül, Nabu Casán és mobilappban is).",
+                "Vizuális kártyaszerkesztő (cím, Kompakt/Teljes mód, vezérlősáv, telemetria, helyiségek, önálló eszközök és panel-ugrógomb ki/bekapcsolása YAML nélkül).",
+                "Interaktív szobai és önálló eszköz célhőfok-léptetés (− / + 0,5 °C, pergésmentesített küldéssel), egygombos felülbírálás-törlés, üzemmódváltó (Auto / Komfort / Hűtés / Szünet), Boost gomb, adaptív puffer/PV/akku/hőmérséklet telemetria és riasztási sáv (tűz megrakása, fagy/túlmelegedés, Auto-Away).",
+                "Új könnyűsúlyú WebSocket végpont (hybrid_heating/get_card_state) és kártyás felülbírálási parancsok (set_room_override, set_device_override) a gyors mobil- és tabletes frissítéshez."
+            ],
+            "changes_en": [
+                "Built-in zero-config Lovelace Dashboard Card (custom:hybrid-heating-card) auto-registered into Home Assistant's Add Card picker (no manual Lovelace resource needed; works over Nabu Casa and Companion App).",
+                "Visual Card Editor (custom title, Compact/Full mode, toggles for controls, telemetry, rooms, standalone emitters, and panel link — no YAML required).",
+                "Interactive room and standalone emitter temperature steppers (− / + 0.5 °C with debounced commit), 1-click override clear, quick mode pills (Auto / Comfort / Cooling / Pause), Boost toggle, adaptive buffer/PV/battery/temperature telemetry, and smart alert banner.",
+                "New lightweight WebSocket endpoint (hybrid_heating/get_card_state) plus set_room_override / set_device_override actions for instant dashboard responsiveness."
+            ]
+        },
         {
             "version": "1.7.1",
             "title_hu": "Dinamikus klíma-kalibráció: választható mentési mód és állítható mintavételezési idő",
