@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.2) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -102,7 +102,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.6.0";
+    return this._data?.version || this._panel?.config?.version || "1.6.2";
   }
 
   _hasActiveInputFocus() {
@@ -290,6 +290,10 @@ class HybridHeatingPanel extends HTMLElement {
       this._showToast(this.t("settings.err_gas_min_must_be_lower"));
       return;
     }
+    if (Number(c.manual_override_min_temp ?? 17) >= Number(c.manual_override_max_temp ?? 26)) {
+      this._showToast(this.t("settings.err_override_min_must_be_lower"));
+      return;
+    }
     if (Number(c.frost_protection_temp ?? 16) < 16) {
       this._showToast(this.t("settings.err_frost_min_16"));
       return;
@@ -314,6 +318,8 @@ class HybridHeatingPanel extends HTMLElement {
         ? this.t("settings.err_solar_stop_must_be_lower")
         : err?.message === "gas_min_must_be_lower"
         ? this.t("settings.err_gas_min_must_be_lower")
+        : err?.message === "override_min_must_be_lower"
+        ? this.t("settings.err_override_min_must_be_lower")
         : err?.message === "frost_min_16"
         ? this.t("settings.err_frost_min_16")
         : (err?.message || String(err));
@@ -933,6 +939,7 @@ class HybridHeatingPanel extends HTMLElement {
           ${subs.has_battery ? `<span class="badge ${s.battery_can_discharge ? "badge-info" : "badge-muted"}">${esc(this.t("live.battery_badge", { state: battState }))}</span>` : ""}
           <span class="badge ${s.away_active ? "badge-warn" : "badge-muted"}">${esc(this.t("live.away_badge", { state: s.away_active ? this.t("active") : this.t("off") }))}</span>
           ${(s.legacy_taken_over_count || 0) > 0 ? `<span class="badge badge-info">${esc(this.t("live.legacy_badge", { count: s.legacy_taken_over_count }))}</span>` : ""}
+          ${s.startup_grace_active ? `<span class="badge badge-info">${esc(this.t("live.startup_grace_badge"))}</span>` : ""}
           ${(s.manual_override_count || 0) > 0 ? `<span class="badge badge-purple">${esc(this.t("live.override_badge", { count: s.manual_override_count }))}</span>` : ""}
           ${s.solar_pause_blocked_by_cold ? `<span class="badge badge-info">${esc(this.t("live.defrost_guard_badge"))}</span>` : ""}
           ${s.dew_point_guard_active ? `<span class="badge badge-err">${esc(this.t("live.dew_point_guard_badge"))}</span>` : ""}
@@ -1001,7 +1008,7 @@ class HybridHeatingPanel extends HTMLElement {
               <tbody>
                 ${rooms.map((rm) => `
                   <tr>
-                    <td><strong>${esc(rm.name)}</strong></td>
+                    <td><strong>${esc(rm.name)}</strong>${rm.wall_display_only ? ` <span class="badge badge-info">${esc(this.t("live.room_child_lock_badge"))}</span>` : ""}</td>
                     <td>${rm.room_temp != null ? rm.room_temp + " °C" : "—"}</td>
                     <td><strong>${rm.effective_target != null ? rm.effective_target + " °C" : "—"}</strong></td>
                     <td>${(rm.active_heat_source_names || []).map((n) => `<span class="badge badge-ok">${esc(n)}</span>`).join(" ") || "—"}</td>
@@ -1076,7 +1083,8 @@ class HybridHeatingPanel extends HTMLElement {
               ${Object.entries(devs).map(([eid, d]) => {
                 const hasSpecialState =
                   d.frost_active || d.window_paused || d.window_open_pending || d.window_resume_pending ||
-                  d.manual_override_active || d.room_sensor_fault || d.window_sensor_fault || d.cooling_protected;
+                  d.manual_override_active || d.room_sensor_fault || d.window_sensor_fault || d.cooling_protected ||
+                  d.hysteresis_satisfied;
                 const offTxt = d.total_offset
                   ? `${d.total_offset > 0 ? "+" : ""}${d.total_offset}°C${d.dynamic_offset ? ` (dyn ${d.dynamic_offset > 0 ? "+" : ""}${d.dynamic_offset})` : ""}`
                   : "0°C";
@@ -1102,6 +1110,7 @@ class HybridHeatingPanel extends HTMLElement {
                         <button class="btn btn-sm" style="margin-left:4px" data-clear-ov="${esc(eid)}">${esc(this.t("buttons.clear_override"))}</button>
                       ` : ""}
                       ${d.room_sensor_fault || d.window_sensor_fault ? `<span class="badge badge-warn">${esc(this.t("live.prot_sensor_fault"))}</span>` : ""}
+                      ${d.hysteresis_satisfied ? `<span class="badge badge-ok">${esc(this.t("live.prot_hyst_satisfied"))}</span>` : ""}
                       ${d.cooling_protected ? `<span class="badge badge-info">${esc(this.t("live.prot_cooling"))}</span>` : ""}
                       ${!hasSpecialState ? esc(this.t("normal")) : ""}
                     </td>
@@ -1558,6 +1567,10 @@ class HybridHeatingPanel extends HTMLElement {
         <h2>${esc(this.t("devices.title"))}</h2>
         <p style="font-size:13px; opacity:.8; margin-top:0">${esc(this.t("devices.hint"))}</p>
         <p style="font-size:13px; opacity:.8">${esc(this.t("devices.window_sensor_hint"))}</p>
+        <div class="stat" style="margin:10px 0 12px 0; border-left:3px solid #ef6c00; font-size:12px; line-height:1.45">
+          <strong>⚠ ${esc(this.t("devices.hyst_warning_title"))}</strong><br>
+          ${esc(this.t("devices.hyst_warning_body"))}
+        </div>
         <div style="overflow-x:auto">
           <table>
             <thead>
@@ -1567,13 +1580,29 @@ class HybridHeatingPanel extends HTMLElement {
                 <th>${esc(this.t("devices.col_enabled"))}</th>
                 <th>${esc(this.t("devices.col_priority"))}</th>
                 <th>${esc(this.t("devices.col_offset"))}</th>
+                <th>${esc(this.t("devices.col_hysteresis"))}</th>
                 <th>${esc(this.t("devices.col_can_cool"))}</th>
                 <th>${esc(this.t("devices.col_room_sensor"))}</th>
                 <th>${esc(this.t("devices.col_window_sensor"))}</th>
               </tr>
             </thead>
             <tbody>
-              ${Object.entries(devs).map(([eid, d]) => `
+              ${Object.entries(devs).map(([eid, d]) => {
+                const liveDev = this._data?.status?.devices?.[eid] || {};
+                const assignedRoom = rooms.find((rm) => (rm.devices || []).includes(eid));
+                const hasRoomSensor = Boolean(d.room_temp_sensor || assignedRoom?.room_temp_sensor);
+                const isGeneric = Boolean(liveDev.is_generic_thermostat);
+                const hystCell = d.type === "ac"
+                  ? `<span style="font-size:11px;opacity:.65" title="${esc(this.t("devices.hyst_ac_disabled_tip"))}">${esc(this.t("devices.hyst_ac_disabled"))}</span>`
+                  : !hasRoomSensor
+                  ? `<span style="font-size:11px;opacity:.65">${esc(this.t("devices.hyst_need_sensor"))}</span>`
+                  : `<div class="row" style="gap:4px;flex-wrap:nowrap">
+                       <input type="number" min="0" max="3" step="0.1" style="width:62px" title="${esc(this.t("devices.hyst_on_lbl"))}" placeholder="${esc(this.t("devices.hyst_on_lbl"))}" data-dev-hyst-on="${esc(eid)}" value="${d.hysteresis_on ?? 0}">
+                       <span style="opacity:.5">/</span>
+                       <input type="number" min="0" max="3" step="0.1" style="width:62px" title="${esc(this.t("devices.hyst_off_lbl"))}" placeholder="${esc(this.t("devices.hyst_off_lbl"))}" data-dev-hyst-off="${esc(eid)}" value="${d.hysteresis_off ?? 0}">
+                     </div>
+                     ${isGeneric ? `<div style="font-size:10px;color:#ffb74d;margin-top:3px;max-width:170px">⚠ ${esc(this.t("devices.hyst_generic_warn"))}</div>` : ""}`;
+                return `
                 <tr>
                   <td><strong>${esc(this._devName(eid))}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
                   <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
@@ -1586,6 +1615,8 @@ class HybridHeatingPanel extends HTMLElement {
                   <td>
                     <input type="number" min="-5" max="5" step="0.5" style="width:72px" data-dev-offset="${esc(eid)}" value="${d.temp_offset ?? 0}">
                   </td>
+                  <td>${hystCell}</td>`;
+
                   <td>
                     <input type="checkbox" data-dev-cool="${esc(eid)}" ${(d.can_cool ?? (d.type === "ac")) ? "checked" : ""}>
                   </td>
@@ -1605,7 +1636,7 @@ class HybridHeatingPanel extends HTMLElement {
                     </div>
                   </td>
                 </tr>
-              `).join("")}
+              `; }).join("")}
             </tbody>
           </table>
         </div>
@@ -1626,11 +1657,12 @@ class HybridHeatingPanel extends HTMLElement {
                 <th>${esc(this.t("devices.room_humidity_sensor"))}</th>
                 <th>${esc(this.t("devices.room_devices"))}</th>
                 <th>${esc(this.t("devices.room_wall_thermostats"))}</th>
+                <th title="${esc(this.t("devices.room_wall_display_only_hint"))}">${esc(this.t("devices.room_wall_display_only"))}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              ${rooms.length === 0 ? `<tr><td colspan="6">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
+              ${rooms.length === 0 ? `<tr><td colspan="7">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
               ${rooms.map((rm, idx) => `
                 <tr>
                   <td><input type="text" data-room-name="${idx}" value="${esc(rm.name)}" placeholder="${esc(this.t("devices.room_name_placeholder"))}" style="min-width:140px"></td>
@@ -1664,6 +1696,7 @@ class HybridHeatingPanel extends HTMLElement {
                       ${!wallCandidates.length ? `<small>${esc(this.t("none"))}</small>` : ""}
                     </div>
                   </td>
+                  <td style="text-align:center"><input type="checkbox" title="${esc(this.t("devices.room_wall_display_only_hint"))}" data-room-display-only="${idx}" ${rm.wall_display_only ? "checked" : ""}></td>
                   <td><button class="btn btn-danger btn-sm" data-del-room="${idx}">${esc(this.t("buttons.delete"))}</button></td>
                 </tr>
               `).join("")}
@@ -1948,6 +1981,9 @@ class HybridHeatingPanel extends HTMLElement {
         <div class="grid-form">
           ${numField("frost_protection_temp", 16.0, 16.0, 22.0, 0.5)}
           ${numField("manual_override_minutes", 120, 0, 480, 15)}
+          ${numField("startup_grace_sec", 120, 0, 600, 15)}
+          ${numField("manual_override_min_temp", 17.0, 16.0, 22.0, 0.5)}
+          ${numField("manual_override_max_temp", 26.0, 20.0, 30.0, 0.5)}
           ${numField("window_open_delay_sec", 30, 0, 600, 5)}
           ${numField("window_close_delay_sec", 10, 0, 600, 5)}
           ${numField("summer_outdoor_cutoff", 18.0, 12.0, 28.0, 0.5)}
@@ -1960,6 +1996,7 @@ class HybridHeatingPanel extends HTMLElement {
           </label>
         </div>
         <div class="row" style="margin-top:12px">
+          ${boolField("clear_overrides_on_restart", true)}
           ${boolField("restore_legacy_on_pause", true)}
           ${boolField("dry_run_mode", false)}
           ${boolField("enable_diagnostics", false)}
@@ -2533,10 +2570,29 @@ class HybridHeatingPanel extends HTMLElement {
         this._markDirty();
       })
     );
+    r.querySelectorAll("[data-dev-hyst-on]").forEach((inp) =>
+      inp.addEventListener("input", (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isNaN(val)) {
+          this._schedule.devices[inp.dataset.devHystOn].hysteresis_on = Math.max(0, Math.min(3, Math.round(val * 10) / 10));
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-hyst-off]").forEach((inp) =>
+      inp.addEventListener("input", (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isNaN(val)) {
+          this._schedule.devices[inp.dataset.devHystOff].hysteresis_off = Math.max(0, Math.min(3, Math.round(val * 10) / 10));
+          this._markDirty();
+        }
+      })
+    );
     r.querySelectorAll("[data-dev-room]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         this._schedule.devices[sel.dataset.devRoom].room_temp_sensor = e.target.value;
         this._markDirty();
+        this._render();
       })
     );
     r.querySelectorAll("[data-dev-win]").forEach((sel) =>
@@ -2560,6 +2616,7 @@ class HybridHeatingPanel extends HTMLElement {
         name: `Room ${n}`,
         room_temp_sensor: "",
         room_humidity_sensor: "",
+        wall_display_only: false,
         devices: [],
         wall_thermostats: [],
       });
@@ -2577,6 +2634,7 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(sel.dataset.roomSensor, 10);
         this._schedule.rooms[idx].room_temp_sensor = e.target.value;
         this._markDirty();
+        this._render();
       })
     );
     r.querySelectorAll("[data-room-hum]").forEach((sel) =>
@@ -2599,6 +2657,13 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(chk.dataset.roomWall, 10);
         const walls = [...r.querySelectorAll(`[data-room-wall="${idx}"]:checked`)].map((el) => el.value);
         this._schedule.rooms[idx].wall_thermostats = walls;
+        this._markDirty();
+      })
+    );
+    r.querySelectorAll("[data-room-display-only]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        const idx = parseInt(chk.dataset.roomDisplayOnly, 10);
+        this._schedule.rooms[idx].wall_display_only = e.target.checked;
         this._markDirty();
       })
     );

@@ -264,6 +264,16 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
     fields[vol.Required(CONF_MANUAL_OVERRIDE_MIN, default=_clamp_int(defaults.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN), 0, 480, DEFAULT_MANUAL_OVERRIDE_MIN))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=480, step=15, unit_of_measurement="min", mode="slider")
     )
+    fields[vol.Required(CONF_STARTUP_GRACE_SEC, default=_clamp_int(defaults.get(CONF_STARTUP_GRACE_SEC, DEFAULT_STARTUP_GRACE_SEC), 0, 600, DEFAULT_STARTUP_GRACE_SEC))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=0, max=600, step=15, unit_of_measurement="s", mode="slider")
+    )
+    fields[vol.Required(CONF_CLEAR_OVERRIDES_ON_RESTART, default=defaults.get(CONF_CLEAR_OVERRIDES_ON_RESTART, DEFAULT_CLEAR_OVERRIDES_ON_RESTART))] = selector.BooleanSelector()
+    fields[vol.Required(CONF_OVERRIDE_MIN_TEMP, default=defaults.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=16.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="slider")
+    )
+    fields[vol.Required(CONF_OVERRIDE_MAX_TEMP, default=defaults.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=20.0, max=30.0, step=0.5, unit_of_measurement="°C", mode="slider")
+    )
     fields[vol.Required(CONF_WINDOW_DELAY_SEC, default=_clamp_int(defaults.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_OPEN_DELAY_SEC), 0, 600, DEFAULT_WINDOW_OPEN_DELAY_SEC))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=600, step=5, unit_of_measurement="s", mode="slider")
     )
@@ -339,6 +349,8 @@ def _validate_params(user_input: dict, subs: dict[str, bool]) -> dict[str, str]:
         errors[CONF_GAS_BUFFER_MIN] = "gas_min_must_be_lower"
     if float(user_input[CONF_FROST_TEMP]) < 16.0:
         errors[CONF_FROST_TEMP] = "frost_min_16"
+    if float(user_input[CONF_OVERRIDE_MIN_TEMP]) >= float(user_input[CONF_OVERRIDE_MAX_TEMP]):
+        errors[CONF_OVERRIDE_MIN_TEMP] = "override_min_must_be_lower"
     return errors
 
 

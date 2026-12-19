@@ -205,7 +205,10 @@
     "circuit_isolated_cooling": "ISOLATED (No Cooling)",
     "coupling_main_buffer": "Main Buffer",
     "coupling_own_buffer": "Own Tank",
-    "coupling_direct": "Direct"
+    "coupling_direct": "Direct",
+    "startup_grace_badge": "Startup Grace (Syncing Thermostats)",
+    "room_child_lock_badge": "Display Only (Child Lock)",
+    "prot_hyst_satisfied": "Target Reached (Hysteresis)"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -293,7 +296,18 @@
     "col_can_cool": "Can Cool",
     "room_humidity_sensor": "Room Humidity Sensor (for Dew Point)",
     "circuit_allow_cooling": "Allow Summer Cooling",
-    "circuits_cooling_hint": "Leave 'Allow Summer Cooling' unchecked on radiator-only loops — in summer cooling mode, the controller automatically closes their isolating valve/switch to prevent condensation."
+    "circuits_cooling_hint": "Leave 'Allow Summer Cooling' unchecked on radiator-only loops — in summer cooling mode, the controller automatically closes their isolating valve/switch to prevent condensation.",
+    "col_hysteresis": "Hysteresis (On / Off °C)",
+    "hyst_warning_title": "Hysteresis Guidelines (Enabled Only Where Thermally Meaningful)",
+    "hyst_warning_body": "Leave at 0 / 0 °C to let the thermostat use its own regulation. Useful for high-inertia hydronic emitters with an external room thermometer: e.g. Radiators / Underfloor: On 0.5 °C / Off 0.0 °C (stops right at target so thermal inertia won't overshoot); Fancoils with fixed wall thermostat: 0.3 / 0.3 °C. If a device is a Home Assistant generic_thermostat, it already has its own cold/hot tolerance — leave at 0 / 0 °C to avoid double hysteresis. Inverter Split ACs are intentionally locked out here: bang-bang ON/OFF cycling hurts COP and wears the compressor (use Static Offset + Dynamic Calibration instead).",
+    "hyst_ac_disabled": "Inverter AC (use Offset + Dyn)",
+    "hyst_ac_disabled_tip": "Disabled on inverter split ACs to prevent compressor short-cycling; use Offset + Dynamic AC Calibration instead.",
+    "hyst_need_sensor": "Assign room thermometer first",
+    "hyst_generic_warn": "generic_thermostat already has built-in tolerance — keep 0/0 unless overriding!",
+    "hyst_on_lbl": "On",
+    "hyst_off_lbl": "Off",
+    "room_wall_display_only": "Display Only (Child Lock)",
+    "room_wall_display_only_hint": "External thermostat displays the room's active target, but turning its buttons/knob will NOT trigger a room override."
   },
   "help": {
     "title": "How the integration works",
@@ -496,7 +510,12 @@
     "prio_cold_gas_buffer_a2w_ac": "Gas → Warm Buffer → A2W → Split AC",
     "prio_cold_a2w_gas_buffer_ac": "A2W → Gas → Warm Buffer → Split AC",
     "err_solar_stop_must_be_lower": "Solar stop ΔT must be lower than start ΔT.",
-    "err_gas_min_must_be_lower": "Gas buffer min temp must be lower than max temp."
+    "err_gas_min_must_be_lower": "Gas buffer min temp must be lower than max temp.",
+    "startup_grace_sec": "Startup grace window for external thermostats (s)",
+    "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
+    "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
+    "manual_override_max_temp": "Manual override maximum accepted temp (°C)",
+    "err_override_min_must_be_lower": "Override minimum temp must be lower than maximum temp."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -542,7 +561,8 @@
     "solar_thermal_pump_on": "Solar thermal pump ON (ΔT {delta}°C)",
     "solar_thermal_pump_off": "Solar thermal pump OFF (ΔT {delta}°C)",
     "dew_point_guard_triggered": "A2W DEW-POINT GUARD: flow {flow}°C < safe limit {limit}°C → paused A2W cooling",
-    "dew_point_guard_cleared": "A2W dew-point guard cleared (flow {flow}°C)"
+    "dew_point_guard_cleared": "A2W dew-point guard cleared (flow {flow}°C)",
+    "override_rejected_range": "Ignored out-of-range manual twist on {entity} ({temp}°C; allowed {min}–{max}°C)"
   },
   "release": {
     "title": "Version & Release Info",

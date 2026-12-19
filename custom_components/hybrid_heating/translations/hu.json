@@ -7,7 +7,8 @@
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
       "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
       "solar_stop_must_be_lower": "A napkollektor leállási ΔT kisebb legyen az indítási ΔT értéknél.",
-      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál."
+      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál.",
+      "override_min_must_be_lower": "A felülbírálási minimum hőfoknak kisebbnek kell lennie a maximumnál."
     },
     "step": {
       "user": {
@@ -186,7 +187,11 @@
           "heating_priority_mild": "Fűtési forrás prioritás (enyhe idő, bivalens felett)",
           "heating_priority_cold": "Fűtési forrás prioritás (hideg idő, bivalens alatt)",
           "auto_summer_cooling": "Automatikus nyári HVAC hűtés engedélyezése",
-          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)"
+          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)",
+          "startup_grace_sec": "Indulási türelmi ablak külső termosztátokhoz (mp)",
+          "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
+          "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
+          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -243,7 +248,11 @@
           "heating_priority_mild": "A nem napelemes fűtési források sorrendje enyhe időben (bivalens küszöb felett).",
           "heating_priority_cold": "A fűtési források sorrendje fagyban (bivalens küszöb alatt).",
           "auto_summer_cooling": "Bekapcsolva, aktív Nyári órarend mellett a külső hőfok-határ felett magától átáll aktív hűtésre.",
-          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel)."
+          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel).",
+          "startup_grace_sec": "Ennyi másodpercig HA indulás/újratöltés után a beragadt vagy régi fali termosztát-értékek nem hoznak létre hamis 120 perces felülbírálást, hanem az órarendre szinkronizálódnak.",
+          "clear_overrides_on_restart": "Megakadályozza, hogy régi/beragadt kézi felülbírálások túléljék a Home Assistant újraindítását (ajánlott: BE).",
+          "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
+          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre)."
         }
       }
     }
@@ -253,7 +262,8 @@
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
       "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
       "solar_stop_must_be_lower": "A napkollektor leállási ΔT kisebb legyen az indítási ΔT értéknél.",
-      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál."
+      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál.",
+      "override_min_must_be_lower": "A felülbírálási minimum hőfoknak kisebbnek kell lennie a maximumnál."
     },
     "step": {
       "init": {
@@ -432,7 +442,11 @@
           "heating_priority_mild": "Fűtési forrás prioritás (enyhe idő, bivalens felett)",
           "heating_priority_cold": "Fűtési forrás prioritás (hideg idő, bivalens alatt)",
           "auto_summer_cooling": "Automatikus nyári HVAC hűtés engedélyezése",
-          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)"
+          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)",
+          "startup_grace_sec": "Indulási türelmi ablak külső termosztátokhoz (mp)",
+          "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
+          "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
+          "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -489,7 +503,11 @@
           "heating_priority_mild": "A nem napelemes fűtési források sorrendje enyhe időben (bivalens küszöb felett).",
           "heating_priority_cold": "A fűtési források sorrendje fagyban (bivalens küszöb alatt).",
           "auto_summer_cooling": "Bekapcsolva, aktív Nyári órarend mellett a külső hőfok-határ felett magától átáll aktív hűtésre.",
-          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel)."
+          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel).",
+          "startup_grace_sec": "Ennyi másodpercig HA indulás/újratöltés után a beragadt vagy régi fali termosztát-értékek nem hoznak létre hamis 120 perces felülbírálást, hanem az órarendre szinkronizálódnak.",
+          "clear_overrides_on_restart": "Megakadályozza, hogy régi/beragadt kézi felülbírálások túléljék a Home Assistant újraindítását (ajánlott: BE).",
+          "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
+          "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre)."
         }
       }
     }

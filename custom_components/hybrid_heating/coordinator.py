@@ -85,7 +85,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         # Tracking last commanded states (for manual edit detection without ping-pong)
         self._last_commanded: dict[str, dict[str, Any]] = {}
+        self._started_at_mono: float = time.monotonic()
         self._last_wall_synced: dict[str, dict[str, Any]] = {}
+        self._last_wall_observed: dict[str, dict[str, Any]] = {}
+        self._last_wall_sync_sent: dict[str, dict[str, Any]] = {}
+        self._unavailable_entities: set[str] = set()
+        self._reconnected_at: dict[str, float] = {}
+        self._hysteresis_demand: dict[str, bool] = {}
+        self._hysteresis_satisfied: dict[str, bool] = {}
         self._last_fan_mode: dict[str, str] = {}
 
         # Dynamic AC calibration (RAM)
@@ -171,6 +178,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._last_log_dedup.clear()
 
     async def async_initialize(self) -> None:
+        self._started_at_mono = time.monotonic()
         await self.schedule.async_load()
         await self.learner.async_load()
         saved = await self._state_store.async_load()
@@ -196,7 +204,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 }
 
             now_ts = time.time()
-            raw_ov = saved.get("manual_overrides", {})
+            clear_ov_on_restart = bool(
+                self.cfg.get(CONF_CLEAR_OVERRIDES_ON_RESTART, DEFAULT_CLEAR_OVERRIDES_ON_RESTART)
+            )
+            raw_ov = {} if clear_ov_on_restart else saved.get("manual_overrides", {})
             if isinstance(raw_ov, dict):
                 for eid, ov in raw_ov.items():
                     if isinstance(ov, dict) and float(ov.get("until", 0)) > now_ts:
@@ -207,7 +218,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             "set_at": float(ov.get("set_at", now_ts)),
                             "source": str(ov.get("source", "device")),
                         }
-            raw_rov = saved.get("room_overrides", {})
+            raw_rov = {} if clear_ov_on_restart else saved.get("room_overrides", {})
             if isinstance(raw_rov, dict):
                 for rid, ov in raw_rov.items():
                     if isinstance(ov, dict) and float(ov.get("until", 0)) > now_ts:
@@ -967,29 +978,107 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         }
         return turned_on
 
+    def _is_generic_thermostat(self, entity_id: str) -> bool:
+        """Detects whether a climate entity is backed by HA's generic_thermostat platform."""
+        try:
+            from homeassistant.helpers import entity_registry as er
+            ent_reg = er.async_get(self.hass)
+            if ent_reg is not None:
+                reg_entry = ent_reg.async_get(entity_id)
+                if reg_entry is not None and getattr(reg_entry, "platform", None) == "generic_thermostat":
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _eval_hysteresis(
+        self,
+        dev_id: str,
+        target_temp: float | None,
+        room_temp: float | None,
+        mode: str = "heat",
+        commit: bool = True,
+    ) -> bool:
+        """Asymmetric hysteresis for hydronic emitters (fancoil/radiator/underfloor) with a room sensor.
+
+        Inverter split ACs intentionally bypass hysteresis (always returns True).
+        Returns True if emitter should run, False if room target is satisfied within the hysteresis band.
+        """
+        if dev_id not in self.schedule.fancoils:
+            if commit:
+                self._hysteresis_satisfied[dev_id] = False
+            return True
+
+        dev_cfg = self.schedule.get_device_config(dev_id)
+        h_on = float(dev_cfg.get("hysteresis_on", 0.0) or 0.0)
+        h_off = float(dev_cfg.get("hysteresis_off", 0.0) or 0.0)
+        if (h_on <= 0.0 and h_off <= 0.0) or room_temp is None or target_temp is None:
+            if commit:
+                self._hysteresis_satisfied[dev_id] = False
+            return True
+
+        prev = self._hysteresis_demand.get(dev_id)
+        if mode == "cool":
+            if room_temp >= (target_temp + h_on):
+                demand = True
+            elif room_temp <= (target_temp - h_off):
+                demand = False
+            else:
+                demand = prev if prev is not None else (room_temp > target_temp)
+        else:
+            if room_temp <= (target_temp - h_on):
+                demand = True
+            elif room_temp >= (target_temp + h_off):
+                demand = False
+            else:
+                demand = prev if prev is not None else (room_temp < target_temp)
+
+        if commit:
+            self._hysteresis_demand[dev_id] = demand
+            self._hysteresis_satisfied[dev_id] = not demand
+        return demand
+
     async def _sync_wall_thermostat(self, wall_id: str, target_temp: float | None, mode: str) -> None:
-        """Keeps a physical ZB/wall thermostat display aligned with the room's current target."""
+        """Keeps an external/mirror thermostat display aligned without bounce-back false overrides."""
         if target_temp is None or self.dry_run:
             return
         st = self.hass.states.get(wall_id)
         if not st or st.state in ("unknown", "unavailable"):
             return
-        last_sync = self._last_wall_synced.get(wall_id)
-        if last_sync and abs((last_sync.get("temp") or 0.0) - target_temp) < 0.1 and last_sync.get("mode") == mode:
+
+        now_m = time.monotonic()
+        cur_t_raw = st.attributes.get("temperature")
+        try:
+            cur_t = float(cur_t_raw) if cur_t_raw is not None else None
+        except (TypeError, ValueError):
+            cur_t = None
+
+        last_sent = self._last_wall_sync_sent.get(wall_id)
+        # Avoid spamming slow Zigbee thermostats while waiting for ACK of the same target
+        if (
+            last_sent
+            and abs((last_sent.get("temp") or 0.0) - target_temp) < 0.1
+            and (now_m - last_sent.get("ts", 0.0)) < 35.0
+        ):
             return
-        cur_t = st.attributes.get("temperature")
-        if cur_t is None or abs(float(cur_t) - target_temp) >= 0.1:
+
+        if cur_t is None or abs(cur_t - target_temp) >= 0.1:
             await self.hass.services.async_call(
                 "climate", "set_temperature", {"entity_id": wall_id, "temperature": target_temp}
             )
-        self._last_wall_synced[wall_id] = {
-            "mode": st.state,
-            "temp": target_temp,
-            "ts": time.monotonic(),
-        }
+            self._last_wall_sync_sent[wall_id] = {
+                "mode": mode,
+                "temp": target_temp,
+                "ts": time.monotonic(),
+            }
+            self._last_wall_synced[wall_id] = {
+                "mode": st.state,
+                "temp": target_temp,
+                "ts": time.monotonic(),
+            }
 
     # ------------------------------------------------------------------
-    # Manual Override Detection (Device + Room + Physical ZB Wall Thermostats)
+    # Manual Override Detection (Startup Grace, Reconnect Guard, Child Lock & Bounds)
     # ------------------------------------------------------------------
     def _get_effective_override(self, entity_id: str, now_ts: float) -> tuple[dict[str, Any] | None, str | None]:
         """Returns (override_dict, room_id_if_room_override)."""
@@ -1021,7 +1110,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         now_ts: float,
         override_sec: float,
     ) -> None:
-        """Detects manual edits on physical wall thermostats OR any heating thermostat."""
+        """Detects genuine manual edits while ignoring restart/reconnect glitches, child-locked walls & out-of-range tweaks."""
         # Expire elapsed overrides
         for dev_id in list(self._manual_overrides.keys()):
             if now_ts >= self._manual_overrides[dev_id]["until"]:
@@ -1040,13 +1129,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._room_overrides.clear()
             return
 
-        # 1) Check physical/logical wall thermostats assigned to rooms (e.g. ZB thermostats)
+        startup_grace = max(0.0, float(self.cfg.get(CONF_STARTUP_GRACE_SEC, DEFAULT_STARTUP_GRACE_SEC)))
+        in_startup_grace = (now - self._started_at_mono) < startup_grace
+        ov_min_temp = float(self.cfg.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP))
+        ov_max_temp = float(self.cfg.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP))
+
+        # 1) Check external/mirror wall thermostats assigned to rooms
         for room in self.schedule.get_rooms():
             rid = room["id"]
+            display_only = bool(room.get("wall_display_only", False))
             for wt_id in room.get("wall_thermostats", []):
                 st = self.hass.states.get(wt_id)
                 if not st or st.state in ("unknown", "unavailable"):
+                    self._unavailable_entities.add(wt_id)
+                    self._last_wall_observed.pop(wt_id, None)
                     continue
+
                 raw_t = st.attributes.get("temperature")
                 try:
                     cur_temp = float(raw_t) if raw_t is not None else None
@@ -1054,20 +1152,47 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     cur_temp = None
                 cur_mode = st.state
 
-                last_w = self._last_wall_synced.get(wt_id)
-                if last_w is None:
-                    # Initialize baseline without firing false override on first cycle
-                    self._last_wall_synced[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
+                if wt_id in self._unavailable_entities:
+                    self._unavailable_entities.discard(wt_id)
+                    self._reconnected_at[wt_id] = now
+                    self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                     continue
-                if (now - last_w["ts"]) < 15.0:
+
+                last_obs = self._last_wall_observed.get(wt_id)
+                if last_obs is None:
+                    # First observation: record baseline without firing override
+                    self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                     continue
+
+                # Ignore during startup grace, reconnect grace (60s), or Child-Lock display-only mode
+                if in_startup_grace or (now - self._reconnected_at.get(wt_id, -9999.0)) < 60.0 or display_only:
+                    self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
+                    continue
+
+                # Ignore while our own sync command is still settling (45s), OR if value matches what we synced (delayed ACK)
+                last_sent = self._last_wall_sync_sent.get(wt_id)
+                if last_sent is not None:
+                    if (now - last_sent["ts"]) < 45.0:
+                        self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
+                        continue
+                    if (
+                        cur_temp is not None
+                        and last_sent.get("temp") is not None
+                        and abs(cur_temp - last_sent["temp"]) < 0.2
+                        and cur_mode == last_obs.get("mode")
+                    ):
+                        self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
+                        continue
 
                 temp_changed = (
                     cur_temp is not None
-                    and last_w.get("temp") is not None
-                    and abs(cur_temp - last_w["temp"]) >= 0.4
+                    and last_obs.get("temp") is not None
+                    and abs(cur_temp - last_obs["temp"]) >= 0.4
                 )
-                mode_changed = cur_mode in ("heat", "cool", "off") and cur_mode != last_w.get("mode")
+                mode_changed = cur_mode in ("heat", "cool", "off") and cur_mode != last_obs.get("mode")
+
+                # Always update observed baseline to what the device ACTUALLY reported
+                self._last_wall_observed[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
 
                 if temp_changed or mode_changed:
                     if cur_mode == "off":
@@ -1076,6 +1201,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         eff_mode = "cool"
                     else:
                         eff_mode = "heat"
+
+                    # Reject out-of-range tweaks (e.g. accidental 15°C or 30°C twist) and let sync restore schedule
+                    if eff_mode != "off" and cur_temp is not None and (cur_temp < ov_min_temp or cur_temp > ov_max_temp):
+                        self._last_wall_sync_sent.pop(wt_id, None)
+                        self._log_decision("override_rejected_range", {
+                            "entity": wt_id,
+                            "temp": cur_temp,
+                            "min": ov_min_temp,
+                            "max": ov_max_temp,
+                        }, level="warn")
+                        continue
+
                     self._room_overrides[rid] = {
                         "until": now_ts + override_sec,
                         "mode": eff_mode,
@@ -1086,7 +1223,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     for d in room.get("devices", []):
                         self._manual_overrides.pop(d, None)
                         self._last_applied_key.pop(d, None)
-                    self._last_wall_synced[wt_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
                     self._log_decision("room_override_set", {
                         "room": room["name"],
                         "temp": f"{cur_temp}°C" if cur_temp is not None else eff_mode,
@@ -1095,10 +1231,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if self._away_active and eff_mode == "heat" and cur_temp is not None and cur_temp > (ac_away_target + 0.5):
                         self.clear_away_for_today()
 
-        # 2) Check heating devices themselves (fancoils / ACs / generic thermostats)
+        # 2) Check heating/cooling devices themselves (fancoils / ACs)
         for dev_id in all_devices:
             st = self.hass.states.get(dev_id)
             if not st or st.state in ("unknown", "unavailable"):
+                self._unavailable_entities.add(dev_id)
+                continue
+            if dev_id in self._unavailable_entities:
+                self._unavailable_entities.discard(dev_id)
+                self._reconnected_at[dev_id] = now
+                continue
+            if in_startup_grace or (now - self._reconnected_at.get(dev_id, -9999.0)) < 60.0:
                 continue
             if st.state in ("dry", "fan_only"):
                 continue
@@ -1130,6 +1273,20 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if mode_changed or temp_changed:
                 room = self.schedule.get_room_for_device(dev_id)
                 room_temp_target = self._to_room_target(dev_id, cur_temp) if cur_temp is not None else None
+                if (
+                    cur_mode in ("heat", "cool")
+                    and room_temp_target is not None
+                    and (room_temp_target < ov_min_temp or room_temp_target > ov_max_temp)
+                ):
+                    self._last_applied_key.pop(dev_id, None)
+                    self._log_decision("override_rejected_range", {
+                        "entity": dev_id,
+                        "temp": room_temp_target,
+                        "min": ov_min_temp,
+                        "max": ov_max_temp,
+                    }, level="warn")
+                    continue
+
                 if room:
                     self._room_overrides[room["id"]] = {
                         "until": now_ts + override_sec,
@@ -1353,6 +1510,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if fallback not in valid:
                 valid.append(fallback)
         return valid
+
+    def _devices_share_space(self, dev_a: str, dev_b: str) -> bool:
+        """Returns True if two devices are in the same configured Room OR share the same room thermometer."""
+        room_a = self.schedule.get_room_for_device(dev_a)
+        room_b = self.schedule.get_room_for_device(dev_b)
+        if room_a and room_b and room_a["id"] == room_b["id"]:
+            return True
+        sens_a = self.schedule.get_effective_room_temp_sensor(dev_a)
+        sens_b = self.schedule.get_effective_room_temp_sensor(dev_b)
+        return bool(sens_a and sens_b and sens_a == sens_b)
 
     async def _async_set_source_state(
         self,
@@ -1899,16 +2066,26 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     room_target_used = slot["temp"]
 
                 if want_cool:
-                    dev_sp = self._to_device_setpoint(fc, room_target_used)
-                    await self._apply_climate(fc, "cool", dev_sp, f"fc_cool:{slot['slot_key']}:{dev_sp}", force=False, respect_cooling=False)
-                    any_a2w_cool_demand = True
-                    any_fancoil_heating = True
-                    if room:
-                        active_cool_fc_rooms.add(room["id"])
-                        room_active_sources.setdefault(room["id"], []).append(fc)
-                        if room_target_used is not None:
-                            room_active_targets[room["id"]] = room_target_used
+                    fc_room_temp = frost_info.get(fc, {}).get("temp")
+                    hyst_needs_cool = self._eval_hysteresis(fc, room_target_used, fc_room_temp, mode="cool", commit=True)
+                    if hyst_needs_cool:
+                        dev_sp = self._to_device_setpoint(fc, room_target_used)
+                        await self._apply_climate(fc, "cool", dev_sp, f"fc_cool:{slot['slot_key']}:{dev_sp}", force=False, respect_cooling=False)
+                        any_a2w_cool_demand = True
+                        any_fancoil_heating = True
+                        if room:
+                            active_cool_fc_rooms.add(room["id"])
+                            room_active_sources.setdefault(room["id"], []).append(fc)
+                            if room_target_used is not None:
+                                room_active_targets[room["id"]] = room_target_used
+                    else:
+                        await self._apply_climate(fc, "off", None, f"fc_cool_hyst_sat:{slot['slot_key']}", force=False, respect_cooling=False)
+                        if room:
+                            active_cool_fc_rooms.add(room["id"])
+                            if room_target_used is not None:
+                                room_active_targets[room["id"]] = room_target_used
                 else:
+                    self._hysteresis_satisfied[fc] = False
                     await self._apply_climate(fc, "off", None, f"fc_cool_off:{slot['slot_key']}", force=False, respect_cooling=False)
 
             if has_a2w:
@@ -2219,7 +2396,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             else:
                 self._fire_reminder_active = False
 
-            pause_fancoil_for_solar = solar_priority_active and effective_solar_pauses_fancoil and (not any_fc_frost)
+            allowed_pv_acs: set[str] = (
+                set(scheduled_acs[: max(1, self._pure_pv_stage)])
+                if self._pure_pv_active and scheduled_acs
+                else set()
+            )
+            all_scheduled_acs_covered_by_solar = (
+                self._battery_heating_active
+                or (self._pure_pv_active and len(allowed_pv_acs) >= len(scheduled_acs) and len(scheduled_acs) > 0)
+            )
+            pause_fancoil_for_solar = (
+                solar_priority_active
+                and effective_solar_pauses_fancoil
+                and (not any_fc_frost)
+                and all_scheduled_acs_covered_by_solar
+            )
 
             main_buffer_ready = (
                 has_buffer
@@ -2416,11 +2607,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         if self._window_paused.get(d, False):
                             continue
                         ov, _ = self._get_effective_override(d, now_ts)
+                        d_room_t = frost_info.get(d, {}).get("temp")
                         if ov is not None:
-                            if ov["mode"] == "heat":
+                            if ov["mode"] == "heat" and self._eval_hysteresis(d, ov["temp"], d_room_t, mode="heat", commit=False):
                                 demand = True
                                 break
-                        elif slots[d]["on"] or boost_active:
+                        elif boost_active:
+                            b_t = round((slots[d]["temp"] + self._boost_delta) * 2) / 2
+                            if self._eval_hysteresis(d, b_t, d_room_t, mode="heat", commit=False):
+                                demand = True
+                                break
+                        elif slots[d]["on"] and self._eval_hysteresis(d, slots[d]["temp"], d_room_t, mode="heat", commit=False):
                             demand = True
                             break
                 else:
@@ -2518,6 +2715,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             )
             any_water_ready_fc = False
             active_fancoil_rooms: set[str] = set()
+            active_fancoils_list: list[str] = []
+            satisfied_fancoil_rooms: set[str] = set()
+            satisfied_fancoils_list: list[str] = []
             desired_ac_room_targets: dict[str, float] = {}
 
             if fancoils:
@@ -2550,12 +2750,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     room_target_used: float | None = None
 
                     if not fc_water_ready:
+                        self._hysteresis_satisfied[fc] = False
                         await self._apply_climate(fc, "off", None, "fc_hard_off", force=True, respect_cooling=False)
                     elif self._buffer_overheat:
+                        self._hysteresis_satisfied[fc] = False
                         room_target_used = max(slot["temp"], 24.0)
                         await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, room_target_used), "fc_overheat", force=True, respect_cooling=False)
                         fc_heating_this_cycle = True
                     elif is_frost:
+                        self._hysteresis_satisfied[fc] = False
                         room_target_used = frost_temp
                         await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, frost_temp), f"fc_frost:{frost_temp}", force=True, respect_cooling=False)
                         fc_heating_this_cycle = True
@@ -2563,29 +2766,68 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
                     elif not normal_heating_allowed:
                         continue
-                    elif pause_fancoil_for_solar or ac_outranks_hydronic:
+                    elif (
+                        pause_fancoil_for_solar
+                        or ac_outranks_hydronic
+                        or (
+                            solar_priority_active
+                            and effective_solar_pauses_fancoil
+                            and not is_frost
+                            and self._pure_pv_active
+                            and any(self._devices_share_space(fc, pv_ac) for pv_ac in allowed_pv_acs)
+                        )
+                    ):
                         await self._apply_climate(fc, "off", None, "fc_solar_pause", force=True, respect_cooling=False)
                     elif ov is not None:
                         room_target_used = ov["temp"]
-                        dev_sp = self._to_device_setpoint(fc, room_target_used) if ov["mode"] == "heat" else None
-                        restore_key = f"fc_manual:{ov['set_at']}:{ov['mode']}:{dev_sp}"
-                        await self._apply_climate(fc, ov["mode"], dev_sp, restore_key, force=just_became_ready, respect_cooling=False)
-                        fc_heating_this_cycle = ov["mode"] == "heat"
+                        fc_room_t = frost_info.get(fc, {}).get("temp")
+                        if ov["mode"] == "heat" and not self._eval_hysteresis(fc, room_target_used, fc_room_t, mode="heat", commit=True):
+                            await self._apply_climate(fc, "off", None, f"fc_hyst_sat:ov:{ov['set_at']}", force=just_became_ready, respect_cooling=False)
+                            satisfied_fancoils_list.append(fc)
+                            if room:
+                                satisfied_fancoil_rooms.add(room["id"])
+                                if room_target_used is not None:
+                                    room_active_targets[room["id"]] = room_target_used
+                        else:
+                            if ov["mode"] != "heat":
+                                self._hysteresis_satisfied[fc] = False
+                            dev_sp = self._to_device_setpoint(fc, room_target_used) if ov["mode"] == "heat" else None
+                            restore_key = f"fc_manual:{ov['set_at']}:{ov['mode']}:{dev_sp}"
+                            await self._apply_climate(fc, ov["mode"], dev_sp, restore_key, force=just_became_ready, respect_cooling=False)
+                            fc_heating_this_cycle = ov["mode"] == "heat"
                     elif boost_active:
                         room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
-                        dev_sp = self._to_device_setpoint(fc, room_target_used)
-                        await self._apply_climate(fc, "heat", dev_sp, f"fc_boost:{dev_sp}", force=just_became_ready, respect_cooling=False)
-                        fc_heating_this_cycle = True
+                        fc_room_t = frost_info.get(fc, {}).get("temp")
+                        if not self._eval_hysteresis(fc, room_target_used, fc_room_t, mode="heat", commit=True):
+                            await self._apply_climate(fc, "off", None, f"fc_hyst_sat:boost:{room_target_used}", force=just_became_ready, respect_cooling=False)
+                            satisfied_fancoils_list.append(fc)
+                            if room:
+                                satisfied_fancoil_rooms.add(room["id"])
+                                room_active_targets[room["id"]] = room_target_used
+                        else:
+                            dev_sp = self._to_device_setpoint(fc, room_target_used)
+                            await self._apply_climate(fc, "heat", dev_sp, f"fc_boost:{dev_sp}", force=just_became_ready, respect_cooling=False)
+                            fc_heating_this_cycle = True
                     elif slot["on"]:
                         room_target_used = slot["temp"]
-                        dev_sp = self._to_device_setpoint(fc, room_target_used)
-                        await self._apply_climate(fc, "heat", dev_sp, f"fc_sched:{slot['slot_key']}:{dev_sp}", force=just_became_ready, respect_cooling=False)
-                        fc_heating_this_cycle = True
+                        fc_room_t = frost_info.get(fc, {}).get("temp")
+                        if not self._eval_hysteresis(fc, room_target_used, fc_room_t, mode="heat", commit=True):
+                            await self._apply_climate(fc, "off", None, f"fc_hyst_sat:{slot['slot_key']}", force=just_became_ready, respect_cooling=False)
+                            satisfied_fancoils_list.append(fc)
+                            if room:
+                                satisfied_fancoil_rooms.add(room["id"])
+                                room_active_targets[room["id"]] = room_target_used
+                        else:
+                            dev_sp = self._to_device_setpoint(fc, room_target_used)
+                            await self._apply_climate(fc, "heat", dev_sp, f"fc_sched:{slot['slot_key']}:{dev_sp}", force=just_became_ready, respect_cooling=False)
+                            fc_heating_this_cycle = True
                     else:
+                        self._hysteresis_satisfied[fc] = False
                         await self._apply_climate(fc, "off", None, f"fc_sched_off:{slot['slot_key']}", force=just_became_ready, respect_cooling=False)
 
                     if fc_heating_this_cycle:
                         any_fancoil_heating = True
+                        active_fancoils_list.append(fc)
                         if room:
                             active_fancoil_rooms.add(room["id"])
                             room_active_sources.setdefault(room["id"], []).append(fc)
@@ -2593,11 +2835,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                                 room_active_targets[room["id"]] = room_target_used
 
             ac_mode_group = MODE_STANDBY
-            allowed_pv_acs: set[str] = set()
             hydronic_carrying_load = (
-                (any_water_ready_fc and any_fancoil_heating)
+                (any_water_ready_fc and (any_fancoil_heating or bool(satisfied_fancoils_list)))
                 or (not fancoils and (any(circuit_demands.values()) or a2w_active_now or gas_active_now))
             )
+            has_other_heating_subsystems = bool(has_buffer or has_a2w or has_gas)
             hydronic_mode_name = (
                 MODE_A2W_HEATING
                 if active_hydronic_source == "a2w" and a2w_active_now
@@ -2629,7 +2871,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             elif self._pure_pv_active:
                 ac_mode_group = MODE_PURE_PV
                 self._min_temp_active = False
-                allowed_pv_acs = set(scheduled_acs[: max(1, self._pure_pv_stage)])
             elif self._battery_heating_active:
                 ac_mode_group = MODE_BATTERY
                 self._min_temp_active = False
@@ -2643,16 +2884,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 ac_mode_group = MODE_AWAY_ECO
                 self._min_temp_active = False
             elif has_acs and acs:
-                if is_mild_outside:
+                # No alternative heat source is carrying the load -> NEVER switch scheduled ACs OFF/ON!
+                # Keep them continuously in heat mode so their inverters modulate smoothly.
+                if is_mild_outside or not has_other_heating_subsystems:
                     ac_mode_group = MODE_BIVALENT_COMFORT
                     self._min_temp_active = False
                 else:
-                    if indoor_temp is not None:
-                        if not self._min_temp_active and indoor_temp < indoor_min_temp:
-                            self._min_temp_active = True
-                        elif self._min_temp_active and indoor_temp >= (indoor_min_temp + 0.8):
-                            self._min_temp_active = False
-                    ac_mode_group = MODE_MIN_TEMP_FALLBACK if self._min_temp_active else MODE_STANDBY
+                    self._min_temp_active = True
+                    ac_mode_group = MODE_MIN_TEMP_FALLBACK
             else:
                 ac_mode_group = MODE_STANDBY
 
@@ -2668,7 +2907,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 win_paused = self._window_paused.get(ac, False)
                 ov, ov_room_id = self._get_effective_override(ac, now_ts)
                 room = self.schedule.get_room_for_device(ac)
-                fc_active_in_same_room = bool(room and room["id"] in active_fancoil_rooms)
+                fc_active_in_same_room = bool(
+                    (room and (room["id"] in active_fancoil_rooms or room["id"] in satisfied_fancoil_rooms))
+                    or any(self._devices_share_space(fc, ac) for fc in active_fancoils_list)
+                    or any(self._devices_share_space(fc, ac) for fc in satisfied_fancoils_list)
+                )
 
                 ac_room_sensor = self.schedule.get_effective_room_temp_sensor(ac)
                 fc_handles_same_room_frost = (
@@ -2702,12 +2945,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif not normal_heating_allowed:
                     continue
                 elif fc_active_in_same_room and not (boost_active and boost_dual_source):
+                    # Alternative heat source (fancoil) IS actively heating this room -> AC can turn off cleanly
                     want_on = False
                     cmd_key = "ac_yield_to_room_fancoil"
                 elif ov is not None:
-                    if ov_room_id is None or ac_mode_group in (
+                    if ov_room_id is None or not hydronic_carrying_load or ac_mode_group in (
                         MODE_PURE_PV, MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK,
-                        MODE_AWAY_ECO, MODE_BOOST, MODE_STANDBY
+                        MODE_AWAY_ECO, MODE_BOOST, MODE_A2W_PV_BUFFER, MODE_STANDBY
                     ):
                         want_on = ov["mode"] == "heat"
                         room_target_used = ov["temp"]
@@ -2724,10 +2968,19 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         want_on = True
                         room_target_used = slot["temp"]
                         cmd_key = f"ac_pv:{slot['slot_key']}"
+                    elif slot["on"] and not hydronic_carrying_load:
+                        # No alternative heat source available -> do NOT shut off remaining scheduled ACs!
+                        want_on = True
+                        room_target_used = (
+                            slot["temp"]
+                            if (is_mild_outside or not has_other_heating_subsystems)
+                            else min(slot["temp"], indoor_min_temp)
+                        )
+                        cmd_key = f"ac_pv_cont:{room_target_used}:{slot['slot_key']}"
                     else:
                         want_on = False
                         cmd_key = f"ac_pv_off:{slot['slot_key']}"
-                elif ac_mode_group in (MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK):
+                elif ac_mode_group in (MODE_BATTERY, MODE_BIVALENT_COMFORT):
                     if slot["on"]:
                         want_on = True
                         room_target_used = slot["temp"]
@@ -2735,6 +2988,27 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         want_on = False
                         cmd_key = f"ac_sched_off:{slot['slot_key']}"
+                elif ac_mode_group == MODE_MIN_TEMP_FALLBACK:
+                    if slot["on"]:
+                        # Keep AC continuously ON at min(schedule, indoor_min_temp) — no bang-bang OFF/ON cycling!
+                        want_on = True
+                        room_target_used = min(slot["temp"], indoor_min_temp)
+                        cmd_key = f"ac_min_fallback:{room_target_used}:{slot['slot_key']}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_sched_off:{slot['slot_key']}"
+                elif ac_mode_group == MODE_A2W_PV_BUFFER:
+                    if slot["on"] and not hydronic_carrying_load:
+                        want_on = True
+                        room_target_used = (
+                            slot["temp"]
+                            if is_mild_outside
+                            else min(slot["temp"], indoor_min_temp)
+                        )
+                        cmd_key = f"ac_a2w_pv_cont:{room_target_used}:{slot['slot_key']}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_a2w_pv_off:{slot['slot_key']}"
                 elif ac_mode_group == MODE_AWAY_ECO:
                     if slot["is_vacation"]:
                         want_on = slot["on"]
@@ -2948,6 +3222,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else bool(st and st.state == "cool")
                 ),
                 "can_cool": bool(device_config.get("can_cool", device_config.get("type") == "ac")),
+                "hysteresis_on": float(device_config.get("hysteresis_on", 0.0) or 0.0),
+                "hysteresis_off": float(device_config.get("hysteresis_off", 0.0) or 0.0),
+                "hysteresis_satisfied": bool(self._hysteresis_satisfied.get(dev_id, False)),
+                "is_generic_thermostat": self._is_generic_thermostat(dev_id),
                 "current_target": st.attributes.get("temperature") if st else None,
                 "fan_mode": st.attributes.get("fan_mode") if st else None,
                 "temp_offset": static_off,
@@ -3024,6 +3302,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "active_heat_source_names": [devices_live[d]["friendly_name"] for d in active_srcs if d in devices_live],
                 "devices": list(room.get("devices", [])),
                 "wall_thermostats": list(room.get("wall_thermostats", [])),
+                "wall_display_only": bool(room.get("wall_display_only", False)),
                 "manual_override_active": rov_active,
                 "manual_override_remaining_min": rov_rem,
                 "manual_override_source": rov.get("source") if rov_active else None,
@@ -3081,6 +3360,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "fancoil_active": fancoil_active,
             "frost_any_active": any(v.get("frost") for v in frost_info.values()),
             "manual_override_count": override_total,
+            "startup_grace_active": (time.monotonic() - self._started_at_mono) < max(0.0, float(self.cfg.get(CONF_STARTUP_GRACE_SEC, DEFAULT_STARTUP_GRACE_SEC))),
             "buffer_temp": buffer_temp,
             "return_temp": return_temp,
             "indoor_temp": indoor_temp,

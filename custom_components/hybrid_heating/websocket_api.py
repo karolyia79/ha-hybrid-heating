@@ -162,7 +162,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_RESTORE_LEGACY_ON_PAUSE, CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION,
         CONF_NIGHT_FAN_ENABLED, CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED,
         CONF_FIRE_REMINDER_MUTE_SOLAR, CONF_FIRE_REMINDER_DYING_FIRE,
-        CONF_A2W_COOLING_ENABLED, CONF_AUTO_SUMMER_COOLING,
+        CONF_A2W_COOLING_ENABLED, CONF_AUTO_SUMMER_COOLING, CONF_CLEAR_OVERRIDES_ON_RESTART,
     ]
     for k in bool_keys:
         if k in raw:
@@ -224,6 +224,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_GAS_BUFFER_MIN: (30.0, 70.0),
         CONF_GAS_BUFFER_MAX: (35.0, 80.0),
         CONF_COOLING_OUTDOOR_START: (18.0, 35.0),
+        CONF_OVERRIDE_MIN_TEMP: (16.0, 22.0),
+        CONF_OVERRIDE_MAX_TEMP: (20.0, 30.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -245,6 +247,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_WINDOW_DELAY_SEC: (0, 600),
         CONF_WINDOW_CLOSE_DELAY_SEC: (0, 600),
         CONF_MANUAL_OVERRIDE_MIN: (0, 480),
+        CONF_STARTUP_GRACE_SEC: (0, 600),
         CONF_NIGHT_FAN_START_HOUR: (0, 23),
         CONF_NIGHT_FAN_END_HOUR: (0, 23),
         CONF_BOOST_MINUTES: (10, 240),
@@ -269,6 +272,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
     if subs[CONF_HAS_GAS]:
         if float(out.get(CONF_GAS_BUFFER_MIN, DEFAULT_GAS_BUFFER_MIN)) >= float(out.get(CONF_GAS_BUFFER_MAX, DEFAULT_GAS_BUFFER_MAX)):
             return out, "gas_min_must_be_lower"
+    if float(out.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP)) >= float(out.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP)):
+        return out, "override_min_must_be_lower"
 
     return out, None
 

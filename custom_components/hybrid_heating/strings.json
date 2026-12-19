@@ -7,7 +7,8 @@
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
       "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
       "solar_stop_must_be_lower": "Solar thermal stop ΔT must be lower than start ΔT.",
-      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp."
+      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp.",
+      "override_min_must_be_lower": "Override minimum temperature must be lower than maximum temperature."
     },
     "step": {
       "user": {
@@ -186,7 +187,11 @@
           "heating_priority_mild": "Heating source priority (mild weather, above bivalent)",
           "heating_priority_cold": "Heating source priority (cold weather, below bivalent)",
           "auto_summer_cooling": "Automatically activate summer HVAC cooling",
-          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)"
+          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)",
+          "startup_grace_sec": "Startup grace window for external thermostats (s)",
+          "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
+          "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
+          "manual_override_max_temp": "Manual override maximum accepted temp (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -243,7 +248,11 @@
           "heating_priority_mild": "Order of non-solar heat sources when outdoor temperature is at or above the bivalent threshold.",
           "heating_priority_cold": "Order of heat sources when outdoor temperature drops below the bivalent threshold.",
           "auto_summer_cooling": "When enabled and the Summer schedule is active, automatically switches to active HVAC cooling above the outdoor threshold.",
-          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis)."
+          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis).",
+          "startup_grace_sec": "Seconds after HA start/reload during which stale wall-thermostat or device states are synced to the schedule instead of triggering false 120-min overrides.",
+          "clear_overrides_on_restart": "Prevents old/stuck manual overrides from surviving a Home Assistant restart (recommended ON).",
+          "manual_override_min_temp": "Lowest manual setpoint accepted from an external thermostat (lower accidental twists e.g. 15 °C are rejected and restored to schedule).",
+          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule)."
         }
       }
     }
@@ -253,7 +262,8 @@
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
       "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
       "solar_stop_must_be_lower": "Solar thermal stop ΔT must be lower than start ΔT.",
-      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp."
+      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp.",
+      "override_min_must_be_lower": "Override minimum temperature must be lower than maximum temperature."
     },
     "step": {
       "init": {
@@ -432,7 +442,11 @@
           "heating_priority_mild": "Heating source priority (mild weather, above bivalent)",
           "heating_priority_cold": "Heating source priority (cold weather, below bivalent)",
           "auto_summer_cooling": "Automatically activate summer HVAC cooling",
-          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)"
+          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)",
+          "startup_grace_sec": "Startup grace window for external thermostats (s)",
+          "clear_overrides_on_restart": "Clear saved manual overrides on HA restart",
+          "manual_override_min_temp": "Manual override minimum accepted temp (°C)",
+          "manual_override_max_temp": "Manual override maximum accepted temp (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -489,7 +503,11 @@
           "heating_priority_mild": "Order of non-solar heat sources when outdoor temperature is at or above the bivalent threshold.",
           "heating_priority_cold": "Order of heat sources when outdoor temperature drops below the bivalent threshold.",
           "auto_summer_cooling": "When enabled and the Summer schedule is active, automatically switches to active HVAC cooling above the outdoor threshold.",
-          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis)."
+          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis).",
+          "startup_grace_sec": "Seconds after HA start/reload during which stale wall-thermostat or device states are synced to the schedule instead of triggering false 120-min overrides.",
+          "clear_overrides_on_restart": "Prevents old/stuck manual overrides from surviving a Home Assistant restart (recommended ON).",
+          "manual_override_min_temp": "Lowest manual setpoint accepted from an external thermostat (lower accidental twists e.g. 15 °C are rejected and restored to schedule).",
+          "manual_override_max_temp": "Highest manual setpoint accepted from an external thermostat (higher accidental twists e.g. 30 °C are rejected and restored to schedule)."
         }
       }
     }

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.6.0"
+VERSION = "1.6.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -142,6 +142,10 @@ CONF_PUMP_ANTISEIZE = "pump_antiseize_enabled"
 CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"
 CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"
 CONF_MANUAL_OVERRIDE_MIN = "manual_override_minutes"
+CONF_STARTUP_GRACE_SEC = "startup_grace_sec"
+CONF_CLEAR_OVERRIDES_ON_RESTART = "clear_overrides_on_restart"
+CONF_OVERRIDE_MIN_TEMP = "manual_override_min_temp"
+CONF_OVERRIDE_MAX_TEMP = "manual_override_max_temp"
 
 # Comfort & Calibration: Dynamic AC calibration, Night fan, Boost, Fire reminder
 CONF_DYNAMIC_AC_CALIBRATION = "dynamic_ac_calibration"
@@ -189,6 +193,10 @@ DEFAULT_SUMMER_CUTOFF = 18.0
 DEFAULT_WINDOW_OPEN_DELAY_SEC = 30
 DEFAULT_WINDOW_CLOSE_DELAY_SEC = 10
 DEFAULT_MANUAL_OVERRIDE_MIN = 120
+DEFAULT_STARTUP_GRACE_SEC = 120
+DEFAULT_CLEAR_OVERRIDES_ON_RESTART = True
+DEFAULT_OVERRIDE_MIN_TEMP = 17.0
+DEFAULT_OVERRIDE_MAX_TEMP = 26.0
 DEFAULT_NIGHT_FAN_START_HOUR = 21
 DEFAULT_NIGHT_FAN_END_HOUR = 7
 DEFAULT_NIGHT_FAN_MODE = "quiet"
@@ -317,6 +325,42 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.6.2",
+            "title_hu": "Külső termosztát újraindulás-védelem, gyerekzár és eszközönkénti hiszterézis",
+            "title_en": "External Thermostat Restart Guard, Child Lock & Smart Per-Device Hysteresis",
+            "changes_hu": [
+                "Indulási türelmi ablak (alapból 120 mp) és visszacsatlakozás-védelem (60 mp): HA újraindítás vagy Zigbee/Wi-Fi megszakadás után a beragadt/régi termosztát-értékek többé nem hoznak létre hamis 120 perces felülbírálást.",
+                "Visszapattanás-mentes külső termosztát-szinkron: csak a ténylegesen beolvasott állapothoz képesti valós elmozdulást tekinti kézi tekerésnek, 45 mp-es Zigbee nyugta-várakozással.",
+                "Szobánkénti 'Csak kijelző (Gyerekzár)' opció a Helyiségek táblában, elfogadható kézi hőfok-sáv (alapból 17–26 °C) és automatikus régi override-törlés újraindításkor.",
+                "Eszközönkénti aszimmetrikus hiszterézis (Bekapcs. / Kikapcs. ΔT) kizárólag ott, ahol szakmailag értelme van: külső szobahőmérővel rendelkező vizes hőleadóknál (radiátor, padlófűtés, fancoil), beépített generic_thermostat figyelmeztetéssel; inverteres split klímákon szándékosan tiltva (ott az Eltolás + Dinamikus kalibráció marad)."
+            ],
+            "changes_en": [
+                "Startup grace window (default 120s) and reconnect guard (60s): stale thermostat values after HA restarts or Zigbee/Wi-Fi drops can no longer trigger false 120-min overrides.",
+                "Bounce-back-proof wall thermostat sync: compares against actual observed device state with a 45s settle window so delayed Zigbee ACKs never self-trigger overrides.",
+                "Per-room 'Display Only (Child Lock)' option, valid manual override temperature bounds (default 17–26 °C), and option to clear stale overrides on restart.",
+                "Per-device asymmetric hysteresis (Turn-on / Turn-off ΔT) enabled ONLY where thermally meaningful: hydronic emitters (radiators, underfloor, fancoils) with a room thermometer, with built-in generic_thermostat double-hysteresis warnings; intentionally disabled on inverter split ACs (which use Offset + Dynamic Calibration)."
+            ]
+        },
+        {
+            "version": "1.6.1",
+            "title_hu": "Klíma ki-be kapcsolgatás megszüntetése tartalék hőforrás hiányában",
+            "title_en": "Fix: Never Turn Off Scheduled ACs Without an Alternative Heat Source",
+            "changes_hu": [
+                "Kritikus javítás: a vezérlő többé nem kapcsolja ki a naptár szerint bekapcsolt klímákat, ha nincs másik aktív/elérhető hőforrás (pl. hideg a puffer, nincs gáz vagy A2W).",
+                "Részleges Direkt PV fokozatnál (pl. 3 klímából 2-re elég a napelem) hideg puffernél a maradék klíma is fűtésben marad, nem kapcsolgat ki-be felhősödéskor; meleg puffernél csak a PV-vel fedett helyiségek fancoilja szünetel, a többi a pufferről megy.",
+                "Bivalens pont alatt (fagyban), más hőforrás hiányában a klímák folyamatosan fűtés módban maradnak a belső minimum hőfokon (sima inverteres moduláció), a 20,0–20,8 °C közötti ki-be kapcsolgatás helyett.",
+                "Azonos helyiség felismerése szobahőmérő-egyezés alapján is (akkor is, ha nincs külön Helyiség felvéve).",
+                "A2W PV puffer-tárolás közben sem kapcsolja le a helyiségeket fűtő klímákat."
+            ],
+            "changes_en": [
+                "Critical fix: scheduled-ON ACs are no longer turned OFF when no alternative heat source (warm buffer + fancoil, A2W, or gas) is available to take over.",
+                "Under partial Direct PV staging (e.g. 2 of 3 ACs covered), remaining ACs stay ON continuously when the buffer is cold instead of cycling with clouds; when the buffer is warm, only PV-covered rooms pause their fancoils while uncovered rooms keep heating from the buffer.",
+                "Below the outdoor bivalent point with no other heat source, ACs stay continuously ON in heat mode at min(schedule, indoor_min_temp) for smooth inverter modulation instead of ON/OFF bang-bang cycling.",
+                "Same-room fancoil/AC pairing now also matches via shared external room thermometer even without an explicit Room entry.",
+                "Fixed A2W PV buffer pre-heating turning off scheduled ACs when hydronic emitters are not heating the rooms."
+            ]
+        },
         {
             "version": "1.6.0",
             "title_hu": "Napkollektor, A2W hőszivattyú, gázkazán, egyedi tartályok és nyári HVAC hűtés",

@@ -205,7 +205,10 @@
     "circuit_isolated_cooling": "ELZÁRVA (Csak fűtési kör)",
     "coupling_main_buffer": "Közös fő puffer",
     "coupling_own_buffer": "Saját tartály",
-    "coupling_direct": "Közvetlen"
+    "coupling_direct": "Közvetlen",
+    "startup_grace_badge": "Indulási védelem (Szinkron)",
+    "room_child_lock_badge": "Csak kijelző (Gyerekzár)",
+    "prot_hyst_satisfied": "Hőfok elérve (Hiszterézis)"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -293,7 +296,18 @@
     "col_can_cool": "Hűthet",
     "room_humidity_sensor": "Szoba páratartalom (harmatponthoz)",
     "circuit_allow_cooling": "Nyári hűtés engedélyezve",
-    "circuits_cooling_hint": "Radiátoros köröknél hagyd kikapcsolva a 'Nyári hűtés engedélyezve' pipát — nyári hűtésnél a vezérlő automatikusan elzárja a kör leválasztó szelepét/reléjét!"
+    "circuits_cooling_hint": "Radiátoros köröknél hagyd kikapcsolva a 'Nyári hűtés engedélyezve' pipát — nyári hűtésnél a vezérlő automatikusan elzárja a kör leválasztó szelepét/reléjét!",
+    "col_hysteresis": "Hiszterézis (Be / Ki °C)",
+    "hyst_warning_title": "Hiszterézis figyelmeztetés (csak ott állítható, ahol van értelme)",
+    "hyst_warning_body": "0 / 0 °C értéknél az eszköz saját termosztátja szabályoz. Nagy hőtehetetlenségű vizes hőleadóknál (külső szobahőmérővel) hasznos: pl. Radiátor / padlófűtés: Be 0,5 °C / Ki 0,0 °C (a célhőfoknál lezár, így nem túlfűt); Fali termosztátos fancoil: 0,3 / 0,3 °C. Home Assistant generic_thermostat esetén már van saját hiszterézise — hagyd 0 / 0 °C-on a dupla szabályozás elkerülésére! Inverteres split klímákon szándékosan tiltva van: a ki-be kapcsolgatás rontja a COP-ot és koptatja a kompresszort (helyette az Eltolás + Dinamikus klíma-kalibráció való rá).",
+    "hyst_ac_disabled": "Inverteres klíma (Eltolás + Dyn)",
+    "hyst_ac_disabled_tip": "Inverteres split klímán szándékosan tiltva a kompresszor védelme érdekében; használd az Eltolás + Dinamikus kalibrációt.",
+    "hyst_need_sensor": "Külső szobahőmérő kell",
+    "hyst_generic_warn": "generic_thermostat: már van saját hiszterézise — dupla szabályozás ellen hagyd 0/0-n!",
+    "hyst_on_lbl": "Be",
+    "hyst_off_lbl": "Ki",
+    "room_wall_display_only": "Csak kijelző (Gyerekzár)",
+    "room_wall_display_only_hint": "A külső termosztát kijelzője mutatja a szoba célhőfokát, de a gombok/tekerő elállítása NEM írja felül a szobát."
   },
   "help": {
     "title": "A rendszer működése",
@@ -496,7 +510,12 @@
     "prio_cold_gas_buffer_a2w_ac": "Gáz → Meleg puffer → A2W → Split klíma",
     "prio_cold_a2w_gas_buffer_ac": "A2W → Gáz → Meleg puffer → Split klíma",
     "err_solar_stop_must_be_lower": "A napkollektor leállási ΔT kisebb legyen az indításinál.",
-    "err_gas_min_must_be_lower": "A gáz puffer minimum hőfok kisebb legyen a maximumnál."
+    "err_gas_min_must_be_lower": "A gáz puffer minimum hőfok kisebb legyen a maximumnál.",
+    "startup_grace_sec": "Indulási türelmi ablak külső termosztátokhoz (mp)",
+    "clear_overrides_on_restart": "Régi kézi felülbírálások törlése HA újraindításkor",
+    "manual_override_min_temp": "Kézi felülbírálás minimum hőfok (°C)",
+    "manual_override_max_temp": "Kézi felülbírálás maximum hőfok (°C)",
+    "err_override_min_must_be_lower": "A felülbírálási minimum hőfok kisebb legyen a maximumnál."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -542,7 +561,8 @@
     "solar_thermal_pump_on": "Napkollektor szivattyú BE (ΔT {delta}°C)",
     "solar_thermal_pump_off": "Napkollektor szivattyú KI (ΔT {delta}°C)",
     "dew_point_guard_triggered": "A2W HARMATPONT-VÉDELEM: előremenő {flow}°C < határ {limit}°C → A2W hűtés szünetel",
-    "dew_point_guard_cleared": "A2W harmatpont-védelem feloldva (előremenő {flow}°C)"
+    "dew_point_guard_cleared": "A2W harmatpont-védelem feloldva (előremenő {flow}°C)",
+    "override_rejected_range": "Tartományon kívüli kézi tekerés elutasítva: {entity} ({temp}°C; engedélyezett: {min}–{max}°C)"
   },
   "release": {
     "title": "Verzió és kiadási információk",

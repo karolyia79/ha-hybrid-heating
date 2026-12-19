@@ -108,6 +108,8 @@ class ScheduleManager:
                     "enabled",
                     "priority",
                     "temp_offset",
+                    "hysteresis_on",
+                    "hysteresis_off",
                     "can_cool",
                     "room_temp_sensor",
                     "window_sensors",
@@ -184,6 +186,7 @@ class ScheduleManager:
                 "name": str(r.get("name") or f"Room {idx + 1}").strip() or f"Room {idx + 1}",
                 "room_temp_sensor": str(r.get("room_temp_sensor") or "").strip(),
                 "room_humidity_sensor": str(r.get("room_humidity_sensor") or "").strip(),
+                "wall_display_only": bool(r.get("wall_display_only", False)),
                 "devices": devs,
                 "wall_thermostats": walls,
             })
@@ -374,11 +377,27 @@ class ScheduleManager:
                 raw_offset = 0.0
             temp_offset = max(-5.0, min(5.0, round(raw_offset * 2) / 2))
 
+            if dev_type == "fancoil":
+                try:
+                    h_on = round(max(0.0, min(3.0, float(existing.get("hysteresis_on", 0.0) or 0.0))), 1)
+                except (TypeError, ValueError):
+                    h_on = 0.0
+                try:
+                    h_off = round(max(0.0, min(3.0, float(existing.get("hysteresis_off", 0.0) or 0.0))), 1)
+                except (TypeError, ValueError):
+                    h_off = 0.0
+            else:
+                # Inverter split ACs intentionally do not use bang-bang hysteresis
+                h_on = 0.0
+                h_off = 0.0
+
             devices[entity_id] = {
                 "type": dev_type,
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
                 "temp_offset": temp_offset,
+                "hysteresis_on": h_on,
+                "hysteresis_off": h_off,
                 "can_cool": bool(existing.get("can_cool", dev_type == "ac")),
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
@@ -556,6 +575,8 @@ class ScheduleManager:
             "enabled": True,
             "priority": 1,
             "temp_offset": 0.0,
+            "hysteresis_on": 0.0,
+            "hysteresis_off": 0.0,
             "can_cool": entity_id in self.acs,
             "room_temp_sensor": "",
             "window_sensors": [],

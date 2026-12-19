@@ -28,7 +28,8 @@ Multilanguage, modular Home Assistant custom integration for automating hybrid h
   * Direct PV & battery priority, window delays, night fan mode, 120-minute room overrides, and virtual room thermostats all work in both **Heat** and **Cool** modes.
 * **Rooms / Zones, External Thermostats & Virtual Room Climates:**
   * Group multiple heat/cool sources in the same room and optionally bind any external or mirrored `climate` entities (Zigbee, Wi-Fi, ESPHome, `generic_thermostat`, etc.).
-  * 120-minute room-level manual override with seamless heat-source handoff and native Home Assistant `climate` entities (`heat` / `cool` / `off`) per room.
+  * 120-minute room-level manual override with startup/reconnect grace protection, bounce-back-proof thermostat sync, per-room **Display Only (Child Lock)** mode, configurable valid override temperature bounds (`17–26 °C`), seamless heat-source handoff, and native Home Assistant `climate` entities (`heat` / `cool` / `off`) per room.
+  * Optional per-device asymmetric hysteresis (Turn-on / Turn-off `ΔT`) enabled exclusively on hydronic emitters with a room thermometer (with `generic_thermostat` double-hysteresis warnings and intentional lock-out on inverter split ACs).
 * **Independent Per-Device 1–4 Week Schedules & Self-Learning Recorder:**
   * Separate Winter & Summer profiles, 7 individual days, per-hour ON/OFF + uncapped target temp, special days, custom 24h templates, JSON backup/restore, and a background **Self-Learning Schedule Recorder** (1 day up to 4 weeks or 24h template).
 * **Protections, Calibration & Comfort:**
