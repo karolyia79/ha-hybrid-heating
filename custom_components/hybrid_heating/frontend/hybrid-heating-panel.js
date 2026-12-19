@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.5.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.6.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -102,7 +102,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.5.2";
+    return this._data?.version || this._panel?.config?.version || "1.6.0";
   }
 
   _hasActiveInputFocus() {
@@ -282,6 +282,14 @@ class HybridHeatingPanel extends HTMLElement {
       this._showToast(this.t("settings.err_soc_stop_must_be_lower"));
       return;
     }
+    if (c.has_solar_thermal && Number(c.solar_thermal_stop_delta ?? 2) >= Number(c.solar_thermal_start_delta ?? 6)) {
+      this._showToast(this.t("settings.err_solar_stop_must_be_lower"));
+      return;
+    }
+    if (c.has_gas_boiler && Number(c.gas_buffer_min_temp ?? 45) >= Number(c.gas_buffer_max_temp ?? 55)) {
+      this._showToast(this.t("settings.err_gas_min_must_be_lower"));
+      return;
+    }
     if (Number(c.frost_protection_temp ?? 16) < 16) {
       this._showToast(this.t("settings.err_frost_min_16"));
       return;
@@ -302,6 +310,10 @@ class HybridHeatingPanel extends HTMLElement {
     } catch (err) {
       const msg = err?.message === "soc_stop_must_be_lower"
         ? this.t("settings.err_soc_stop_must_be_lower")
+        : err?.message === "solar_stop_must_be_lower"
+        ? this.t("settings.err_solar_stop_must_be_lower")
+        : err?.message === "gas_min_must_be_lower"
+        ? this.t("settings.err_gas_min_must_be_lower")
         : err?.message === "frost_min_16"
         ? this.t("settings.err_frost_min_16")
         : (err?.message || String(err));
@@ -727,6 +739,7 @@ class HybridHeatingPanel extends HTMLElement {
           <span>${esc(this.t("app_title"))}</span>
           <button class="ver-btn" id="btn-version-info" title="${esc(this.t("release.title"))}">v${esc(ver)}</button>
           <span class="badge">${esc(modeLabel)}</span>
+          ${status.cooling_mode_active ? `<span class="badge badge-info">❄ ${esc(this.t("live.cooling_mode_badge"))}</span>` : ""}
           ${status.dry_run ? `<span class="badge badge-warn">${esc(this.t("live.dry_run_badge"))}</span>` : ""}
           ${learningActive ? `<span class="badge badge-purple">● REC</span>` : ""}
         </h1>
@@ -735,6 +748,11 @@ class HybridHeatingPanel extends HTMLElement {
             ${esc(this.t("buttons.automation", { state: status.automation_enabled ? this.t("on") : this.t("off") }))}
           </button>
           ${status.automation_enabled ? `
+            <select id="sel-top-control-mode" style="background:rgba(0,0,0,0.22);color:#fff;border-color:rgba(255,255,255,0.35);font-weight:600">
+              <option value="automatic" ${status.control_mode === "automatic" ? "selected" : ""}>${esc(this.t("buttons.mode_auto"))}</option>
+              <option value="comfort" ${status.control_mode === "comfort" ? "selected" : ""}>${esc(this.t("buttons.mode_comfort"))}</option>
+              <option value="cooling" ${status.control_mode === "cooling" ? "selected" : ""}>❄ ${esc(this.t("buttons.mode_cooling"))}</option>
+            </select>
             <button class="btn ${status.boost_active ? "btn-warn" : "btn-primary"}" id="btn-boost">
               ${esc(status.boost_active
                 ? this.t("buttons.boost_cancel", { min: status.boost_remaining_min })
@@ -917,12 +935,53 @@ class HybridHeatingPanel extends HTMLElement {
           ${(s.legacy_taken_over_count || 0) > 0 ? `<span class="badge badge-info">${esc(this.t("live.legacy_badge", { count: s.legacy_taken_over_count }))}</span>` : ""}
           ${(s.manual_override_count || 0) > 0 ? `<span class="badge badge-purple">${esc(this.t("live.override_badge", { count: s.manual_override_count }))}</span>` : ""}
           ${s.solar_pause_blocked_by_cold ? `<span class="badge badge-info">${esc(this.t("live.defrost_guard_badge"))}</span>` : ""}
+          ${s.dew_point_guard_active ? `<span class="badge badge-err">${esc(this.t("live.dew_point_guard_badge"))}</span>` : ""}
+          ${s.a2w?.defrosting ? `<span class="badge badge-warn">${esc(this.t("live.a2w_defrost_badge"))}</span>` : ""}
+          ${s.solar_thermal?.enabled ? `<span class="badge ${s.solar_thermal.active ? "badge-ok" : "badge-muted"}">${esc(s.solar_thermal.active ? this.t("live.solar_thermal_badge_on", { delta: s.solar_thermal.delta_t ?? 0 }) : this.t("live.solar_thermal_badge_off"))}</span>` : ""}
+          ${s.a2w?.enabled ? `<span class="badge ${s.a2w.active ? "badge-ok" : "badge-muted"}">${esc(s.a2w.active ? this.t("live.a2w_badge_on", { mode: s.a2w.mode }) : this.t("live.a2w_badge_off"))}</span>` : ""}
+          ${s.gas?.enabled ? `<span class="badge ${s.gas.active ? "badge-warn" : "badge-muted"}">${esc(s.gas.active ? this.t("live.gas_badge_on") : this.t("live.gas_badge_off"))}</span>` : ""}
           ${s.fire_reminder_active ? `<span class="badge badge-warn">${esc(this.t("live.fire_reminder_badge"))}</span>` : ""}
           ${s.buffer_overheat ? `<span class="badge badge-err">${esc(this.t("live.overheat_badge"))}</span>` : ""}
           ${s.frost_any_active ? `<span class="badge badge-err">${esc(this.t("live.frost_badge"))}</span>` : ""}
           ${s.sensor_fault ? `<span class="badge badge-err">${esc(this.t("live.fault_badge"))}</span>` : ""}
         </div>
       </div>
+
+      ${(s.solar_thermal?.enabled || s.a2w?.enabled || s.gas?.enabled) ? `
+        <div class="card">
+          <h2>${esc(this.t("live.sources_title"))}</h2>
+          <div class="grid-stats">
+            ${s.solar_thermal?.enabled ? `
+              <div class="stat">
+                <div class="lbl">${esc(this.t("live.solar_thermal_lbl"))} (${esc(this.t(`live.coupling_${s.solar_thermal.coupling || "main_buffer"}`))})</div>
+                <div class="val">${s.solar_thermal.flow_temp ?? "—"} / ${s.solar_thermal.return_temp ?? "—"} °C</div>
+                <div style="font-size:11px;opacity:.8;margin-top:2px">ΔT: ${s.solar_thermal.delta_t ?? "—"} °C${s.solar_thermal.buffer_temp != null ? ` • Tank: ${s.solar_thermal.buffer_temp} °C` : ""}</div>
+              </div>
+            ` : ""}
+            ${s.a2w?.enabled ? `
+              <div class="stat">
+                <div class="lbl">${esc(this.t("live.a2w_lbl"))} (${esc(this.t(`live.coupling_${s.a2w.coupling || "direct"}`))})</div>
+                <div class="val">${s.a2w.flow_temp ?? "—"} / ${s.a2w.return_temp ?? "—"} °C</div>
+                <div style="font-size:11px;opacity:.8;margin-top:2px">${esc(s.a2w.mode || "off")}${s.a2w.power_watts != null ? ` • ${s.a2w.power_watts} W` : ""}${s.a2w.buffer_temp != null ? ` • Tank: ${s.a2w.buffer_temp} °C` : ""}</div>
+              </div>
+            ` : ""}
+            ${s.a2w?.enabled && s.a2w.cooling_enabled ? `
+              <div class="stat">
+                <div class="lbl">${esc(this.t("live.dew_point_lbl"))}</div>
+                <div class="val">${s.a2w.dew_point_c ?? "—"} / ≥${s.a2w.safe_min_cool_flow_c ?? "—"} °C</div>
+                <div style="font-size:11px;opacity:.8;margin-top:2px">+${s.a2w.dew_point_margin_c ?? 2} °C ΔT${s.indoor_humidity != null ? ` • RH ${s.indoor_humidity}%` : ""}</div>
+              </div>
+            ` : ""}
+            ${s.gas?.enabled ? `
+              <div class="stat">
+                <div class="lbl">${esc(this.t("live.gas_lbl"))} (${esc(this.t(`live.coupling_${s.gas.coupling || "direct"}`))})</div>
+                <div class="val">${s.gas.flow_temp ?? "—"} / ${s.gas.return_temp ?? "—"} °C</div>
+                <div style="font-size:11px;opacity:.8;margin-top:2px">ΔT: ${s.gas.delta_t ?? "—"} °C${s.gas.buffer_temp != null ? ` • Tank: ${s.gas.buffer_temp} °C` : ""}</div>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      ` : ""}
 
       ${rooms.length ? `
         <div class="card">
@@ -983,8 +1042,10 @@ class HybridHeatingPanel extends HTMLElement {
                     <td>${c.return_temp != null ? c.return_temp + " °C" : "—"}</td>
                     <td>${(c.devices || []).map((d) => esc(this._devName(d))).join(", ") || "—"}</td>
                     <td>
-                      <span class="badge ${c.active ? "badge-ok" : "badge-muted"}">${esc(c.active ? this.t("live.circuit_open") : this.t("live.circuit_closed"))}</span>
-                      <small style="opacity:.75;margin-left:6px">${esc(c.demanding ? this.t("live.circuit_demand") : this.t("live.circuit_idle"))}</small>
+                      ${c.isolated_for_cooling
+                        ? `<span class="badge badge-warn">${esc(this.t("live.circuit_isolated_cooling"))}</span>`
+                        : `<span class="badge ${c.active ? "badge-ok" : "badge-muted"}">${esc(c.active ? this.t("live.circuit_open") : this.t("live.circuit_closed"))}</span>
+                           <small style="opacity:.75;margin-left:6px">${esc(c.demanding ? this.t("live.circuit_demand") : this.t("live.circuit_idle"))}</small>`}
                     </td>
                   </tr>
                 `).join("")}
@@ -1487,6 +1548,7 @@ class HybridHeatingPanel extends HTMLElement {
     const circuits = sched.heating_circuits || [];
     const rooms = sched.rooms || [];
     const tempSensors = this._data?.available_temp_sensors || [];
+    const humSensors = this._data?.available_humidity_sensors || [];
     const winSensors = this._data?.available_window_sensors || [];
     const ctrlEntities = this._data?.available_circuit_control_entities || [];
     const wallCandidates = (this._data?.available_climate_entities || []).filter((cl) => !allDevIds.includes(cl.entity_id));
@@ -1505,6 +1567,7 @@ class HybridHeatingPanel extends HTMLElement {
                 <th>${esc(this.t("devices.col_enabled"))}</th>
                 <th>${esc(this.t("devices.col_priority"))}</th>
                 <th>${esc(this.t("devices.col_offset"))}</th>
+                <th>${esc(this.t("devices.col_can_cool"))}</th>
                 <th>${esc(this.t("devices.col_room_sensor"))}</th>
                 <th>${esc(this.t("devices.col_window_sensor"))}</th>
               </tr>
@@ -1522,6 +1585,9 @@ class HybridHeatingPanel extends HTMLElement {
                   </td>
                   <td>
                     <input type="number" min="-5" max="5" step="0.5" style="width:72px" data-dev-offset="${esc(eid)}" value="${d.temp_offset ?? 0}">
+                  </td>
+                  <td>
+                    <input type="checkbox" data-dev-cool="${esc(eid)}" ${(d.can_cool ?? (d.type === "ac")) ? "checked" : ""}>
                   </td>
                   <td>
                     <select data-dev-room="${esc(eid)}" style="max-width:240px">
@@ -1557,20 +1623,27 @@ class HybridHeatingPanel extends HTMLElement {
               <tr>
                 <th>${esc(this.t("devices.room_name"))}</th>
                 <th>${esc(this.t("devices.room_temp_sensor"))}</th>
+                <th>${esc(this.t("devices.room_humidity_sensor"))}</th>
                 <th>${esc(this.t("devices.room_devices"))}</th>
                 <th>${esc(this.t("devices.room_wall_thermostats"))}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              ${rooms.length === 0 ? `<tr><td colspan="5">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
+              ${rooms.length === 0 ? `<tr><td colspan="6">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
               ${rooms.map((rm, idx) => `
                 <tr>
                   <td><input type="text" data-room-name="${idx}" value="${esc(rm.name)}" placeholder="${esc(this.t("devices.room_name_placeholder"))}" style="min-width:140px"></td>
                   <td>
-                    <select data-room-sensor="${idx}" style="max-width:230px">
+                    <select data-room-sensor="${idx}" style="max-width:210px">
                       <option value="">${esc(this.t("none_selected"))}</option>
                       ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${rm.room_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+                    </select>
+                  </td>
+                  <td>
+                    <select data-room-hum="${idx}" style="max-width:200px">
+                      <option value="">${esc(this.t("none"))}</option>
+                      ${humSensors.map((s) => `<option value="${esc(s.entity_id)}" ${rm.room_humidity_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
                     </select>
                   </td>
                   <td>
@@ -1605,6 +1678,7 @@ class HybridHeatingPanel extends HTMLElement {
           <button class="btn btn-primary btn-sm" id="btn-add-circuit">${esc(this.t("buttons.add_circuit"))}</button>
         </div>
         <p style="font-size:13px; opacity:.8; margin-top:0">${esc(this.t("devices.circuits_hint"))}</p>
+        <p style="font-size:12px; opacity:.8; margin-top:0">${esc(this.t("devices.circuits_cooling_hint"))}</p>
         <div style="overflow-x:auto">
           <table>
             <thead>
@@ -1613,13 +1687,14 @@ class HybridHeatingPanel extends HTMLElement {
                 <th>${esc(this.t("devices.col_enabled"))}</th>
                 <th>${esc(this.t("devices.circuit_control"))}</th>
                 <th>${esc(this.t("devices.circuit_auto_shutoff"))}</th>
+                <th>${esc(this.t("devices.circuit_allow_cooling"))}</th>
                 <th>${esc(this.t("devices.circuit_return_sensor"))}</th>
                 <th>${esc(this.t("devices.circuit_devices"))}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              ${circuits.length === 0 ? `<tr><td colspan="7">${esc(this.t("devices.circuits_empty"))}</td></tr>` : ""}
+              ${circuits.length === 0 ? `<tr><td colspan="8">${esc(this.t("devices.circuits_empty"))}</td></tr>` : ""}
               ${circuits.map((c, idx) => `
                 <tr>
                   <td><input type="text" data-circ-name="${idx}" value="${esc(c.name)}" placeholder="${esc(this.t("devices.circuit_name_placeholder"))}" style="min-width:140px"></td>
@@ -1631,6 +1706,7 @@ class HybridHeatingPanel extends HTMLElement {
                     </select>
                   </td>
                   <td><input type="checkbox" data-circ-shutoff="${idx}" ${c.auto_shutoff !== false ? "checked" : ""}></td>
+                  <td><input type="checkbox" data-circ-cool="${idx}" ${c.allow_cooling ? "checked" : ""}></td>
                   <td>
                     <select data-circ-ret="${idx}" style="max-width:220px">
                       <option value="">${esc(this.t("none"))}</option>
@@ -1665,6 +1741,7 @@ class HybridHeatingPanel extends HTMLElement {
 
   _renderSettings(c) {
     const tempSensors = this._data?.available_temp_sensors || [];
+    const humSensors = this._data?.available_humidity_sensors || [];
     const outdoorEntities = this._data?.available_outdoor_entities || [];
     const powerSensors = this._data?.available_power_sensors || [];
     const batterySensors = this._data?.available_battery_sensors || [];
@@ -1678,6 +1755,22 @@ class HybridHeatingPanel extends HTMLElement {
     const hasAcs = Boolean(c.has_acs);
     const hasPv = Boolean(c.has_pv);
     const hasBattery = Boolean(c.has_battery);
+    const hasSolarThermal = Boolean(c.has_solar_thermal);
+    const hasA2W = Boolean(c.has_a2w_heatpump);
+    const hasGas = Boolean(c.has_gas_boiler);
+    const heatSourceCount = [hasBuffer, hasA2W, hasAcs, hasGas].filter(Boolean).length;
+    const couplingSelect = (key, def) => {
+      const val = c[key] || def;
+      return `
+        <label>${esc(this.t(`settings.${key}`))}
+          <select data-cfg-str="${esc(key)}" data-cfg-structural="1">
+            <option value="main_buffer" ${val === "main_buffer" ? "selected" : ""}>${esc(this.t("settings.coupling_main_buffer"))}</option>
+            <option value="own_buffer" ${val === "own_buffer" ? "selected" : ""}>${esc(this.t("settings.coupling_own_buffer"))}</option>
+            <option value="direct" ${val === "direct" ? "selected" : ""}>${esc(this.t("settings.coupling_direct"))}</option>
+          </select>
+        </label>
+      `;
+    };
 
     const numField = (key, def, min, max, step) => `
       <label>${esc(this.t(`settings.${key}`))}
@@ -1708,6 +1801,9 @@ class HybridHeatingPanel extends HTMLElement {
           ${boolField("has_acs", false, true)}
           ${boolField("has_pv", false, true)}
           ${boolField("has_battery", false, true)}
+          ${boolField("has_solar_thermal", false, true)}
+          ${boolField("has_a2w_heatpump", false, true)}
+          ${boolField("has_gas_boiler", false, true)}
         </div>
       </div>
 
@@ -1740,8 +1836,71 @@ class HybridHeatingPanel extends HTMLElement {
               <select data-cfg-str="battery_soc_sensor">${this._renderSelectOptionList(batterySensors, c.battery_soc_sensor, this.t("none"))}</select>
             </label>
           ` : ""}
+          ${hasSolarThermal ? `
+            ${couplingSelect("solar_thermal_coupling", "main_buffer")}
+            <label>${esc(this.t("settings.solar_thermal_flow_sensor"))}
+              <select data-cfg-str="solar_thermal_flow_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_flow_sensor, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.solar_thermal_return_sensor"))}
+              <select data-cfg-str="solar_thermal_return_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_return_sensor, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.solar_thermal_pump_switch"))}
+              <select data-cfg-str="solar_thermal_pump_switch">${this._renderSelectOptionList(switchEntities, c.solar_thermal_pump_switch, this.t("none"))}</select>
+            </label>
+            ${(c.solar_thermal_coupling || "main_buffer") === "own_buffer" ? `
+              <label>${esc(this.t("settings.solar_thermal_buffer_sensor"))}
+                <select data-cfg-str="solar_thermal_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_buffer_sensor, this.t("none"))}</select>
+              </label>
+            ` : ""}
+          ` : ""}
+          ${hasA2W ? `
+            ${couplingSelect("a2w_coupling", "direct")}
+            <label>${esc(this.t("settings.a2w_climate"))}
+              <select data-cfg-str="a2w_climate">${this._renderSelectOptionList(climateEntities, c.a2w_climate, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.a2w_switch"))}
+              <select data-cfg-str="a2w_switch">${this._renderSelectOptionList(switchEntities, c.a2w_switch, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.a2w_flow_sensor"))}
+              <select data-cfg-str="a2w_flow_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_flow_sensor, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.a2w_return_sensor"))}
+              <select data-cfg-str="a2w_return_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_return_sensor, this.t("none"))}</select>
+            </label>
+            ${(c.a2w_coupling || "direct") === "own_buffer" ? `
+              <label>${esc(this.t("settings.a2w_buffer_sensor"))}
+                <select data-cfg-str="a2w_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_buffer_sensor, this.t("none"))}</select>
+              </label>
+            ` : ""}
+            <label>${esc(this.t("settings.a2w_power_sensor"))}
+              <select data-cfg-str="a2w_power_sensor">${this._renderSelectOptionList(powerSensors, c.a2w_power_sensor, this.t("none"))}</select>
+            </label>
+          ` : ""}
+          ${hasGas ? `
+            ${couplingSelect("gas_coupling", "direct")}
+            <label>${esc(this.t("settings.gas_boiler_climate"))}
+              <select data-cfg-str="gas_boiler_climate">${this._renderSelectOptionList(climateEntities, c.gas_boiler_climate, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.gas_boiler_switch"))}
+              <select data-cfg-str="gas_boiler_switch">${this._renderSelectOptionList(switchEntities, c.gas_boiler_switch, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.gas_flow_sensor"))}
+              <select data-cfg-str="gas_flow_sensor">${this._renderSelectOptionList(tempSensors, c.gas_flow_sensor, this.t("none"))}</select>
+            </label>
+            <label>${esc(this.t("settings.gas_return_sensor"))}
+              <select data-cfg-str="gas_return_sensor">${this._renderSelectOptionList(tempSensors, c.gas_return_sensor, this.t("none"))}</select>
+            </label>
+            ${(c.gas_coupling || "direct") === "own_buffer" ? `
+              <label>${esc(this.t("settings.gas_buffer_sensor"))}
+                <select data-cfg-str="gas_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.gas_buffer_sensor, this.t("none"))}</select>
+              </label>
+            ` : ""}
+          ` : ""}
           <label>${esc(this.t("settings.indoor_temp_sensor"))}
             <select data-cfg-str="indoor_temp_sensor">${this._renderSelectOptionList(tempSensors, c.indoor_temp_sensor, this.t("none"))}</select>
+          </label>
+          <label>${esc(this.t("settings.indoor_humidity_sensor"))}
+            <select data-cfg-str="indoor_humidity_sensor">${this._renderSelectOptionList(humSensors, c.indoor_humidity_sensor, this.t("none"))}</select>
           </label>
           <label>${esc(this.t("settings.outdoor_temp_sensor"))}
             <select data-cfg-str="outdoor_temp_sensor">${this._renderSelectOptionList(outdoorEntities, c.outdoor_temp_sensor, this.t("none"))}</select>
@@ -1889,6 +2048,54 @@ class HybridHeatingPanel extends HTMLElement {
           ${hasAcs ? boolField("night_fan_enabled", false) : ""}
         </div>
       </div>
+
+      ${(hasSolarThermal || hasA2W || hasGas || heatSourceCount >= 2) ? `
+        <div class="card">
+          <h2>${esc(this.t("settings.params_sources_title"))}</h2>
+          <div class="grid-form">
+            ${heatSourceCount >= 2 ? `
+              <label>${esc(this.t("settings.heating_priority_mild"))}
+                <select data-cfg-str="heating_priority_mild">
+                  ${["buffer_a2w_ac_gas", "a2w_buffer_ac_gas", "ac_a2w_buffer_gas", "gas_buffer_a2w_ac"].map((k) =>
+                    `<option value="${k}" ${(c.heating_priority_mild || "buffer_a2w_ac_gas") === k ? "selected" : ""}>${esc(this.t(`settings.prio_mild_${k}`))}</option>`
+                  ).join("")}
+                </select>
+              </label>
+              <label>${esc(this.t("settings.heating_priority_cold"))}
+                <select data-cfg-str="heating_priority_cold">
+                  ${["buffer_gas_a2w_ac", "buffer_a2w_gas_ac", "gas_buffer_a2w_ac", "a2w_gas_buffer_ac"].map((k) =>
+                    `<option value="${k}" ${(c.heating_priority_cold || "buffer_gas_a2w_ac") === k ? "selected" : ""}>${esc(this.t(`settings.prio_cold_${k}`))}</option>`
+                  ).join("")}
+                </select>
+              </label>
+            ` : ""}
+            ${hasSolarThermal ? numField("solar_thermal_start_delta", 6.0, 2.0, 20.0, 0.5) : ""}
+            ${hasSolarThermal ? numField("solar_thermal_stop_delta", 2.0, 0.5, 10.0, 0.5) : ""}
+            ${hasSolarThermal ? numField("solar_thermal_max_temp", 80.0, 50.0, 95.0, 1.0) : ""}
+            ${hasA2W ? numField("a2w_bivalent_temp", -5.0, -20.0, 10.0, 0.5) : ""}
+            ${hasA2W && (c.a2w_coupling || "direct") !== "direct" ? numField("a2w_buffer_target_temp", 45.0, 30.0, 60.0, 0.5) : ""}
+            ${hasA2W && (c.a2w_coupling || "direct") !== "direct" && hasPv ? numField("a2w_pv_boost_delta", 5.0, 0.0, 15.0, 0.5) : ""}
+            ${hasGas && (c.gas_coupling || "direct") !== "direct" ? numField("gas_buffer_min_temp", 45.0, 30.0, 70.0, 0.5) : ""}
+            ${hasGas && (c.gas_coupling || "direct") !== "direct" ? numField("gas_buffer_max_temp", 55.0, 35.0, 80.0, 0.5) : ""}
+          </div>
+        </div>
+      ` : ""}
+
+      ${(hasAcs || hasA2W) ? `
+        <div class="card">
+          <h2>${esc(this.t("settings.params_cooling_title"))}</h2>
+          <div class="row" style="margin-bottom:12px">
+            ${boolField("auto_summer_cooling", false, true)}
+            ${hasA2W ? boolField("a2w_cooling_enabled", true, true) : ""}
+          </div>
+          <div class="grid-form">
+            ${numField("cooling_outdoor_start_temp", 24.0, 18.0, 35.0, 0.5)}
+            ${hasA2W && (c.a2w_cooling_enabled ?? true) ? numField("a2w_cool_min_flow_temp", 14.0, 7.0, 22.0, 0.5) : ""}
+            ${hasA2W && (c.a2w_cooling_enabled ?? true) ? numField("a2w_dew_point_margin", 2.0, 0.5, 6.0, 0.5) : ""}
+          </div>
+          ${hasA2W ? `<p style="font-size:12px;opacity:.78;margin:8px 0 0 0">${esc(this.t("settings.a2w_dew_point_hint"))}</p>` : ""}
+        </div>
+      ` : ""}
     `;
   }
 
@@ -1959,6 +2166,9 @@ class HybridHeatingPanel extends HTMLElement {
       } else {
         this._runAction("toggle_automation");
       }
+    });
+    on("#sel-top-control-mode", "change", (e) => {
+      this._runAction("set_control_mode", { control_mode: e.target.value });
     });
     on("#btn-boost", "click", () => {
       this._runAction(status.boost_active ? "cancel_boost" : "start_boost");
@@ -2072,6 +2282,7 @@ class HybridHeatingPanel extends HTMLElement {
         sel.addEventListener("change", (e) => {
           this._configDraft[sel.dataset.cfgStr] = e.target.value || null;
           this._markConfigDirty();
+          if (sel.dataset.cfgStructural === "1") this._render();
         })
       );
       r.querySelectorAll("[data-cfg-text]").forEach((inp) =>
@@ -2316,6 +2527,12 @@ class HybridHeatingPanel extends HTMLElement {
         }
       })
     );
+    r.querySelectorAll("[data-dev-cool]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        this._schedule.devices[chk.dataset.devCool].can_cool = e.target.checked;
+        this._markDirty();
+      })
+    );
     r.querySelectorAll("[data-dev-room]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         this._schedule.devices[sel.dataset.devRoom].room_temp_sensor = e.target.value;
@@ -2342,6 +2559,7 @@ class HybridHeatingPanel extends HTMLElement {
         id: "room_" + Date.now(),
         name: `Room ${n}`,
         room_temp_sensor: "",
+        room_humidity_sensor: "",
         devices: [],
         wall_thermostats: [],
       });
@@ -2358,6 +2576,13 @@ class HybridHeatingPanel extends HTMLElement {
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.roomSensor, 10);
         this._schedule.rooms[idx].room_temp_sensor = e.target.value;
+        this._markDirty();
+      })
+    );
+    r.querySelectorAll("[data-room-hum]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.roomHum, 10);
+        this._schedule.rooms[idx].room_humidity_sensor = e.target.value;
         this._markDirty();
       })
     );
@@ -2395,6 +2620,7 @@ class HybridHeatingPanel extends HTMLElement {
         enabled: true,
         control_entity: "",
         auto_shutoff: true,
+        allow_cooling: false,
         return_temp_sensor: "",
         devices: [],
       });
@@ -2425,6 +2651,13 @@ class HybridHeatingPanel extends HTMLElement {
       chk.addEventListener("change", (e) => {
         const idx = parseInt(chk.dataset.circShutoff, 10);
         this._schedule.heating_circuits[idx].auto_shutoff = e.target.checked;
+        this._markDirty();
+      })
+    );
+    r.querySelectorAll("[data-circ-cool]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        const idx = parseInt(chk.dataset.circCool, 10);
+        this._schedule.heating_circuits[idx].allow_cooling = e.target.checked;
         this._markDirty();
       })
     );

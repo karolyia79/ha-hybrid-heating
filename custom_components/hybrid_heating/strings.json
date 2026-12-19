@@ -5,7 +5,9 @@
     },
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
-      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
+      "solar_stop_must_be_lower": "Solar thermal stop ΔT must be lower than start ΔT.",
+      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp."
     },
     "step": {
       "user": {
@@ -16,14 +18,20 @@
           "has_fancoils": "Fancoils / hydronic heating circuits",
           "has_acs": "Split ACs / air-to-air heat pumps",
           "has_pv": "Solar PV system",
-          "has_battery": "Battery energy storage"
+          "has_battery": "Battery energy storage",
+          "has_solar_thermal": "Solar thermal collectors (hot water panels)",
+          "has_a2w_heatpump": "Air-to-water (A2W) central heat pump",
+          "has_gas_boiler": "Gas central heating boiler"
         },
         "data_description": {
           "has_buffer": "Enable if you have a buffer tank or solid-fuel boiler. Adds minimum water temperature (40 °C), overheat dump (80 °C), and fire-lighting detection.",
           "has_fancoils": "Enable if you have water-fed fancoils, radiators, or electrically controlled hydronic loops.",
           "has_acs": "Enable if you also heat with split ACs or heat pumps (supports PV surplus, bivalent switching, night fan mode, and offsets).",
           "has_pv": "Enable to automatically shift heating to ACs when solar production covers your configured percentage of the house load.",
-          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%)."
+          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%).",
+          "has_solar_thermal": "Enable if you have solar thermal collectors (monitors flow/return ΔT, optional pump control, independent buffer coupling & tank sensor).",
+          "has_a2w_heatpump": "Enable if you have a central air-to-water heat pump (supports heating, PV buffer pre-heating, defrost detection, own tank sensor, and dew-point-protected summer cooling).",
+          "has_gas_boiler": "Enable if you have a gas boiler (supports both smart/OpenTherm/ESP climate integrations and simple relay + pipe sensors, with main buffer, own tank, or direct)."
         }
       },
       "subsystems": {
@@ -34,14 +42,20 @@
           "has_fancoils": "Fancoils / hydronic heating circuits",
           "has_acs": "Split ACs / air-to-air heat pumps",
           "has_pv": "Solar PV system",
-          "has_battery": "Battery energy storage"
+          "has_battery": "Battery energy storage",
+          "has_solar_thermal": "Solar thermal collectors (hot water panels)",
+          "has_a2w_heatpump": "Air-to-water (A2W) central heat pump",
+          "has_gas_boiler": "Gas central heating boiler"
         },
         "data_description": {
           "has_buffer": "Enable if you have a buffer tank or solid-fuel boiler. Adds minimum water temperature (40 °C), overheat dump (80 °C), and fire-lighting detection.",
           "has_fancoils": "Enable if you have water-fed fancoils, radiators, or electrically controlled hydronic loops.",
           "has_acs": "Enable if you also heat with split ACs or heat pumps (supports PV surplus, bivalent switching, night fan mode, and offsets).",
           "has_pv": "Enable to automatically shift heating to ACs when solar production covers your configured percentage of the house load.",
-          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%)."
+          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%).",
+          "has_solar_thermal": "Enable if you have solar thermal collectors (monitors flow/return ΔT, optional pump control, independent buffer coupling & tank sensor).",
+          "has_a2w_heatpump": "Enable if you have a central air-to-water heat pump (supports heating, PV buffer pre-heating, defrost detection, own tank sensor, and dew-point-protected summer cooling).",
+          "has_gas_boiler": "Enable if you have a gas boiler (supports both smart/OpenTherm/ESP climate integrations and simple relay + pipe sensors, with main buffer, own tank, or direct)."
         }
       },
       "entities": {
@@ -59,7 +73,26 @@
           "load_power_sensor": "House total load (W)",
           "battery_soc_sensor": "Battery state of charge (%)",
           "presence_entity": "Home presence entity",
-          "legacy_automations": "Existing automations to pause while running"
+          "legacy_automations": "Existing automations to pause while running",
+          "indoor_humidity_sensor": "Indoor reference humidity (%)",
+          "solar_thermal_coupling": "Solar thermal hydraulic coupling",
+          "solar_thermal_flow_sensor": "Solar thermal flow temperature",
+          "solar_thermal_return_sensor": "Solar thermal return temperature",
+          "solar_thermal_pump_switch": "Solar thermal circulation pump",
+          "solar_thermal_buffer_sensor": "Solar thermal own tank temperature",
+          "a2w_coupling": "A2W heat pump hydraulic coupling",
+          "a2w_climate": "A2W heat pump climate entity",
+          "a2w_switch": "A2W heat pump enable switch / diverter valve",
+          "a2w_flow_sensor": "A2W supply (flow) water temperature",
+          "a2w_return_sensor": "A2W return water temperature",
+          "a2w_buffer_sensor": "A2W own buffer tank temperature",
+          "a2w_power_sensor": "A2W electrical power sensor (W)",
+          "gas_coupling": "Gas boiler hydraulic coupling",
+          "gas_boiler_climate": "Gas boiler climate entity (OpenTherm / ESP / smart)",
+          "gas_boiler_switch": "Gas boiler relay / diverter valve switch",
+          "gas_flow_sensor": "Gas boiler supply (flow) temperature",
+          "gas_return_sensor": "Gas boiler return temperature",
+          "gas_buffer_sensor": "Gas boiler own buffer tank temperature"
         },
         "data_description": {
           "buffer_temp_sensor": "Measures buffer tank temperature (used for 40 °C min, 80 °C overheat dump, and fire detection).",
@@ -73,7 +106,26 @@
           "load_power_sensor": "Current total household consumption / inverter load in Watts (W).",
           "battery_soc_sensor": "Battery charge percentage (0–100%).",
           "presence_entity": "Optional (e.g. zone.home or person). Prevents Auto-Away from triggering while someone is home.",
-          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused."
+          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused.",
+          "indoor_humidity_sensor": "Optional reference humidity sensor used for central A2W cooling dew-point protection (per-room humidity sensors can also be assigned in the panel).",
+          "solar_thermal_coupling": "Choose whether the solar collectors feed the main buffer, their own separate tank, or operate directly without a tank.",
+          "solar_thermal_flow_sensor": "Collector outlet / hot flow pipe temperature sensor.",
+          "solar_thermal_return_sensor": "Collector inlet / cold return pipe temperature sensor.",
+          "solar_thermal_pump_switch": "Optional pump switch for differential ΔT control (leave empty if controlled externally).",
+          "solar_thermal_buffer_sensor": "Dedicated thermometer for the solar thermal tank (used when hydraulic coupling is 'Own separate tank').",
+          "a2w_coupling": "Choose whether the A2W heat pump feeds the main buffer, its own separate tank, or directly heats/cools the circuits without a tank.",
+          "a2w_climate": "Optional native climate entity of the A2W heat pump.",
+          "a2w_switch": "Optional enable relay, contact switch, or hydraulic diverter valve for the A2W heat pump.",
+          "a2w_flow_sensor": "Supply water temperature (used for defrost detection and summer dew-point condensation guard).",
+          "a2w_return_sensor": "Return water temperature (used for ΔT and defrost detection).",
+          "a2w_buffer_sensor": "Dedicated thermometer for the A2W tank (used when hydraulic coupling is 'Own separate tank').",
+          "a2w_power_sensor": "Optional electrical power consumption sensor in Watts (W).",
+          "gas_coupling": "Choose whether the gas boiler heats the circuits directly (most common), feeds the main buffer, or feeds its own separate tank.",
+          "gas_boiler_climate": "Optional climate entity if your gas boiler has an integration (OpenTherm, ESPHome, manufacturer cloud/local).",
+          "gas_boiler_switch": "Optional relay/contact switch or diverter valve if your gas boiler is triggered by a dry contact.",
+          "gas_flow_sensor": "Optional supply pipe thermometer (detects boiler firing even when triggered externally).",
+          "gas_return_sensor": "Optional return pipe thermometer (used with flow temp to compute ΔT).",
+          "gas_buffer_sensor": "Dedicated thermometer for the gas boiler's tank (used when hydraulic coupling is 'Own separate tank')."
         }
       },
       "params": {
@@ -119,7 +171,22 @@
           "fire_reminder_mute_during_solar": "Mute fire reminder during PV / battery AC heating",
           "fire_reminder_on_dying_fire": "Alert on dying fire even in mild weather",
           "solar_pause_min_outdoor_enabled": "Defrost guard: keep warm buffer below outdoor temp limit",
-          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)"
+          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)",
+          "solar_thermal_start_delta": "Solar thermal pump start ΔT (°C)",
+          "solar_thermal_stop_delta": "Solar thermal pump stop ΔT (°C)",
+          "solar_thermal_max_temp": "Solar thermal tank max cutoff (°C)",
+          "a2w_bivalent_temp": "A2W lower bivalent outdoor cutoff (°C)",
+          "a2w_buffer_target_temp": "A2W buffer target temperature (°C)",
+          "a2w_pv_boost_delta": "A2W PV surplus buffer boost (+°C)",
+          "a2w_cooling_enabled": "Allow A2W heat pump for summer cooling",
+          "a2w_cool_min_flow_temp": "A2W cooling hard minimum water temp (°C)",
+          "a2w_dew_point_margin": "A2W dew-point safety margin (+ΔT °C)",
+          "gas_buffer_min_temp": "Gas boiler buffer start temp (°C)",
+          "gas_buffer_max_temp": "Gas boiler buffer stop temp (°C)",
+          "heating_priority_mild": "Heating source priority (mild weather, above bivalent)",
+          "heating_priority_cold": "Heating source priority (cold weather, below bivalent)",
+          "auto_summer_cooling": "Automatically activate summer HVAC cooling",
+          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -161,7 +228,22 @@
           "fire_reminder_mute_during_solar": "Suppresses the fire reminder while free solar PV or battery is actively heating with ACs.",
           "fire_reminder_on_dying_fire": "If the buffer was recently heated (+10 °C above threshold) and is cooling back down, alerts even above the bivalent point.",
           "solar_pause_min_outdoor_enabled": "Optional extreme-cold protection: below the set outdoor temperature, keeps heating from a warm buffer instead of switching to ACs (avoids frequent AC defrost power spikes while solar charges the battery). If the buffer is cold, solar ACs still run.",
-          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable)."
+          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable).",
+          "solar_thermal_start_delta": "Flow minus return temperature difference required to turn on the solar thermal pump.",
+          "solar_thermal_stop_delta": "Temperature difference below which the solar thermal pump turns off.",
+          "solar_thermal_max_temp": "Stops the solar pump when the coupled tank reaches this temperature.",
+          "a2w_bivalent_temp": "Below this outdoor temperature, A2W yields to gas or wood buffer to avoid low-COP defrost cycles.",
+          "a2w_buffer_target_temp": "Target tank temperature when A2W is coupled to a buffer (stops automatically if wood/solar is warmer).",
+          "a2w_pv_boost_delta": "Extra °C to pre-heat the coupled buffer when free solar PV surplus is available (0 = disabled).",
+          "a2w_cooling_enabled": "Enables central hydronic cooling via A2W (only on circuits marked 'Allow cooling'; radiator loops are automatically closed).",
+          "a2w_cool_min_flow_temp": "Absolute minimum chilled water supply temperature for central A2W cooling.",
+          "a2w_dew_point_margin": "Safety ΔT kept above the calculated room dew point to prevent pipe/fancoil condensation in A2W cooling (does NOT restrict split ACs).",
+          "gas_buffer_min_temp": "When coupled to a buffer, gas boiler starts charging below this tank temperature.",
+          "gas_buffer_max_temp": "When coupled to a buffer, gas boiler stops charging at this tank temperature (prevents short-cycling).",
+          "heating_priority_mild": "Order of non-solar heat sources when outdoor temperature is at or above the bivalent threshold.",
+          "heating_priority_cold": "Order of heat sources when outdoor temperature drops below the bivalent threshold.",
+          "auto_summer_cooling": "When enabled and the Summer schedule is active, automatically switches to active HVAC cooling above the outdoor threshold.",
+          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis)."
         }
       }
     }
@@ -169,7 +251,9 @@
   "options": {
     "error": {
       "soc_stop_must_be_lower": "Battery stop SOC must be lower than battery start SOC.",
-      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C."
+      "frost_min_16": "Frost protection temperature cannot be lower than 16.0 °C.",
+      "solar_stop_must_be_lower": "Solar thermal stop ΔT must be lower than start ΔT.",
+      "gas_min_must_be_lower": "Gas buffer minimum temp must be lower than maximum temp."
     },
     "step": {
       "init": {
@@ -180,14 +264,20 @@
           "has_fancoils": "Fancoils / hydronic heating circuits",
           "has_acs": "Split ACs / air-to-air heat pumps",
           "has_pv": "Solar PV system",
-          "has_battery": "Battery energy storage"
+          "has_battery": "Battery energy storage",
+          "has_solar_thermal": "Solar thermal collectors (hot water panels)",
+          "has_a2w_heatpump": "Air-to-water (A2W) central heat pump",
+          "has_gas_boiler": "Gas central heating boiler"
         },
         "data_description": {
           "has_buffer": "Enable if you have a buffer tank or solid-fuel boiler. Adds minimum water temperature (40 °C), overheat dump (80 °C), and fire-lighting detection.",
           "has_fancoils": "Enable if you have water-fed fancoils, radiators, or electrically controlled hydronic loops.",
           "has_acs": "Enable if you also heat with split ACs or heat pumps (supports PV surplus, bivalent switching, night fan mode, and offsets).",
           "has_pv": "Enable to automatically shift heating to ACs when solar production covers your configured percentage of the house load.",
-          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%)."
+          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%).",
+          "has_solar_thermal": "Enable if you have solar thermal collectors (monitors flow/return ΔT, optional pump control, independent buffer coupling & tank sensor).",
+          "has_a2w_heatpump": "Enable if you have a central air-to-water heat pump (supports heating, PV buffer pre-heating, defrost detection, own tank sensor, and dew-point-protected summer cooling).",
+          "has_gas_boiler": "Enable if you have a gas boiler (supports both smart/OpenTherm/ESP climate integrations and simple relay + pipe sensors, with main buffer, own tank, or direct)."
         }
       },
       "subsystems": {
@@ -198,14 +288,20 @@
           "has_fancoils": "Fancoils / hydronic heating circuits",
           "has_acs": "Split ACs / air-to-air heat pumps",
           "has_pv": "Solar PV system",
-          "has_battery": "Battery energy storage"
+          "has_battery": "Battery energy storage",
+          "has_solar_thermal": "Solar thermal collectors (hot water panels)",
+          "has_a2w_heatpump": "Air-to-water (A2W) central heat pump",
+          "has_gas_boiler": "Gas central heating boiler"
         },
         "data_description": {
           "has_buffer": "Enable if you have a buffer tank or solid-fuel boiler. Adds minimum water temperature (40 °C), overheat dump (80 °C), and fire-lighting detection.",
           "has_fancoils": "Enable if you have water-fed fancoils, radiators, or electrically controlled hydronic loops.",
           "has_acs": "Enable if you also heat with split ACs or heat pumps (supports PV surplus, bivalent switching, night fan mode, and offsets).",
           "has_pv": "Enable to automatically shift heating to ACs when solar production covers your configured percentage of the house load.",
-          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%)."
+          "has_battery": "Enable to continue AC heating from battery charge between your start and stop SOC limits (e.g. 35% → 30%).",
+          "has_solar_thermal": "Enable if you have solar thermal collectors (monitors flow/return ΔT, optional pump control, independent buffer coupling & tank sensor).",
+          "has_a2w_heatpump": "Enable if you have a central air-to-water heat pump (supports heating, PV buffer pre-heating, defrost detection, own tank sensor, and dew-point-protected summer cooling).",
+          "has_gas_boiler": "Enable if you have a gas boiler (supports both smart/OpenTherm/ESP climate integrations and simple relay + pipe sensors, with main buffer, own tank, or direct)."
         }
       },
       "entities": {
@@ -223,7 +319,26 @@
           "load_power_sensor": "House total load (W)",
           "battery_soc_sensor": "Battery state of charge (%)",
           "presence_entity": "Home presence entity",
-          "legacy_automations": "Existing automations to pause while running"
+          "legacy_automations": "Existing automations to pause while running",
+          "indoor_humidity_sensor": "Indoor reference humidity (%)",
+          "solar_thermal_coupling": "Solar thermal hydraulic coupling",
+          "solar_thermal_flow_sensor": "Solar thermal flow temperature",
+          "solar_thermal_return_sensor": "Solar thermal return temperature",
+          "solar_thermal_pump_switch": "Solar thermal circulation pump",
+          "solar_thermal_buffer_sensor": "Solar thermal own tank temperature",
+          "a2w_coupling": "A2W heat pump hydraulic coupling",
+          "a2w_climate": "A2W heat pump climate entity",
+          "a2w_switch": "A2W heat pump enable switch / diverter valve",
+          "a2w_flow_sensor": "A2W supply (flow) water temperature",
+          "a2w_return_sensor": "A2W return water temperature",
+          "a2w_buffer_sensor": "A2W own buffer tank temperature",
+          "a2w_power_sensor": "A2W electrical power sensor (W)",
+          "gas_coupling": "Gas boiler hydraulic coupling",
+          "gas_boiler_climate": "Gas boiler climate entity (OpenTherm / ESP / smart)",
+          "gas_boiler_switch": "Gas boiler relay / diverter valve switch",
+          "gas_flow_sensor": "Gas boiler supply (flow) temperature",
+          "gas_return_sensor": "Gas boiler return temperature",
+          "gas_buffer_sensor": "Gas boiler own buffer tank temperature"
         },
         "data_description": {
           "buffer_temp_sensor": "Measures buffer tank temperature (used for 40 °C min, 80 °C overheat dump, and fire detection).",
@@ -237,7 +352,26 @@
           "load_power_sensor": "Current total household consumption / inverter load in Watts (W).",
           "battery_soc_sensor": "Battery charge percentage (0–100%).",
           "presence_entity": "Optional (e.g. zone.home or person). Prevents Auto-Away from triggering while someone is home.",
-          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused."
+          "legacy_automations": "Optional (e.g. existing thermostat mirror or heating automations). Automatically paused while Hybrid Heating runs and restored when paused.",
+          "indoor_humidity_sensor": "Optional reference humidity sensor used for central A2W cooling dew-point protection (per-room humidity sensors can also be assigned in the panel).",
+          "solar_thermal_coupling": "Choose whether the solar collectors feed the main buffer, their own separate tank, or operate directly without a tank.",
+          "solar_thermal_flow_sensor": "Collector outlet / hot flow pipe temperature sensor.",
+          "solar_thermal_return_sensor": "Collector inlet / cold return pipe temperature sensor.",
+          "solar_thermal_pump_switch": "Optional pump switch for differential ΔT control (leave empty if controlled externally).",
+          "solar_thermal_buffer_sensor": "Dedicated thermometer for the solar thermal tank (used when hydraulic coupling is 'Own separate tank').",
+          "a2w_coupling": "Choose whether the A2W heat pump feeds the main buffer, its own separate tank, or directly heats/cools the circuits without a tank.",
+          "a2w_climate": "Optional native climate entity of the A2W heat pump.",
+          "a2w_switch": "Optional enable relay, contact switch, or hydraulic diverter valve for the A2W heat pump.",
+          "a2w_flow_sensor": "Supply water temperature (used for defrost detection and summer dew-point condensation guard).",
+          "a2w_return_sensor": "Return water temperature (used for ΔT and defrost detection).",
+          "a2w_buffer_sensor": "Dedicated thermometer for the A2W tank (used when hydraulic coupling is 'Own separate tank').",
+          "a2w_power_sensor": "Optional electrical power consumption sensor in Watts (W).",
+          "gas_coupling": "Choose whether the gas boiler heats the circuits directly (most common), feeds the main buffer, or feeds its own separate tank.",
+          "gas_boiler_climate": "Optional climate entity if your gas boiler has an integration (OpenTherm, ESPHome, manufacturer cloud/local).",
+          "gas_boiler_switch": "Optional relay/contact switch or diverter valve if your gas boiler is triggered by a dry contact.",
+          "gas_flow_sensor": "Optional supply pipe thermometer (detects boiler firing even when triggered externally).",
+          "gas_return_sensor": "Optional return pipe thermometer (used with flow temp to compute ΔT).",
+          "gas_buffer_sensor": "Dedicated thermometer for the gas boiler's tank (used when hydraulic coupling is 'Own separate tank')."
         }
       },
       "params": {
@@ -283,7 +417,22 @@
           "fire_reminder_mute_during_solar": "Mute fire reminder during PV / battery AC heating",
           "fire_reminder_on_dying_fire": "Alert on dying fire even in mild weather",
           "solar_pause_min_outdoor_enabled": "Defrost guard: keep warm buffer below outdoor temp limit",
-          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)"
+          "solar_pause_min_outdoor_temp": "Defrost guard outdoor temperature limit (°C)",
+          "solar_thermal_start_delta": "Solar thermal pump start ΔT (°C)",
+          "solar_thermal_stop_delta": "Solar thermal pump stop ΔT (°C)",
+          "solar_thermal_max_temp": "Solar thermal tank max cutoff (°C)",
+          "a2w_bivalent_temp": "A2W lower bivalent outdoor cutoff (°C)",
+          "a2w_buffer_target_temp": "A2W buffer target temperature (°C)",
+          "a2w_pv_boost_delta": "A2W PV surplus buffer boost (+°C)",
+          "a2w_cooling_enabled": "Allow A2W heat pump for summer cooling",
+          "a2w_cool_min_flow_temp": "A2W cooling hard minimum water temp (°C)",
+          "a2w_dew_point_margin": "A2W dew-point safety margin (+ΔT °C)",
+          "gas_buffer_min_temp": "Gas boiler buffer start temp (°C)",
+          "gas_buffer_max_temp": "Gas boiler buffer stop temp (°C)",
+          "heating_priority_mild": "Heating source priority (mild weather, above bivalent)",
+          "heating_priority_cold": "Heating source priority (cold weather, below bivalent)",
+          "auto_summer_cooling": "Automatically activate summer HVAC cooling",
+          "cooling_outdoor_start_temp": "Auto summer cooling outdoor start temp (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -325,7 +474,22 @@
           "fire_reminder_mute_during_solar": "Suppresses the fire reminder while free solar PV or battery is actively heating with ACs.",
           "fire_reminder_on_dying_fire": "If the buffer was recently heated (+10 °C above threshold) and is cooling back down, alerts even above the bivalent point.",
           "solar_pause_min_outdoor_enabled": "Optional extreme-cold protection: below the set outdoor temperature, keeps heating from a warm buffer instead of switching to ACs (avoids frequent AC defrost power spikes while solar charges the battery). If the buffer is cold, solar ACs still run.",
-          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable)."
+          "solar_pause_min_outdoor_temp": "Below this outdoor temperature (e.g. -5.0 °C), PV/battery will not pause a warm buffer (+1.0 °C hysteresis to re-enable).",
+          "solar_thermal_start_delta": "Flow minus return temperature difference required to turn on the solar thermal pump.",
+          "solar_thermal_stop_delta": "Temperature difference below which the solar thermal pump turns off.",
+          "solar_thermal_max_temp": "Stops the solar pump when the coupled tank reaches this temperature.",
+          "a2w_bivalent_temp": "Below this outdoor temperature, A2W yields to gas or wood buffer to avoid low-COP defrost cycles.",
+          "a2w_buffer_target_temp": "Target tank temperature when A2W is coupled to a buffer (stops automatically if wood/solar is warmer).",
+          "a2w_pv_boost_delta": "Extra °C to pre-heat the coupled buffer when free solar PV surplus is available (0 = disabled).",
+          "a2w_cooling_enabled": "Enables central hydronic cooling via A2W (only on circuits marked 'Allow cooling'; radiator loops are automatically closed).",
+          "a2w_cool_min_flow_temp": "Absolute minimum chilled water supply temperature for central A2W cooling.",
+          "a2w_dew_point_margin": "Safety ΔT kept above the calculated room dew point to prevent pipe/fancoil condensation in A2W cooling (does NOT restrict split ACs).",
+          "gas_buffer_min_temp": "When coupled to a buffer, gas boiler starts charging below this tank temperature.",
+          "gas_buffer_max_temp": "When coupled to a buffer, gas boiler stops charging at this tank temperature (prevents short-cycling).",
+          "heating_priority_mild": "Order of non-solar heat sources when outdoor temperature is at or above the bivalent threshold.",
+          "heating_priority_cold": "Order of heat sources when outdoor temperature drops below the bivalent threshold.",
+          "auto_summer_cooling": "When enabled and the Summer schedule is active, automatically switches to active HVAC cooling above the outdoor threshold.",
+          "cooling_outdoor_start_temp": "Outdoor temperature above which automatic summer cooling starts (-1.5 °C hysteresis)."
         }
       }
     }
@@ -345,7 +509,8 @@
         "state": {
           "automatic": "Automatic",
           "comfort": "Comfort Heating",
-          "paused": "Paused"
+          "paused": "Paused",
+          "cooling": "Summer Cooling"
         }
       },
       "season_profile": {
@@ -389,7 +554,14 @@
           "min_temp_fallback_heating": "Minimum Temp Fallback",
           "frost_protection_only": "Frost Protection",
           "standby": "Standby",
-          "boost_heating": "Boost Rapid Heating"
+          "boost_heating": "Boost Rapid Heating",
+          "a2w_heating": "A2W Heat Pump Heating",
+          "a2w_pv_buffer_heating": "A2W PV Buffer Pre-Heating",
+          "gas_heating": "Gas Boiler Heating",
+          "cooling_pv": "Direct PV Cooling",
+          "cooling_battery": "Battery Cooling",
+          "cooling_ac": "Split AC Cooling",
+          "cooling_a2w": "Central A2W Cooling"
         }
       },
       "system_summary": {
@@ -407,7 +579,14 @@
           "min_temp_fallback_heating": "Minimum Temp Fallback",
           "frost_protection_only": "Frost Protection",
           "standby": "Standby",
-          "boost_heating": "Boost Heating"
+          "boost_heating": "Boost Heating",
+          "a2w_heating": "A2W Heat Pump Heating",
+          "a2w_pv_buffer_heating": "A2W PV Buffer Pre-Heating",
+          "gas_heating": "Gas Boiler Heating",
+          "cooling_pv": "Direct PV Cooling",
+          "cooling_battery": "Battery Cooling",
+          "cooling_ac": "Split AC Cooling",
+          "cooling_a2w": "Central A2W Cooling"
         }
       },
       "pv_runtime": {
@@ -439,6 +618,29 @@
         "pause_only": "Pause only (leave devices as they are)",
         "restore_snapshot": "Restore pre-start snapshot",
         "all_off": "Turn all heating OFF"
+      }
+    },
+    "coupling_mode": {
+      "options": {
+        "main_buffer": "Main shared buffer tank",
+        "own_buffer": "Own separate tank / buffer",
+        "direct": "Direct to heating circuits (no buffer)"
+      }
+    },
+    "priority_mild": {
+      "options": {
+        "buffer_a2w_ac_gas": "Warm Buffer → A2W Heat Pump → Split AC → Gas",
+        "a2w_buffer_ac_gas": "A2W Heat Pump → Warm Buffer → Split AC → Gas",
+        "ac_a2w_buffer_gas": "Split AC → A2W Heat Pump → Warm Buffer → Gas",
+        "gas_buffer_a2w_ac": "Gas Boiler → Warm Buffer → A2W Heat Pump → Split AC"
+      }
+    },
+    "priority_cold": {
+      "options": {
+        "buffer_gas_a2w_ac": "Warm Buffer → Gas Boiler → A2W Heat Pump → Split AC",
+        "buffer_a2w_gas_ac": "Warm Buffer → A2W Heat Pump → Gas Boiler → Split AC",
+        "gas_buffer_a2w_ac": "Gas Boiler → Warm Buffer → A2W Heat Pump → Split AC",
+        "a2w_gas_buffer_ac": "A2W Heat Pump → Gas Boiler → Warm Buffer → Split AC"
       }
     }
   }

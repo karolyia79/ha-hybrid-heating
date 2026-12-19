@@ -23,6 +23,9 @@ def _build_subsystems_schema(defaults: dict) -> vol.Schema:
         CONF_HAS_ACS: True,
         CONF_HAS_PV: False,
         CONF_HAS_BATTERY: False,
+        CONF_HAS_SOLAR_THERMAL: False,
+        CONF_HAS_A2W: False,
+        CONF_HAS_GAS: False,
     }
     return vol.Schema({
         vol.Optional(CONF_HAS_BUFFER, default=subs[CONF_HAS_BUFFER]): selector.BooleanSelector(),
@@ -30,6 +33,9 @@ def _build_subsystems_schema(defaults: dict) -> vol.Schema:
         vol.Optional(CONF_HAS_ACS, default=subs[CONF_HAS_ACS]): selector.BooleanSelector(),
         vol.Optional(CONF_HAS_PV, default=subs[CONF_HAS_PV]): selector.BooleanSelector(),
         vol.Optional(CONF_HAS_BATTERY, default=subs[CONF_HAS_BATTERY]): selector.BooleanSelector(),
+        vol.Optional(CONF_HAS_SOLAR_THERMAL, default=subs[CONF_HAS_SOLAR_THERMAL]): selector.BooleanSelector(),
+        vol.Optional(CONF_HAS_A2W, default=subs[CONF_HAS_A2W]): selector.BooleanSelector(),
+        vol.Optional(CONF_HAS_GAS, default=subs[CONF_HAS_GAS]): selector.BooleanSelector(),
     })
 
 
@@ -37,60 +43,58 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
     fields: dict = {}
 
     if subs.get(CONF_HAS_BUFFER):
-        fields.update(_opt_entity(
-            CONF_BUFFER_TEMP, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
-        ))
-        fields.update(_opt_entity(
-            CONF_RETURN_TEMP, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
-        ))
-        fields.update(_opt_entity(
-            CONF_PUMP_SWITCH, defaults,
-            selector.EntitySelectorConfig(domain=["switch", "input_boolean"]),
-        ))
+        fields.update(_opt_entity(CONF_BUFFER_TEMP, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_RETURN_TEMP, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_PUMP_SWITCH, defaults, selector.EntitySelectorConfig(domain=["switch", "input_boolean"])))
     elif subs.get(CONF_HAS_FANCOILS):
-        fields.update(_opt_entity(
-            CONF_RETURN_TEMP, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
-        ))
-        fields.update(_opt_entity(
-            CONF_PUMP_SWITCH, defaults,
-            selector.EntitySelectorConfig(domain=["switch", "input_boolean"]),
-        ))
+        fields.update(_opt_entity(CONF_RETURN_TEMP, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_PUMP_SWITCH, defaults, selector.EntitySelectorConfig(domain=["switch", "input_boolean"])))
 
     if subs.get(CONF_HAS_FANCOILS):
-        fields.update(_opt_entity(
-            CONF_FANCOILS, defaults,
-            selector.EntitySelectorConfig(domain="climate", multiple=True),
-        ))
+        fields.update(_opt_entity(CONF_FANCOILS, defaults, selector.EntitySelectorConfig(domain="climate", multiple=True)))
 
     if subs.get(CONF_HAS_ACS):
-        fields.update(_opt_entity(
-            CONF_ACS, defaults,
-            selector.EntitySelectorConfig(domain="climate", multiple=True),
-        ))
+        fields.update(_opt_entity(CONF_ACS, defaults, selector.EntitySelectorConfig(domain="climate", multiple=True)))
+
+    if subs.get(CONF_HAS_SOLAR_THERMAL):
+        fields[vol.Required(CONF_SOLAR_THERMAL_COUPLING, default=defaults.get(CONF_SOLAR_THERMAL_COUPLING, DEFAULT_SOLAR_THERMAL_COUPLING))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=COUPLING_MODES, translation_key="coupling_mode")
+        )
+        fields.update(_opt_entity(CONF_SOLAR_THERMAL_FLOW, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_SOLAR_THERMAL_RETURN, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_SOLAR_THERMAL_PUMP, defaults, selector.EntitySelectorConfig(domain=["switch", "input_boolean"])))
+        fields.update(_opt_entity(CONF_SOLAR_THERMAL_BUFFER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+
+    if subs.get(CONF_HAS_A2W):
+        fields[vol.Required(CONF_A2W_COUPLING, default=defaults.get(CONF_A2W_COUPLING, DEFAULT_A2W_COUPLING))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=COUPLING_MODES, translation_key="coupling_mode")
+        )
+        fields.update(_opt_entity(CONF_A2W_CLIMATE, defaults, selector.EntitySelectorConfig(domain="climate")))
+        fields.update(_opt_entity(CONF_A2W_SWITCH, defaults, selector.EntitySelectorConfig(domain=["switch", "input_boolean", "valve"])))
+        fields.update(_opt_entity(CONF_A2W_FLOW, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_A2W_RETURN, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_A2W_BUFFER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_A2W_POWER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="power")))
+
+    if subs.get(CONF_HAS_GAS):
+        fields[vol.Required(CONF_GAS_COUPLING, default=defaults.get(CONF_GAS_COUPLING, DEFAULT_GAS_COUPLING))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=COUPLING_MODES, translation_key="coupling_mode")
+        )
+        fields.update(_opt_entity(CONF_GAS_CLIMATE, defaults, selector.EntitySelectorConfig(domain="climate")))
+        fields.update(_opt_entity(CONF_GAS_SWITCH, defaults, selector.EntitySelectorConfig(domain=["switch", "input_boolean", "valve"])))
+        fields.update(_opt_entity(CONF_GAS_FLOW, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_GAS_RETURN, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+        fields.update(_opt_entity(CONF_GAS_BUFFER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
 
     if subs.get(CONF_HAS_PV):
-        fields.update(_opt_entity(
-            CONF_PV_POWER, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="power"),
-        ))
-        fields.update(_opt_entity(
-            CONF_LOAD_POWER, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="power"),
-        ))
+        fields.update(_opt_entity(CONF_PV_POWER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="power")))
+        fields.update(_opt_entity(CONF_LOAD_POWER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="power")))
 
     if subs.get(CONF_HAS_BATTERY):
-        fields.update(_opt_entity(
-            CONF_BATTERY_SOC, defaults,
-            selector.EntitySelectorConfig(domain="sensor", device_class="battery"),
-        ))
+        fields.update(_opt_entity(CONF_BATTERY_SOC, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="battery")))
 
-    fields.update(_opt_entity(
-        CONF_INDOOR_TEMP, defaults,
-        selector.EntitySelectorConfig(domain="sensor", device_class="temperature"),
-    ))
+    fields.update(_opt_entity(CONF_INDOOR_TEMP, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
+    fields.update(_opt_entity(CONF_INDOOR_HUMIDITY, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="humidity")))
     fields.update(_opt_entity(
         CONF_OUTDOOR_TEMP, defaults,
         selector.EntitySelectorConfig(
@@ -100,14 +104,8 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
             ]
         ),
     ))
-    fields.update(_opt_entity(
-        CONF_PRESENCE_ENTITY, defaults,
-        selector.EntitySelectorConfig(domain=["zone", "person", "binary_sensor", "input_boolean"]),
-    ))
-    fields.update(_opt_entity(
-        CONF_LEGACY_AUTOMATIONS, defaults,
-        selector.EntitySelectorConfig(domain="automation", multiple=True),
-    ))
+    fields.update(_opt_entity(CONF_PRESENCE_ENTITY, defaults, selector.EntitySelectorConfig(domain=["zone", "person", "binary_sensor", "input_boolean"])))
+    fields.update(_opt_entity(CONF_LEGACY_AUTOMATIONS, defaults, selector.EntitySelectorConfig(domain="automation", multiple=True)))
 
     return vol.Schema(fields)
 
@@ -148,6 +146,52 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         )
         fields[vol.Required(CONF_PUMP_AUTO_SHUTOFF, default=defaults.get(CONF_PUMP_AUTO_SHUTOFF, DEFAULT_PUMP_AUTO_SHUTOFF))] = selector.BooleanSelector()
         fields[vol.Required(CONF_PUMP_ANTISEIZE, default=defaults.get(CONF_PUMP_ANTISEIZE, True))] = selector.BooleanSelector()
+
+    if subs.get(CONF_HAS_SOLAR_THERMAL):
+        fields[vol.Required(CONF_SOLAR_THERMAL_START_DELTA, default=defaults.get(CONF_SOLAR_THERMAL_START_DELTA, DEFAULT_SOLAR_THERMAL_START_DELTA))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=2.0, max=20.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_SOLAR_THERMAL_STOP_DELTA, default=defaults.get(CONF_SOLAR_THERMAL_STOP_DELTA, DEFAULT_SOLAR_THERMAL_STOP_DELTA))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0.5, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_SOLAR_THERMAL_MAX_TEMP, default=defaults.get(CONF_SOLAR_THERMAL_MAX_TEMP, DEFAULT_SOLAR_THERMAL_MAX_TEMP))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=50.0, max=95.0, step=1.0, unit_of_measurement="°C", mode="slider")
+        )
+
+    if subs.get(CONF_HAS_A2W):
+        fields[vol.Required(CONF_A2W_BIVALENT, default=defaults.get(CONF_A2W_BIVALENT, DEFAULT_A2W_BIVALENT))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=-20.0, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_A2W_BUFFER_TARGET, default=defaults.get(CONF_A2W_BUFFER_TARGET, DEFAULT_A2W_BUFFER_TARGET))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=30.0, max=60.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_A2W_PV_BOOST_DELTA, default=defaults.get(CONF_A2W_PV_BOOST_DELTA, DEFAULT_A2W_PV_BOOST_DELTA))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0.0, max=15.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_A2W_COOLING_ENABLED, default=defaults.get(CONF_A2W_COOLING_ENABLED, DEFAULT_A2W_COOLING_ENABLED))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_A2W_COOL_MIN_FLOW, default=defaults.get(CONF_A2W_COOL_MIN_FLOW, DEFAULT_A2W_COOL_MIN_FLOW))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=7.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_A2W_DEW_POINT_MARGIN, default=defaults.get(CONF_A2W_DEW_POINT_MARGIN, DEFAULT_A2W_DEW_POINT_MARGIN))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0.5, max=6.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+
+    if subs.get(CONF_HAS_GAS):
+        fields[vol.Required(CONF_GAS_BUFFER_MIN, default=defaults.get(CONF_GAS_BUFFER_MIN, DEFAULT_GAS_BUFFER_MIN))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=30.0, max=70.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+        fields[vol.Required(CONF_GAS_BUFFER_MAX, default=defaults.get(CONF_GAS_BUFFER_MAX, DEFAULT_GAS_BUFFER_MAX))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=35.0, max=80.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+
+    heat_source_count = sum(bool(subs.get(k)) for k in (CONF_HAS_BUFFER, CONF_HAS_A2W, CONF_HAS_ACS, CONF_HAS_GAS))
+    if heat_source_count >= 2:
+        fields[vol.Required(CONF_PRIORITY_MILD, default=defaults.get(CONF_PRIORITY_MILD, DEFAULT_PRIORITY_MILD))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=PRIO_MILD_OPTIONS, translation_key="priority_mild")
+        )
+        fields[vol.Required(CONF_PRIORITY_COLD, default=defaults.get(CONF_PRIORITY_COLD, DEFAULT_PRIORITY_COLD))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=PRIO_COLD_OPTIONS, translation_key="priority_cold")
+        )
 
     if subs.get(CONF_HAS_PV):
         fields[vol.Required(CONF_PV_COVERAGE_PCT, default=defaults.get(CONF_PV_COVERAGE_PCT, DEFAULT_PV_COVERAGE_PCT))] = selector.NumberSelector(
@@ -208,26 +252,22 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
         )
         fields[vol.Required(CONF_AWAY_ONLY_BELOW_BIVALENT, default=defaults.get(CONF_AWAY_ONLY_BELOW_BIVALENT, False))] = selector.BooleanSelector()
 
-    # General settings
+    if subs.get(CONF_HAS_ACS) or subs.get(CONF_HAS_A2W):
+        fields[vol.Required(CONF_AUTO_SUMMER_COOLING, default=defaults.get(CONF_AUTO_SUMMER_COOLING, DEFAULT_AUTO_SUMMER_COOLING))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_COOLING_OUTDOOR_START, default=defaults.get(CONF_COOLING_OUTDOOR_START, DEFAULT_COOLING_OUTDOOR_START))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=18.0, max=35.0, step=0.5, unit_of_measurement="°C", mode="slider")
+        )
+
     fields[vol.Required(CONF_FROST_TEMP, default=defaults.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=16.0, max=22.0, step=0.5, unit_of_measurement="°C", mode="slider")
     )
-    fields[vol.Required(
-        CONF_MANUAL_OVERRIDE_MIN,
-        default=_clamp_int(defaults.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN), 0, 480, DEFAULT_MANUAL_OVERRIDE_MIN),
-    )] = selector.NumberSelector(
+    fields[vol.Required(CONF_MANUAL_OVERRIDE_MIN, default=_clamp_int(defaults.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN), 0, 480, DEFAULT_MANUAL_OVERRIDE_MIN))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=480, step=15, unit_of_measurement="min", mode="slider")
     )
-    fields[vol.Required(
-        CONF_WINDOW_DELAY_SEC,
-        default=_clamp_int(defaults.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_OPEN_DELAY_SEC), 0, 600, DEFAULT_WINDOW_OPEN_DELAY_SEC),
-    )] = selector.NumberSelector(
+    fields[vol.Required(CONF_WINDOW_DELAY_SEC, default=_clamp_int(defaults.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_OPEN_DELAY_SEC), 0, 600, DEFAULT_WINDOW_OPEN_DELAY_SEC))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=600, step=5, unit_of_measurement="s", mode="slider")
     )
-    fields[vol.Required(
-        CONF_WINDOW_CLOSE_DELAY_SEC,
-        default=_clamp_int(defaults.get(CONF_WINDOW_CLOSE_DELAY_SEC, DEFAULT_WINDOW_CLOSE_DELAY_SEC), 0, 600, DEFAULT_WINDOW_CLOSE_DELAY_SEC),
-    )] = selector.NumberSelector(
+    fields[vol.Required(CONF_WINDOW_CLOSE_DELAY_SEC, default=_clamp_int(defaults.get(CONF_WINDOW_CLOSE_DELAY_SEC, DEFAULT_WINDOW_CLOSE_DELAY_SEC), 0, 600, DEFAULT_WINDOW_CLOSE_DELAY_SEC))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=600, step=5, unit_of_measurement="s", mode="slider")
     )
     fields[vol.Required(CONF_SUMMER_CUTOFF, default=defaults.get(CONF_SUMMER_CUTOFF, DEFAULT_SUMMER_CUTOFF))] = selector.NumberSelector(
@@ -245,27 +285,61 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
 
 def _merge_entity_step(base: dict, user_input: dict, subs: dict[str, bool]) -> dict:
     merged = dict(base)
-    single_keys = [
-        CONF_BUFFER_TEMP, CONF_RETURN_TEMP, CONF_PUMP_SWITCH,
-        CONF_PV_POWER, CONF_LOAD_POWER, CONF_BATTERY_SOC,
-        CONF_INDOOR_TEMP, CONF_OUTDOOR_TEMP, CONF_PRESENCE_ENTITY,
-    ]
-    for k in single_keys:
+    always_opt = [CONF_INDOOR_TEMP, CONF_INDOOR_HUMIDITY, CONF_OUTDOOR_TEMP, CONF_PRESENCE_ENTITY]
+    cond_map = {
+        CONF_BUFFER_TEMP: subs.get(CONF_HAS_BUFFER),
+        CONF_RETURN_TEMP: subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS),
+        CONF_PUMP_SWITCH: subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS),
+        CONF_PV_POWER: subs.get(CONF_HAS_PV),
+        CONF_LOAD_POWER: subs.get(CONF_HAS_PV),
+        CONF_BATTERY_SOC: subs.get(CONF_HAS_BATTERY),
+        CONF_SOLAR_THERMAL_FLOW: subs.get(CONF_HAS_SOLAR_THERMAL),
+        CONF_SOLAR_THERMAL_RETURN: subs.get(CONF_HAS_SOLAR_THERMAL),
+        CONF_SOLAR_THERMAL_PUMP: subs.get(CONF_HAS_SOLAR_THERMAL),
+        CONF_SOLAR_THERMAL_BUFFER: subs.get(CONF_HAS_SOLAR_THERMAL),
+        CONF_A2W_CLIMATE: subs.get(CONF_HAS_A2W),
+        CONF_A2W_SWITCH: subs.get(CONF_HAS_A2W),
+        CONF_A2W_FLOW: subs.get(CONF_HAS_A2W),
+        CONF_A2W_RETURN: subs.get(CONF_HAS_A2W),
+        CONF_A2W_BUFFER: subs.get(CONF_HAS_A2W),
+        CONF_A2W_POWER: subs.get(CONF_HAS_A2W),
+        CONF_GAS_CLIMATE: subs.get(CONF_HAS_GAS),
+        CONF_GAS_SWITCH: subs.get(CONF_HAS_GAS),
+        CONF_GAS_FLOW: subs.get(CONF_HAS_GAS),
+        CONF_GAS_RETURN: subs.get(CONF_HAS_GAS),
+        CONF_GAS_BUFFER: subs.get(CONF_HAS_GAS),
+    }
+
+    for k in always_opt:
+        merged[k] = user_input.get(k)
+
+    for k, active in cond_map.items():
         if k in user_input:
             merged[k] = user_input[k]
-        elif (
-            k in (CONF_INDOOR_TEMP, CONF_OUTDOOR_TEMP, CONF_PRESENCE_ENTITY)
-            or (k == CONF_BUFFER_TEMP and subs.get(CONF_HAS_BUFFER))
-            or (k in (CONF_RETURN_TEMP, CONF_PUMP_SWITCH) and (subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS)))
-            or (k in (CONF_PV_POWER, CONF_LOAD_POWER) and subs.get(CONF_HAS_PV))
-            or (k == CONF_BATTERY_SOC and subs.get(CONF_HAS_BATTERY))
-        ):
+        elif active:
             merged[k] = None
+
+    for k in (CONF_SOLAR_THERMAL_COUPLING, CONF_A2W_COUPLING, CONF_GAS_COUPLING):
+        if k in user_input:
+            merged[k] = user_input[k]
 
     merged[CONF_FANCOILS] = list(user_input.get(CONF_FANCOILS, [])) if subs.get(CONF_HAS_FANCOILS) else []
     merged[CONF_ACS] = list(user_input.get(CONF_ACS, [])) if subs.get(CONF_HAS_ACS) else []
     merged[CONF_LEGACY_AUTOMATIONS] = list(user_input.get(CONF_LEGACY_AUTOMATIONS, []))
     return merged
+
+
+def _validate_params(user_input: dict, subs: dict[str, bool]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if subs.get(CONF_HAS_BATTERY) and float(user_input[CONF_SOC_STOP]) >= float(user_input[CONF_SOC_START]):
+        errors[CONF_SOC_STOP] = "soc_stop_must_be_lower"
+    if subs.get(CONF_HAS_SOLAR_THERMAL) and float(user_input[CONF_SOLAR_THERMAL_STOP_DELTA]) >= float(user_input[CONF_SOLAR_THERMAL_START_DELTA]):
+        errors[CONF_SOLAR_THERMAL_STOP_DELTA] = "solar_stop_must_be_lower"
+    if subs.get(CONF_HAS_GAS) and float(user_input[CONF_GAS_BUFFER_MIN]) >= float(user_input[CONF_GAS_BUFFER_MAX]):
+        errors[CONF_GAS_BUFFER_MIN] = "gas_min_must_be_lower"
+    if float(user_input[CONF_FROST_TEMP]) < 16.0:
+        errors[CONF_FROST_TEMP] = "frost_min_16"
+    return errors
 
 
 class HybridHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -298,11 +372,8 @@ class HybridHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         subs = infer_subsystems(self._data)
         errors = {}
         if user_input is not None:
-            if subs.get(CONF_HAS_BATTERY) and float(user_input[CONF_SOC_STOP]) >= float(user_input[CONF_SOC_START]):
-                errors[CONF_SOC_STOP] = "soc_stop_must_be_lower"
-            elif float(user_input[CONF_FROST_TEMP]) < 16.0:
-                errors[CONF_FROST_TEMP] = "frost_min_16"
-            else:
+            errors = _validate_params(user_input, subs)
+            if not errors:
                 self._data.update(user_input)
                 return self.async_create_entry(title="Hybrid Heating Controller", data=self._data)
         return self.async_show_form(
@@ -344,11 +415,8 @@ class HybridHeatingOptionsFlow(config_entries.OptionsFlow):
         subs = infer_subsystems(self._pending)
         errors = {}
         if user_input is not None:
-            if subs.get(CONF_HAS_BATTERY) and float(user_input[CONF_SOC_STOP]) >= float(user_input[CONF_SOC_START]):
-                errors[CONF_SOC_STOP] = "soc_stop_must_be_lower"
-            elif float(user_input[CONF_FROST_TEMP]) < 16.0:
-                errors[CONF_FROST_TEMP] = "frost_min_16"
-            else:
+            errors = _validate_params(user_input, subs)
+            if not errors:
                 merged = {**self._pending, **user_input}
                 return self.async_create_entry(title="", data=merged)
         return self.async_show_form(

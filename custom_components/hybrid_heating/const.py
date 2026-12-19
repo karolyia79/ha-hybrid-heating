@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.5.2"
+VERSION = "1.6.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -13,11 +13,44 @@ CONF_HAS_FANCOILS = "has_fancoils"
 CONF_HAS_ACS = "has_acs"
 CONF_HAS_PV = "has_pv"
 CONF_HAS_BATTERY = "has_battery"
+CONF_HAS_SOLAR_THERMAL = "has_solar_thermal"
+CONF_HAS_A2W = "has_a2w_heatpump"
+CONF_HAS_GAS = "has_gas_boiler"
+
+# Hydraulic coupling modes (per heat source)
+COUPLING_MAIN_BUFFER = "main_buffer"
+COUPLING_OWN_BUFFER = "own_buffer"
+COUPLING_DIRECT = "direct"
+COUPLING_MODES = [COUPLING_MAIN_BUFFER, COUPLING_OWN_BUFFER, COUPLING_DIRECT]
+
+# Priority presets
+PRIO_MILD_BUFFER_A2W_AC_GAS = "buffer_a2w_ac_gas"
+PRIO_MILD_A2W_BUFFER_AC_GAS = "a2w_buffer_ac_gas"
+PRIO_MILD_AC_A2W_BUFFER_GAS = "ac_a2w_buffer_gas"
+PRIO_MILD_GAS_BUFFER_A2W_AC = "gas_buffer_a2w_ac"
+PRIO_MILD_OPTIONS = [
+    PRIO_MILD_BUFFER_A2W_AC_GAS,
+    PRIO_MILD_A2W_BUFFER_AC_GAS,
+    PRIO_MILD_AC_A2W_BUFFER_GAS,
+    PRIO_MILD_GAS_BUFFER_A2W_AC,
+]
+
+PRIO_COLD_BUFFER_GAS_A2W_AC = "buffer_gas_a2w_ac"
+PRIO_COLD_BUFFER_A2W_GAS_AC = "buffer_a2w_gas_ac"
+PRIO_COLD_GAS_BUFFER_A2W_AC = "gas_buffer_a2w_ac"
+PRIO_COLD_A2W_GAS_BUFFER_AC = "a2w_gas_buffer_ac"
+PRIO_COLD_OPTIONS = [
+    PRIO_COLD_BUFFER_GAS_A2W_AC,
+    PRIO_COLD_BUFFER_A2W_GAS_AC,
+    PRIO_COLD_GAS_BUFFER_A2W_AC,
+    PRIO_COLD_A2W_GAS_BUFFER_AC,
+]
 
 # Core entities (all optional depending on selected subsystems)
 CONF_BUFFER_TEMP = "buffer_temp_sensor"
 CONF_RETURN_TEMP = "return_temp_sensor"
 CONF_INDOOR_TEMP = "indoor_temp_sensor"
+CONF_INDOOR_HUMIDITY = "indoor_humidity_sensor"
 CONF_OUTDOOR_TEMP = "outdoor_temp_sensor"
 CONF_PUMP_SWITCH = "pump_switch"
 CONF_FANCOILS = "fancoil_climates"
@@ -26,6 +59,47 @@ CONF_PV_POWER = "pv_power_sensor"
 CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
 CONF_PRESENCE_ENTITY = "presence_entity"
+
+# Solar Thermal entities & params
+CONF_SOLAR_THERMAL_COUPLING = "solar_thermal_coupling"
+CONF_SOLAR_THERMAL_FLOW = "solar_thermal_flow_sensor"
+CONF_SOLAR_THERMAL_RETURN = "solar_thermal_return_sensor"
+CONF_SOLAR_THERMAL_PUMP = "solar_thermal_pump_switch"
+CONF_SOLAR_THERMAL_BUFFER = "solar_thermal_buffer_sensor"
+CONF_SOLAR_THERMAL_START_DELTA = "solar_thermal_start_delta"
+CONF_SOLAR_THERMAL_STOP_DELTA = "solar_thermal_stop_delta"
+CONF_SOLAR_THERMAL_MAX_TEMP = "solar_thermal_max_temp"
+
+# Air-to-Water Heat Pump entities & params
+CONF_A2W_COUPLING = "a2w_coupling"
+CONF_A2W_CLIMATE = "a2w_climate"
+CONF_A2W_SWITCH = "a2w_switch"
+CONF_A2W_FLOW = "a2w_flow_sensor"
+CONF_A2W_RETURN = "a2w_return_sensor"
+CONF_A2W_POWER = "a2w_power_sensor"
+CONF_A2W_BUFFER = "a2w_buffer_sensor"
+CONF_A2W_BIVALENT = "a2w_bivalent_temp"
+CONF_A2W_BUFFER_TARGET = "a2w_buffer_target_temp"
+CONF_A2W_PV_BOOST_DELTA = "a2w_pv_boost_delta"
+CONF_A2W_COOLING_ENABLED = "a2w_cooling_enabled"
+CONF_A2W_COOL_MIN_FLOW = "a2w_cool_min_flow_temp"
+CONF_A2W_DEW_POINT_MARGIN = "a2w_dew_point_margin"
+
+# Gas Central Heating Boiler entities & params
+CONF_GAS_COUPLING = "gas_coupling"
+CONF_GAS_CLIMATE = "gas_boiler_climate"
+CONF_GAS_SWITCH = "gas_boiler_switch"
+CONF_GAS_FLOW = "gas_flow_sensor"
+CONF_GAS_RETURN = "gas_return_sensor"
+CONF_GAS_BUFFER = "gas_buffer_sensor"
+CONF_GAS_BUFFER_MIN = "gas_buffer_min_temp"
+CONF_GAS_BUFFER_MAX = "gas_buffer_max_temp"
+
+# Priorities & Summer HVAC Cooling
+CONF_PRIORITY_MILD = "heating_priority_mild"
+CONF_PRIORITY_COLD = "heating_priority_cold"
+CONF_AUTO_SUMMER_COOLING = "auto_summer_cooling"
+CONF_COOLING_OUTDOOR_START = "cooling_outdoor_start_temp"
 
 # Legacy automation takeover & shutdown snapshot
 CONF_LEGACY_AUTOMATIONS = "legacy_automations"
@@ -128,6 +202,26 @@ DEFAULT_FIRE_REMINDER_END_HOUR = 22
 DEFAULT_FIRE_REMINDER_MUTE_SOLAR = True
 DEFAULT_FIRE_REMINDER_DYING_FIRE = True
 
+# New defaults (v1.6.0)
+DEFAULT_SOLAR_THERMAL_COUPLING = COUPLING_MAIN_BUFFER
+DEFAULT_SOLAR_THERMAL_START_DELTA = 6.0
+DEFAULT_SOLAR_THERMAL_STOP_DELTA = 2.0
+DEFAULT_SOLAR_THERMAL_MAX_TEMP = 80.0
+DEFAULT_A2W_COUPLING = COUPLING_DIRECT
+DEFAULT_A2W_BIVALENT = -5.0
+DEFAULT_A2W_BUFFER_TARGET = 45.0
+DEFAULT_A2W_PV_BOOST_DELTA = 5.0
+DEFAULT_A2W_COOLING_ENABLED = True
+DEFAULT_A2W_COOL_MIN_FLOW = 14.0
+DEFAULT_A2W_DEW_POINT_MARGIN = 2.0
+DEFAULT_GAS_COUPLING = COUPLING_DIRECT
+DEFAULT_GAS_BUFFER_MIN = 45.0
+DEFAULT_GAS_BUFFER_MAX = 55.0
+DEFAULT_PRIORITY_MILD = PRIO_MILD_BUFFER_A2W_AC_GAS
+DEFAULT_PRIORITY_COLD = PRIO_COLD_BUFFER_GAS_A2W_AC
+DEFAULT_AUTO_SUMMER_COOLING = False
+DEFAULT_COOLING_OUTDOOR_START = 24.0
+
 TREND_RISING = "rising"
 TREND_STAGNATING = "stagnating"
 TREND_COOLING = "cooling"
@@ -146,16 +240,24 @@ MODE_BOOST = "boost_heating"
 MODE_PURE_PV = "pure_pv_heating"
 MODE_BATTERY = "battery_heating"
 MODE_FANCOIL = "fancoil_heating"
+MODE_A2W_HEATING = "a2w_heating"
+MODE_A2W_PV_BUFFER = "a2w_pv_buffer_heating"
+MODE_GAS_HEATING = "gas_heating"
 MODE_AWAY_ECO = "away_eco_heating"
 MODE_BIVALENT_COMFORT = "bivalent_comfort_heating"
 MODE_MIN_TEMP_FALLBACK = "min_temp_fallback_heating"
 MODE_FROST_ONLY = "frost_protection_only"
+MODE_COOLING_PV = "cooling_pv"
+MODE_COOLING_BATTERY = "cooling_battery"
+MODE_COOLING_AC = "cooling_ac"
+MODE_COOLING_A2W = "cooling_a2w"
 MODE_STANDBY = "standby"
 
 CONTROL_MODE_AUTO = "automatic"
 CONTROL_MODE_COMFORT = "comfort"
+CONTROL_MODE_COOL = "cooling"
 CONTROL_MODE_PAUSED = "paused"
-CONTROL_MODES = [CONTROL_MODE_AUTO, CONTROL_MODE_COMFORT, CONTROL_MODE_PAUSED]
+CONTROL_MODES = [CONTROL_MODE_AUTO, CONTROL_MODE_COMFORT, CONTROL_MODE_COOL, CONTROL_MODE_PAUSED]
 
 SEASON_WINTER = "winter"
 SEASON_SUMMER = "summer"
@@ -170,36 +272,43 @@ ALL_MODES = [
     MODE_PURE_PV,
     MODE_BATTERY,
     MODE_FANCOIL,
+    MODE_A2W_HEATING,
+    MODE_A2W_PV_BUFFER,
+    MODE_GAS_HEATING,
     MODE_AWAY_ECO,
     MODE_BIVALENT_COMFORT,
     MODE_MIN_TEMP_FALLBACK,
     MODE_FROST_ONLY,
+    MODE_COOLING_PV,
+    MODE_COOLING_BATTERY,
+    MODE_COOLING_AC,
+    MODE_COOLING_A2W,
     MODE_STANDBY,
 ]
 
-# Cooling / non-heating modes that must never be interrupted
 COOLING_MODES = frozenset({"cool", "dry", "fan_only"})
 
-# Sidebar titles by language
 SIDEBAR_TITLES = {
     "hu": "Hibrid Fűtés",
     "en": "Hybrid Heating",
 }
 
-# Events & Storage
 EVENT_FIRE_REMINDER = "hybrid_heating_fire_reminder"
 DEFAULT_WEATHER_FALLBACK = "weather.forecast_home"
 STORAGE_VERSION = 1
 
 
 def infer_subsystems(cfg: dict) -> dict[str, bool]:
-    """Infer active subsystem flags with backward compatibility for v1.2.x configs."""
+    """Infer active subsystem flags with backward compatibility for v1.2.x–v1.5.x configs."""
     return {
         CONF_HAS_BUFFER: bool(cfg.get(CONF_HAS_BUFFER, bool(cfg.get(CONF_BUFFER_TEMP)))),
         CONF_HAS_FANCOILS: bool(cfg.get(CONF_HAS_FANCOILS, bool(cfg.get(CONF_FANCOILS)))),
         CONF_HAS_ACS: bool(cfg.get(CONF_HAS_ACS, bool(cfg.get(CONF_ACS)))),
         CONF_HAS_PV: bool(cfg.get(CONF_HAS_PV, bool(cfg.get(CONF_PV_POWER)))),
         CONF_HAS_BATTERY: bool(cfg.get(CONF_HAS_BATTERY, bool(cfg.get(CONF_BATTERY_SOC)))),
+        CONF_HAS_SOLAR_THERMAL: bool(cfg.get(CONF_HAS_SOLAR_THERMAL, bool(cfg.get(CONF_SOLAR_THERMAL_FLOW)))),
+        CONF_HAS_A2W: bool(cfg.get(CONF_HAS_A2W, bool(cfg.get(CONF_A2W_CLIMATE) or cfg.get(CONF_A2W_SWITCH)))),
+        CONF_HAS_GAS: bool(cfg.get(CONF_HAS_GAS, bool(cfg.get(CONF_GAS_CLIMATE) or cfg.get(CONF_GAS_SWITCH)))),
     }
 
 
@@ -209,18 +318,37 @@ RELEASE_INFO = {
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
         {
+            "version": "1.6.0",
+            "title_hu": "Napkollektor, A2W hőszivattyú, gázkazán, egyedi tartályok és nyári HVAC hűtés",
+            "title_en": "Solar Thermal, A2W Heat Pump, Gas Boiler, Individual Tanks & Summer HVAC Cooling",
+            "changes_hu": [
+                "3 új moduláris alrendszer független hidraulikai pufferkapcsolattal (Közös fő puffer / Saját külön tartály külön hőmérővel / Közvetlen, puffer nélkül): Napkollektor, Levegő–víz (A2W) hőszivattyú és Gázközponti fűtés.",
+                "Napkollektor: előremenő/visszatérő ΔT figyelés, opcionális differenciál-szivattyú vezérlés, saját tartály hőmérő támogatás és begyújtás-emlékeztető némítás aktív főpufferes szolár töltéskor.",
+                "A2W hőszivattyú: saját climate vagy relé vezérlés, előremenő/visszatérő + leolvasztás-észlelés, saját tartály hőmérő, PV-felesleg puffer-hőtárolás és alsó bivalens pont.",
+                "Gázkazán: támogatja a gyári/OpenTherm/ESP climate integrációt és a sima relé + csőhőmérős bekötést is (saját tartály hőmérővel vagy közvetlen üzemmel).",
+                "Teljes nyári HVAC hűtési üzem (Központi Hűtés vezérlési mód + opcionális automatikus nyári hűtés): a 'Nyári hűtés engedélyezve' nélküli (radiátoros) fűtőköröket nyáron automatikusan elzárja!",
+                "Állítható harmatponti kondenzáció-védelem központi A2W hűtéshez (szobai vagy belső páratartalom-mérő + állítható ΔT biztonsági tartalék) — a split klímák hűtését nem korlátozza.",
+                "Virtuális szobatermosztátok bővítése Hűtés (cool) móddal és állítható enyhe/hideg fűtési forrás prioritással."
+            ],
+            "changes_en": [
+                "3 new modular heat sources with independent per-source hydraulic coupling (Main Buffer / Own Separate Tank with dedicated thermometer / Direct without buffer): Solar Thermal, Air-to-Water (A2W) Heat Pump, and Gas Boiler.",
+                "Solar Thermal: flow/return ΔT monitoring, optional differential pump control, dedicated tank thermometer support, and fire-reminder muting while charging the main buffer.",
+                "A2W Heat Pump: climate or switch control, flow/return & defrost detection, dedicated tank thermometer, PV surplus buffer pre-heating, and lower bivalent point.",
+                "Gas Boiler: supports both smart/OpenTherm/ESP climate integrations and simple relay + pipe thermometer setups (direct or buffered).",
+                "Full Summer HVAC Cooling mode (dedicated Cooling control mode + optional automatic summer cooling): automatically isolates/closes non-cooling (radiator) circuits in summer.",
+                "Configurable Dew-Point Condensation Guard for central A2W water cooling (room/indoor humidity sensor + adjustable ΔT safety margin) — split ACs remain unrestricted.",
+                "Virtual room climates updated with full Cool mode support plus configurable mild/cold heating source priority."
+            ]
+        },
+        {
             "version": "1.5.2",
             "title_hu": "Automatikus leolvasztás-védelem (PV klíma-átváltás alsó külső hőfok-határa)",
             "title_en": "Automatic Defrost Guard (Min Outdoor Temp for Solar AC Override)",
             "changes_hu": [
-                "Új, ki/be kapcsolható külső hőmérséklet-határ a PV/akkus klíma-átváltáshoz (alapból BE, -5,0 °C, +1,0 °C hiszterézissel).",
-                "Extrém hidegben, ha van meleg tartalék a pufferben, nem erőlteti a klíma-átváltást (elkerülve a leolvasztási fogyasztási csúcsokat), a napenergia pedig közben az akkut tölti; hideg puffernél továbbra is átadja a klímáknak.",
-                "Magyarázó szövegek a telepítőben és a Beállítások fülön, valamint élő Leolvasztás-védelem jelvény az Élő állapot fülön."
+                "Ki/be kapcsolható külső hőmérséklet-határ a PV/akkus klíma-átváltáshoz (-5,0 °C, +1,0 °C hiszterézissel), hogy nagy hidegben maradjon a meleg puffer."
             ],
             "changes_en": [
-                "New toggleable minimum outdoor temperature cutoff for solar/battery AC buffer override (default ON, -5.0 °C, +1.0 °C hysteresis).",
-                "In severe cold with a warm buffer, keeps heating from the buffer to avoid AC defrost power spikes while solar charges the battery; still allows solar ACs when the buffer is cold.",
-                "Added helper explanations in both the setup wizard and Settings tab, plus a live Defrost Guard badge on Live Status."
+                "Toggleable outdoor temperature limit (-5.0 °C, +1.0 °C hysteresis) so solar/battery keeps using a warm buffer in extreme cold."
             ]
         },
         {
@@ -228,18 +356,10 @@ RELEASE_INFO = {
             "title_hu": "Folyamatos puffer-trend és okosabb begyújtás-emlékeztető",
             "title_en": "Continuous Buffer Trend & Smarter Fire Reminder",
             "changes_hu": [
-                "Valós idejű, folyamatos puffer hőmérséklet-trend (Emelkedik / Stagnál / Hűl + °C/óra) az Élő állapot fülön — akkor is méri, amikor mennek a fancoilok.",
-                "Begyújtás-emlékeztető némítása Direkt PV és akkus klímafűtés alatt (csak akkor jelez, ha elfogy a napenergia és a kazán jönne).",
-                "Éjszakai csendes idősáv a begyújtás-emlékeztetőhöz (alapból 07:00–22:00 között riaszt).",
-                "Leégő tűz figyelés enyhe időben is: ha a puffer 55+ °C-ról hűl vissza a küszöb alá, bivalens pont felett is szól, hogy ne aludjon ki a parázs.",
-                "Tiszta prioritáskezelés, ha a 'PV/akku szüneteltesse a fancoilokat' opció ki van kapcsolva (előbb kifogyasztja a puffert)."
+                "15 perces gördülő puffer-trend (Emelkedik / Stagnál / Hűl + °C/h), PV/akku alatti emlékeztető-némítás, éjszakai csendes idősáv és leégő tűz jelzés."
             ],
             "changes_en": [
-                "Continuous real-time buffer thermal trend (Rising / Stagnating / Cooling + °C/h) on the Live Status tab — tracked even while fancoils are running.",
-                "Mutes fire-lighting reminder during Direct PV and battery AC heating so it only alerts once solar energy ends.",
-                "Configurable active hours / night quiet window for the fire reminder (default 07:00–22:00).",
-                "Dying-fire detection even in mild weather: alerts if a recently heated buffer cools back below threshold so embers don't go out.",
-                "Clean buffer-first priority when 'Pause fancoils during solar AC heating' is turned OFF."
+                "Rolling 15-min buffer trend (Rising / Stagnating / Cooling + °C/h), solar/battery reminder muting, daytime window, and dying-fire detection."
             ]
         },
         {
@@ -247,42 +367,10 @@ RELEASE_INFO = {
             "title_hu": "Öntanuló órarend-rögzítő, WebUI javítás és verzió-infó",
             "title_en": "Schedule Learner, WebUI Input Fix & Release Info",
             "changes_hu": [
-                "Öntanuló órarend-rögzítő: háttérben figyeli az összes termosztátot 1 naptól akár 4 hétig (vagy egyedi 24 órás sablonhoz), majd előnézettel alkalmazható a naptárra vagy új sablonként.",
-                "Kritikus WebUI javítás: megszűnt a háttérfrissítés miatti visszaugrás minden fülön (idősávok, dátumok, mezők szerkesztése közben).",
-                "Aktuális verzió gomb a felső sávban kattintható kiadási információkkal.",
-                "Gyors Dry-Run (száraz teszt) ki/be kapcsoló közvetlenül a Működés és entitások fülön is.",
-                "Általánosított külső/tükör termosztát kezelés (Zigbee, Wi-Fi, ESPHome, generic — szobánként 0, 1 vagy több külső termosztát is megadható).",
-                "Frissített, verziószám-mentes README."
+                "Öntanuló órarend-rögzítő (1 nap – 4 hét vagy 24 órás sablon), WebUI visszaugrási hiba javítása, kattintható verziógomb és Dry-Run gyorskapcsoló."
             ],
             "changes_en": [
-                "Self-learning Schedule Recorder: observes all registered thermostats in the background from 1 day up to 4 weeks (or a 24h custom template), with preview and one-click apply.",
-                "Critical WebUI fix: eliminated background-polling input resets across all tabs while editing times, dates, and fields.",
-                "Clickable running version button in the top bar opening release notes.",
-                "Direct Dry-Run quick toggle right on the About & Entities tab.",
-                "Hardware-agnostic external/mirror thermostat naming and sync (works with Zigbee, Wi-Fi, ESPHome, generic, or none).",
-                "Cleaned-up, version-agnostic README."
-            ]
-        },
-        {
-            "version": "1.4.1",
-            "title_hu": "Felhasználóbarát telepítővarázsló",
-            "title_en": "User-Friendly Setup Wizard",
-            "changes_hu": [
-                "Mezőnkénti magyar/angol magyarázó szövegek minden telepítési lépéshez és gyorsítótár-biztos lépésazonosítók."
-            ],
-            "changes_en": [
-                "Per-field helper descriptions across all 3 setup steps and cache-safe step IDs."
-            ]
-        },
-        {
-            "version": "1.4.0",
-            "title_hu": "Helyiségek, virtuális szobatermosztátok és kényelmi funkciók",
-            "title_en": "Rooms, Virtual Room Climates & Comfort Features",
-            "changes_hu": [
-                "Helyiségszintű 120 perces felülbírálás hőforrás-átadással, virtuális szobatermosztátok, régi automatizációk átvétele, kikapcsolási pillanatkép-ablak, eltolás és dinamikus klíma-kalibráció, éjszakai ventilátor-profil, Boost, begyújtás-emlékeztető, Dry-Run és élő döntésnapló."
-            ],
-            "changes_en": [
-                "120-minute room-level override with seamless heat-source handoff, virtual room climate entities, legacy automation takeover, shutdown snapshot modal, temperature offsets & dynamic AC calibration, night fan profile, Boost, fire reminder, Dry-Run, and live decision log."
+                "Background Schedule Learner (1 day – 4 weeks or 24h template), WebUI input reset fix, clickable version button, and quick Dry-Run toggle."
             ]
         }
     ]

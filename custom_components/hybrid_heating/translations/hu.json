@@ -5,7 +5,9 @@
     },
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
-      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
+      "solar_stop_must_be_lower": "A napkollektor leállási ΔT kisebb legyen az indítási ΔT értéknél.",
+      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál."
     },
     "step": {
       "user": {
@@ -16,14 +18,20 @@
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
-          "has_battery": "Akkumulátoros energiatároló"
+          "has_battery": "Akkumulátoros energiatároló",
+          "has_solar_thermal": "Napkollektoros fűtés (hőtermelő panelek)",
+          "has_a2w_heatpump": "Levegő–víz (A2W) központi hőszivattyú",
+          "has_gas_boiler": "Gázközponti fűtés (gázkazán)"
         },
         "data_description": {
           "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
           "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
           "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
           "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
-          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%).",
+          "has_solar_thermal": "Kapcsold be, ha napkollektorod van (előremenő/visszatérő ΔT figyelés, opcionális szivattyúvezérlés, független pufferkapcsolat és egyedi tartály hőmérő).",
+          "has_a2w_heatpump": "Kapcsold be, ha központi levegő–víz hőszivattyúd van (fűtés, PV puffer-hőtárolás, egyedi tartály hőmérő, leolvasztás-észlelés és harmatpont-védett nyári hűtés).",
+          "has_gas_boiler": "Kapcsold be, ha gázkazánod van (támogatja a gyári/OpenTherm/ESP climate integrációt és a relé + csőhőmérős megoldást is, fő pufferrel, saját tartállyal vagy anélkül)."
         }
       },
       "subsystems": {
@@ -34,14 +42,20 @@
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
-          "has_battery": "Akkumulátoros energiatároló"
+          "has_battery": "Akkumulátoros energiatároló",
+          "has_solar_thermal": "Napkollektoros fűtés (hőtermelő panelek)",
+          "has_a2w_heatpump": "Levegő–víz (A2W) központi hőszivattyú",
+          "has_gas_boiler": "Gázközponti fűtés (gázkazán)"
         },
         "data_description": {
           "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
           "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
           "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
           "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
-          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%).",
+          "has_solar_thermal": "Kapcsold be, ha napkollektorod van (előremenő/visszatérő ΔT figyelés, opcionális szivattyúvezérlés, független pufferkapcsolat és egyedi tartály hőmérő).",
+          "has_a2w_heatpump": "Kapcsold be, ha központi levegő–víz hőszivattyúd van (fűtés, PV puffer-hőtárolás, egyedi tartály hőmérő, leolvasztás-észlelés és harmatpont-védett nyári hűtés).",
+          "has_gas_boiler": "Kapcsold be, ha gázkazánod van (támogatja a gyári/OpenTherm/ESP climate integrációt és a relé + csőhőmérős megoldást is, fő pufferrel, saját tartállyal vagy anélkül)."
         }
       },
       "entities": {
@@ -59,7 +73,26 @@
           "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
           "battery_soc_sensor": "Akkumulátor töltöttség (%)",
           "presence_entity": "Otthonlét / jelenlét entitás",
-          "legacy_automations": "Átveendő régi automatizációk"
+          "legacy_automations": "Átveendő régi automatizációk",
+          "indoor_humidity_sensor": "Belső referencia páratartalom (%)",
+          "solar_thermal_coupling": "Napkollektor hidraulikai bekötése",
+          "solar_thermal_flow_sensor": "Napkollektor előremenő hőmérséklet",
+          "solar_thermal_return_sensor": "Napkollektor visszatérő hőmérséklet",
+          "solar_thermal_pump_switch": "Napkollektor szivattyú kapcsoló",
+          "solar_thermal_buffer_sensor": "Napkollektor saját tartály hőmérő",
+          "a2w_coupling": "A2W hőszivattyú hidraulikai bekötése",
+          "a2w_climate": "A2W hőszivattyú termosztát (climate) entitás",
+          "a2w_switch": "A2W hőszivattyú indító relé / váltószelep",
+          "a2w_flow_sensor": "A2W előremenő vízhőmérséklet",
+          "a2w_return_sensor": "A2W visszatérő vízhőmérséklet",
+          "a2w_buffer_sensor": "A2W saját puffer/tartály hőmérő",
+          "a2w_power_sensor": "A2W villamos teljesítmény (W)",
+          "gas_coupling": "Gázkazán hidraulikai bekötése",
+          "gas_boiler_climate": "Gázkazán climate entitás (OpenTherm / ESP / okos)",
+          "gas_boiler_switch": "Gázkazán indító relé / váltószelep",
+          "gas_flow_sensor": "Gázkazán előremenő csőhőmérő",
+          "gas_return_sensor": "Gázkazán visszatérő csőhőmérő",
+          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő"
         },
         "data_description": {
           "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",
@@ -73,7 +106,26 @@
           "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
           "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
           "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
-          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
+          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket.",
+          "indoor_humidity_sensor": "Opcionális központi páratartalom-mérő a központi A2W hűtés harmatponti védelméhez (szobánkénti páratartalom-szenzor a panelen is megadható).",
+          "solar_thermal_coupling": "Add meg, hogy a napkollektor a közös fő puffert, saját külön tartályt fűt, vagy tartály nélküli közvetlen körön van.",
+          "solar_thermal_flow_sensor": "A napkollektorból kijövő meleg előremenő ág hőmérője.",
+          "solar_thermal_return_sensor": "A napkollektorba visszatérő hidegebb ág hőmérője.",
+          "solar_thermal_pump_switch": "Opcionális szivattyú relé differenciál ΔT vezérléshez (hagyd üresen, ha külső vezérlő kapcsolja).",
+          "solar_thermal_buffer_sensor": "Saját hőmérő entitás a napkollektor külön tartályához (akkor használja, ha a bekötés 'Saját külön tartály').",
+          "a2w_coupling": "Add meg, hogy az A2W hőszivattyú a fő puffert, saját tartályt fűt, vagy közvetlenül a fűtőkörökre dolgozik.",
+          "a2w_climate": "Opcionális saját climate entitás az A2W hőszivattyúhoz.",
+          "a2w_switch": "Opcionális indító relé, száraz kontakt vagy hidraulikai váltószelep.",
+          "a2w_flow_sensor": "Előremenő vízhőmérséklet (leolvasztás-észleléshez és nyári harmatponti kondenzáció-védelemhez).",
+          "a2w_return_sensor": "Visszatérő vízhőmérséklet (ΔT és leolvasztás-észleléshez).",
+          "a2w_buffer_sensor": "Saját hőmérő entitás az A2W külön pufferéhez (akkor használja, ha a bekötés 'Saját külön tartály').",
+          "a2w_power_sensor": "Opcionális pillanatnyi villamos fogyasztás Wattban (W).",
+          "gas_coupling": "Add meg, hogy a gázkazán közvetlenül a körökre dolgozik (leggyakoribb), a fő puffert vagy saját tartályt fűt.",
+          "gas_boiler_climate": "Opcionális climate entitás, ha van gyári, OpenTherm vagy ESPHome integráció a gázkazánhoz.",
+          "gas_boiler_switch": "Opcionális indító relé vagy váltószelep, ha száraz kontakttal vezérled a gázkazánt.",
+          "gas_flow_sensor": "Opcionális előremenő csőhőmérő (külső/kézi indításnál is észleli az égést).",
+          "gas_return_sensor": "Opcionális visszatérő csőhőmérő a ΔT számításához.",
+          "gas_buffer_sensor": "Saját hőmérő entitás a gázkazán külön pufferéhez (akkor használja, ha a bekötés 'Saját külön tartály')."
         }
       },
       "params": {
@@ -119,7 +171,22 @@
           "fire_reminder_mute_during_solar": "Emlékeztető némítása PV / akkus klímafűtés alatt",
           "fire_reminder_on_dying_fire": "Leégő tűz jelzése enyhe időben is",
           "solar_pause_min_outdoor_enabled": "Leolvasztás-védelem: nagy hidegben maradjon a meleg puffer",
-          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)"
+          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)",
+          "solar_thermal_start_delta": "Napkollektor szivattyú indítási ΔT (°C)",
+          "solar_thermal_stop_delta": "Napkollektor szivattyú leállítási ΔT (°C)",
+          "solar_thermal_max_temp": "Napkollektor tartály max hőmérséklet (°C)",
+          "a2w_bivalent_temp": "A2W alsó bivalens külső hőfok-határ (°C)",
+          "a2w_buffer_target_temp": "A2W puffer célhőmérséklet (°C)",
+          "a2w_pv_boost_delta": "A2W PV-felesleg puffer túlfűtés (+°C)",
+          "a2w_cooling_enabled": "A2W hőszivattyú engedélyezése nyári hűtésre",
+          "a2w_cool_min_flow_temp": "A2W hűtés abszolút minimum előremenő (°C)",
+          "a2w_dew_point_margin": "A2W harmatponti biztonsági tartalék (+ΔT °C)",
+          "gas_buffer_min_temp": "Gázkazán puffer indítási hőfok (°C)",
+          "gas_buffer_max_temp": "Gázkazán puffer leállítási hőfok (°C)",
+          "heating_priority_mild": "Fűtési forrás prioritás (enyhe idő, bivalens felett)",
+          "heating_priority_cold": "Fűtési forrás prioritás (hideg idő, bivalens alatt)",
+          "auto_summer_cooling": "Automatikus nyári HVAC hűtés engedélyezése",
+          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -161,7 +228,22 @@
           "fire_reminder_mute_during_solar": "Nem küld begyújtási riasztást, amíg a napelem vagy az akku ingyen fűti a házat klímákkal.",
           "fire_reminder_on_dying_fire": "Ha a puffer nemrég meleg volt (+10 °C a küszöb felett) és hűl vissza, enyhe időben is szól, hogy ne aludjon ki a parázs.",
           "solar_pause_min_outdoor_enabled": "Opcionális extrém hideg védelem: a beállított külső hőmérséklet alatt meleg puffernél nem vált át klímára (elkerülve a leolvasztás miatti fogyasztásugrást), a napenergia közben az akkut tölti. Hideg puffernél a napelemes klímafűtés továbbra is elindul.",
-          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza)."
+          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza).",
+          "solar_thermal_start_delta": "Ekkora előremenő–visszatérő különbségnél indul el a napkollektor szivattyúja.",
+          "solar_thermal_stop_delta": "Ez alatti különbségnél áll le a napkollektor szivattyúja.",
+          "solar_thermal_max_temp": "Ennél a tartályhőmérsékletnél leállítja a napkollektor szivattyúját.",
+          "a2w_bivalent_temp": "Ez alatti külső hőmérsékletnél az A2W átadja a fűtést a gáznak vagy a meleg puffernek.",
+          "a2w_buffer_target_temp": "Pufferre kötött A2W célhőmérséklete (ha a vegyeskazán vagy a napkollektor melegebb, leáll).",
+          "a2w_pv_boost_delta": "Napelem-többletnél ennyi °C-kal melegebbre tölti előre a puffert estére (0 = kikapcsolva).",
+          "a2w_cooling_enabled": "Engedélyezi a központi vizes hűtést A2W-vel (csak a 'Nyári hűtés engedélyezve' körökön; a radiátoros köröket automatikusan elzárja).",
+          "a2w_cool_min_flow_temp": "Alsó vízhőmérséklet-határ központi A2W hűtésnél.",
+          "a2w_dew_point_margin": "Állítható biztonsági ΔT a számított szobai harmatpont felett a csövek lecsapódása ellen (a split klímákat NEM korlátozza!).",
+          "gas_buffer_min_temp": "Pufferre kötött gázkazánnál ez alatt indítja a tartálytöltést.",
+          "gas_buffer_max_temp": "Pufferre kötött gázkazánnál ennél a hőfoknál állítja le a tartálytöltést (rövidciklus ellen).",
+          "heating_priority_mild": "A nem napelemes fűtési források sorrendje enyhe időben (bivalens küszöb felett).",
+          "heating_priority_cold": "A fűtési források sorrendje fagyban (bivalens küszöb alatt).",
+          "auto_summer_cooling": "Bekapcsolva, aktív Nyári órarend mellett a külső hőfok-határ felett magától átáll aktív hűtésre.",
+          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel)."
         }
       }
     }
@@ -169,7 +251,9 @@
   "options": {
     "error": {
       "soc_stop_must_be_lower": "Az alsó SOC határnak kisebbnek kell lennie az indítási SOC küszöbnél.",
-      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C."
+      "frost_min_16": "A fagyvédelmi hőmérséklet minimuma 16,0 °C.",
+      "solar_stop_must_be_lower": "A napkollektor leállási ΔT kisebb legyen az indítási ΔT értéknél.",
+      "gas_min_must_be_lower": "A gázkazán puffer minimum hőfokának kisebbnek kell lennie a maximumnál."
     },
     "step": {
       "init": {
@@ -180,14 +264,20 @@
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
-          "has_battery": "Akkumulátoros energiatároló"
+          "has_battery": "Akkumulátoros energiatároló",
+          "has_solar_thermal": "Napkollektoros fűtés (hőtermelő panelek)",
+          "has_a2w_heatpump": "Levegő–víz (A2W) központi hőszivattyú",
+          "has_gas_boiler": "Gázközponti fűtés (gázkazán)"
         },
         "data_description": {
           "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
           "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
           "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
           "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
-          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%).",
+          "has_solar_thermal": "Kapcsold be, ha napkollektorod van (előremenő/visszatérő ΔT figyelés, opcionális szivattyúvezérlés, független pufferkapcsolat és egyedi tartály hőmérő).",
+          "has_a2w_heatpump": "Kapcsold be, ha központi levegő–víz hőszivattyúd van (fűtés, PV puffer-hőtárolás, egyedi tartály hőmérő, leolvasztás-észlelés és harmatpont-védett nyári hűtés).",
+          "has_gas_boiler": "Kapcsold be, ha gázkazánod van (támogatja a gyári/OpenTherm/ESP climate integrációt és a relé + csőhőmérős megoldást is, fő pufferrel, saját tartállyal vagy anélkül)."
         }
       },
       "subsystems": {
@@ -198,14 +288,20 @@
           "has_fancoils": "Fancoilok / vizes fűtőkörök",
           "has_acs": "Split klímák / levegő-levegő hőszivattyúk",
           "has_pv": "Napelemes rendszer (PV)",
-          "has_battery": "Akkumulátoros energiatároló"
+          "has_battery": "Akkumulátoros energiatároló",
+          "has_solar_thermal": "Napkollektoros fűtés (hőtermelő panelek)",
+          "has_a2w_heatpump": "Levegő–víz (A2W) központi hőszivattyú",
+          "has_gas_boiler": "Gázközponti fűtés (gázkazán)"
         },
         "data_description": {
           "has_buffer": "Kapcsold be, ha van puffertartályod vagy vegyestüzelésű kazánod. Kezeli a minimum hőfokot (40 °C), a 80 °C-os vészhűtést és a begyújtás-érzékelést.",
           "has_fancoils": "Kapcsold be, ha vizes fancoiljaid, radiátoraid vagy külön vezérelt fűtőköreid vannak.",
           "has_acs": "Kapcsold be, ha klímákkal is fűtesz (napelemes átváltás, bivalens pont, éjszakai csendes fokozat, hőfok-eltolás).",
           "has_pv": "Kapcsold be, ha napelem-többlet esetén automatikusan klímával szeretnél ingyen fűteni.",
-          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%)."
+          "has_battery": "Kapcsold be, ha naplemente után az akkuból is tovább futtatnád a klímákat a beállított SOC határok között (pl. 35% → 30%).",
+          "has_solar_thermal": "Kapcsold be, ha napkollektorod van (előremenő/visszatérő ΔT figyelés, opcionális szivattyúvezérlés, független pufferkapcsolat és egyedi tartály hőmérő).",
+          "has_a2w_heatpump": "Kapcsold be, ha központi levegő–víz hőszivattyúd van (fűtés, PV puffer-hőtárolás, egyedi tartály hőmérő, leolvasztás-észlelés és harmatpont-védett nyári hűtés).",
+          "has_gas_boiler": "Kapcsold be, ha gázkazánod van (támogatja a gyári/OpenTherm/ESP climate integrációt és a relé + csőhőmérős megoldást is, fő pufferrel, saját tartállyal vagy anélkül)."
         }
       },
       "entities": {
@@ -223,7 +319,26 @@
           "load_power_sensor": "Ház aktuális fogyasztása / Load (W)",
           "battery_soc_sensor": "Akkumulátor töltöttség (%)",
           "presence_entity": "Otthonlét / jelenlét entitás",
-          "legacy_automations": "Átveendő régi automatizációk"
+          "legacy_automations": "Átveendő régi automatizációk",
+          "indoor_humidity_sensor": "Belső referencia páratartalom (%)",
+          "solar_thermal_coupling": "Napkollektor hidraulikai bekötése",
+          "solar_thermal_flow_sensor": "Napkollektor előremenő hőmérséklet",
+          "solar_thermal_return_sensor": "Napkollektor visszatérő hőmérséklet",
+          "solar_thermal_pump_switch": "Napkollektor szivattyú kapcsoló",
+          "solar_thermal_buffer_sensor": "Napkollektor saját tartály hőmérő",
+          "a2w_coupling": "A2W hőszivattyú hidraulikai bekötése",
+          "a2w_climate": "A2W hőszivattyú termosztát (climate) entitás",
+          "a2w_switch": "A2W hőszivattyú indító relé / váltószelep",
+          "a2w_flow_sensor": "A2W előremenő vízhőmérséklet",
+          "a2w_return_sensor": "A2W visszatérő vízhőmérséklet",
+          "a2w_buffer_sensor": "A2W saját puffer/tartály hőmérő",
+          "a2w_power_sensor": "A2W villamos teljesítmény (W)",
+          "gas_coupling": "Gázkazán hidraulikai bekötése",
+          "gas_boiler_climate": "Gázkazán climate entitás (OpenTherm / ESP / okos)",
+          "gas_boiler_switch": "Gázkazán indító relé / váltószelep",
+          "gas_flow_sensor": "Gázkazán előremenő csőhőmérő",
+          "gas_return_sensor": "Gázkazán visszatérő csőhőmérő",
+          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő"
         },
         "data_description": {
           "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",
@@ -237,7 +352,26 @@
           "load_power_sensor": "A ház aktuális összfogyasztása / inverter terhelése Wattban (W).",
           "battery_soc_sensor": "Akkumulátor aktuális töltöttsége (%).",
           "presence_entity": "Opcionális (pl. zone.home vagy person). Ha otthon vagytok, megakadályozza a téves Auto-Away aktiválást.",
-          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket."
+          "legacy_automations": "Opcionális (pl. meglévő termosztát-tükröző vagy régi fűtés-automatizációk). Futás közben leállítja, szüneteltetéskor visszakapcsolja őket.",
+          "indoor_humidity_sensor": "Opcionális központi páratartalom-mérő a központi A2W hűtés harmatponti védelméhez (szobánkénti páratartalom-szenzor a panelen is megadható).",
+          "solar_thermal_coupling": "Add meg, hogy a napkollektor a közös fő puffert, saját külön tartályt fűt, vagy tartály nélküli közvetlen körön van.",
+          "solar_thermal_flow_sensor": "A napkollektorból kijövő meleg előremenő ág hőmérője.",
+          "solar_thermal_return_sensor": "A napkollektorba visszatérő hidegebb ág hőmérője.",
+          "solar_thermal_pump_switch": "Opcionális szivattyú relé differenciál ΔT vezérléshez (hagyd üresen, ha külső vezérlő kapcsolja).",
+          "solar_thermal_buffer_sensor": "Saját hőmérő entitás a napkollektor külön tartályához (akkor használja, ha a bekötés 'Saját külön tartály').",
+          "a2w_coupling": "Add meg, hogy az A2W hőszivattyú a fő puffert, saját tartályt fűt, vagy közvetlenül a fűtőkörökre dolgozik.",
+          "a2w_climate": "Opcionális saját climate entitás az A2W hőszivattyúhoz.",
+          "a2w_switch": "Opcionális indító relé, száraz kontakt vagy hidraulikai váltószelep.",
+          "a2w_flow_sensor": "Előremenő vízhőmérséklet (leolvasztás-észleléshez és nyári harmatponti kondenzáció-védelemhez).",
+          "a2w_return_sensor": "Visszatérő vízhőmérséklet (ΔT és leolvasztás-észleléshez).",
+          "a2w_buffer_sensor": "Saját hőmérő entitás az A2W külön pufferéhez (akkor használja, ha a bekötés 'Saját külön tartály').",
+          "a2w_power_sensor": "Opcionális pillanatnyi villamos fogyasztás Wattban (W).",
+          "gas_coupling": "Add meg, hogy a gázkazán közvetlenül a körökre dolgozik (leggyakoribb), a fő puffert vagy saját tartályt fűt.",
+          "gas_boiler_climate": "Opcionális climate entitás, ha van gyári, OpenTherm vagy ESPHome integráció a gázkazánhoz.",
+          "gas_boiler_switch": "Opcionális indító relé vagy váltószelep, ha száraz kontakttal vezérled a gázkazánt.",
+          "gas_flow_sensor": "Opcionális előremenő csőhőmérő (külső/kézi indításnál is észleli az égést).",
+          "gas_return_sensor": "Opcionális visszatérő csőhőmérő a ΔT számításához.",
+          "gas_buffer_sensor": "Saját hőmérő entitás a gázkazán külön pufferéhez (akkor használja, ha a bekötés 'Saját külön tartály')."
         }
       },
       "params": {
@@ -283,7 +417,22 @@
           "fire_reminder_mute_during_solar": "Emlékeztető némítása PV / akkus klímafűtés alatt",
           "fire_reminder_on_dying_fire": "Leégő tűz jelzése enyhe időben is",
           "solar_pause_min_outdoor_enabled": "Leolvasztás-védelem: nagy hidegben maradjon a meleg puffer",
-          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)"
+          "solar_pause_min_outdoor_temp": "Leolvasztás-védelem alsó külső hőfok-határa (°C)",
+          "solar_thermal_start_delta": "Napkollektor szivattyú indítási ΔT (°C)",
+          "solar_thermal_stop_delta": "Napkollektor szivattyú leállítási ΔT (°C)",
+          "solar_thermal_max_temp": "Napkollektor tartály max hőmérséklet (°C)",
+          "a2w_bivalent_temp": "A2W alsó bivalens külső hőfok-határ (°C)",
+          "a2w_buffer_target_temp": "A2W puffer célhőmérséklet (°C)",
+          "a2w_pv_boost_delta": "A2W PV-felesleg puffer túlfűtés (+°C)",
+          "a2w_cooling_enabled": "A2W hőszivattyú engedélyezése nyári hűtésre",
+          "a2w_cool_min_flow_temp": "A2W hűtés abszolút minimum előremenő (°C)",
+          "a2w_dew_point_margin": "A2W harmatponti biztonsági tartalék (+ΔT °C)",
+          "gas_buffer_min_temp": "Gázkazán puffer indítási hőfok (°C)",
+          "gas_buffer_max_temp": "Gázkazán puffer leállítási hőfok (°C)",
+          "heating_priority_mild": "Fűtési forrás prioritás (enyhe idő, bivalens felett)",
+          "heating_priority_cold": "Fűtési forrás prioritás (hideg idő, bivalens alatt)",
+          "auto_summer_cooling": "Automatikus nyári HVAC hűtés engedélyezése",
+          "cooling_outdoor_start_temp": "Automatikus nyári hűtés külső indulási hőfoka (°C)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -325,7 +474,22 @@
           "fire_reminder_mute_during_solar": "Nem küld begyújtási riasztást, amíg a napelem vagy az akku ingyen fűti a házat klímákkal.",
           "fire_reminder_on_dying_fire": "Ha a puffer nemrég meleg volt (+10 °C a küszöb felett) és hűl vissza, enyhe időben is szól, hogy ne aludjon ki a parázs.",
           "solar_pause_min_outdoor_enabled": "Opcionális extrém hideg védelem: a beállított külső hőmérséklet alatt meleg puffernél nem vált át klímára (elkerülve a leolvasztás miatti fogyasztásugrást), a napenergia közben az akkut tölti. Hideg puffernél a napelemes klímafűtés továbbra is elindul.",
-          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza)."
+          "solar_pause_min_outdoor_temp": "Ez alatti külső hőmérsékletnél (pl. -5,0 °C) a PV/akku nem szünetelteti a meleg puffert (+1,0 °C hiszterézissel áll vissza).",
+          "solar_thermal_start_delta": "Ekkora előremenő–visszatérő különbségnél indul el a napkollektor szivattyúja.",
+          "solar_thermal_stop_delta": "Ez alatti különbségnél áll le a napkollektor szivattyúja.",
+          "solar_thermal_max_temp": "Ennél a tartályhőmérsékletnél leállítja a napkollektor szivattyúját.",
+          "a2w_bivalent_temp": "Ez alatti külső hőmérsékletnél az A2W átadja a fűtést a gáznak vagy a meleg puffernek.",
+          "a2w_buffer_target_temp": "Pufferre kötött A2W célhőmérséklete (ha a vegyeskazán vagy a napkollektor melegebb, leáll).",
+          "a2w_pv_boost_delta": "Napelem-többletnél ennyi °C-kal melegebbre tölti előre a puffert estére (0 = kikapcsolva).",
+          "a2w_cooling_enabled": "Engedélyezi a központi vizes hűtést A2W-vel (csak a 'Nyári hűtés engedélyezve' körökön; a radiátoros köröket automatikusan elzárja).",
+          "a2w_cool_min_flow_temp": "Alsó vízhőmérséklet-határ központi A2W hűtésnél.",
+          "a2w_dew_point_margin": "Állítható biztonsági ΔT a számított szobai harmatpont felett a csövek lecsapódása ellen (a split klímákat NEM korlátozza!).",
+          "gas_buffer_min_temp": "Pufferre kötött gázkazánnál ez alatt indítja a tartálytöltést.",
+          "gas_buffer_max_temp": "Pufferre kötött gázkazánnál ennél a hőfoknál állítja le a tartálytöltést (rövidciklus ellen).",
+          "heating_priority_mild": "A nem napelemes fűtési források sorrendje enyhe időben (bivalens küszöb felett).",
+          "heating_priority_cold": "A fűtési források sorrendje fagyban (bivalens küszöb alatt).",
+          "auto_summer_cooling": "Bekapcsolva, aktív Nyári órarend mellett a külső hőfok-határ felett magától átáll aktív hűtésre.",
+          "cooling_outdoor_start_temp": "E feletti külső hőmérsékletnél indul az automatikus nyári hűtés (-1,5 °C hiszterézissel)."
         }
       }
     }
@@ -345,7 +509,8 @@
         "state": {
           "automatic": "Automatikus",
           "comfort": "Komfortfűtés",
-          "paused": "Szüneteltetve"
+          "paused": "Szüneteltetve",
+          "cooling": "Nyári hűtés"
         }
       },
       "season_profile": {
@@ -389,7 +554,14 @@
           "min_temp_fallback_heating": "Minimum hőfok pótfűtés",
           "frost_protection_only": "Fagyvédelem aktív",
           "standby": "Készenlét",
-          "boost_heating": "Boost gyors felfűtés"
+          "boost_heating": "Boost gyors felfűtés",
+          "a2w_heating": "A2W hőszivattyú fűtés",
+          "a2w_pv_buffer_heating": "A2W PV puffer-tárolás",
+          "gas_heating": "Gázkazán fűtés",
+          "cooling_pv": "Direkt PV ingyenhűtés",
+          "cooling_battery": "Akkumulátoros hűtés",
+          "cooling_ac": "Split klíma hűtés",
+          "cooling_a2w": "Központi A2W hűtés"
         }
       },
       "system_summary": {
@@ -407,7 +579,14 @@
           "min_temp_fallback_heating": "Minimum hőfok pótfűtés",
           "frost_protection_only": "Fagyvédelem",
           "standby": "Készenlét",
-          "boost_heating": "Boost felfűtés"
+          "boost_heating": "Boost felfűtés",
+          "a2w_heating": "A2W hőszivattyú fűtés",
+          "a2w_pv_buffer_heating": "A2W PV puffer-tárolás",
+          "gas_heating": "Gázkazán fűtés",
+          "cooling_pv": "Direkt PV ingyenhűtés",
+          "cooling_battery": "Akkumulátoros hűtés",
+          "cooling_ac": "Split klíma hűtés",
+          "cooling_a2w": "Központi A2W hűtés"
         }
       },
       "pv_runtime": {
@@ -439,6 +618,29 @@
         "pause_only": "Csak szüneteltetés (jelenlegi állapot meghagyása)",
         "restore_snapshot": "Indulás előtti alapállapot visszaállítása",
         "all_off": "Minden fűtés leállítása (KI)"
+      }
+    },
+    "coupling_mode": {
+      "options": {
+        "main_buffer": "Közös fő puffertartályra kötve",
+        "own_buffer": "Saját külön tartályra / pufferre kötve",
+        "direct": "Közvetlenül a fűtőkörökre (puffer nélkül)"
+      }
+    },
+    "priority_mild": {
+      "options": {
+        "buffer_a2w_ac_gas": "Meleg puffer → A2W hőszivattyú → Split klíma → Gáz",
+        "a2w_buffer_ac_gas": "A2W hőszivattyú → Meleg puffer → Split klíma → Gáz",
+        "ac_a2w_buffer_gas": "Split klíma → A2W hőszivattyú → Meleg puffer → Gáz",
+        "gas_buffer_a2w_ac": "Gázkazán → Meleg puffer → A2W hőszivattyú → Split klíma"
+      }
+    },
+    "priority_cold": {
+      "options": {
+        "buffer_gas_a2w_ac": "Meleg puffer → Gázkazán → A2W hőszivattyú → Split klíma",
+        "buffer_a2w_gas_ac": "Meleg puffer → A2W hőszivattyú → Gázkazán → Split klíma",
+        "gas_buffer_a2w_ac": "Gázkazán → Meleg puffer → A2W hőszivattyú → Split klíma",
+        "a2w_gas_buffer_ac": "A2W hőszivattyú → Gázkazán → Meleg puffer → Split klíma"
       }
     }
   }

@@ -1,4 +1,4 @@
-"""WebSocket API for the Hybrid Heating sidebar panel (v1.4.0)."""
+"""WebSocket API for the Hybrid Heating sidebar panel (v1.6.0)."""
 
 from __future__ import annotations
 
@@ -6,80 +6,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import (
-    CONF_AC_AWAY_TARGET,
-    CONF_AC_MIN_OFF_MIN,
-    CONF_AC_MIN_RUN_MIN,
-    CONF_AC_STAGGER_SEC,
-    CONF_AC_UNIT_WATTS,
-    CONF_ACS,
-    CONF_AWAY_BUFFER_DELTA,
-    CONF_AWAY_ONLY_BELOW_BIVALENT,
-    CONF_AWAY_START_HOUR,
-    CONF_BATTERY_SOC,
-    CONF_BOOST_DELTA_TEMP,
-    CONF_BOOST_DUAL_SOURCE,
-    CONF_BOOST_MINUTES,
-    CONF_BUFFER_MAX_SAFETY,
-    CONF_BUFFER_MIN,
-    CONF_BUFFER_TEMP,
-    CONF_DAY_FAN_MODE,
-    CONF_DRY_RUN,
-    CONF_DYNAMIC_AC_CALIBRATION,
-    CONF_ENABLE_DIAGNOSTICS,
-    CONF_FANCOILS,
-    CONF_FIRE_REMINDER_BUFFER_TEMP,
-    CONF_FIRE_REMINDER_DYING_FIRE,
-    CONF_FIRE_REMINDER_ENABLED,
-    CONF_FIRE_REMINDER_END_HOUR,
-    CONF_FIRE_REMINDER_MUTE_SOLAR,
-    CONF_FIRE_REMINDER_START_HOUR,
-    CONF_FROST_TEMP,
-    CONF_HAS_ACS,
-    CONF_HAS_BATTERY,
-    CONF_HAS_BUFFER,
-    CONF_HAS_FANCOILS,
-    CONF_HAS_PV,
-    CONF_INDOOR_MIN_TEMP,
-    CONF_INDOOR_TEMP,
-    CONF_LEGACY_AUTOMATIONS,
-    CONF_LOAD_POWER,
-    CONF_MANUAL_OVERRIDE_MIN,
-    CONF_NIGHT_FAN_ENABLED,
-    CONF_NIGHT_FAN_END_HOUR,
-    CONF_NIGHT_FAN_MODE,
-    CONF_NIGHT_FAN_START_HOUR,
-    CONF_OUTDOOR_BIVALENT,
-    CONF_OUTDOOR_TEMP,
-    CONF_PAUSE_BEHAVIOR,
-    CONF_PRESENCE_ENTITY,
-    CONF_PUMP_ANTISEIZE,
-    CONF_PUMP_AUTO_SHUTOFF,
-    CONF_PUMP_SWITCH,
-    CONF_PV_COVERAGE_PCT,
-    CONF_PV_POWER,
-    CONF_PV_START_DELAY,
-    CONF_PV_STOP_DELAY,
-    CONF_RESTORE_LEGACY_ON_PAUSE,
-    CONF_RETURN_MIN,
-    CONF_RETURN_TEMP,
-    CONF_SOC_START,
-    CONF_SOC_STOP,
-    CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
-    CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP,
-    CONF_SOLAR_PAUSES_FANCOIL,
-    CONF_SUMMER_CUTOFF,
-    CONF_WINDOW_CLOSE_DELAY_SEC,
-    CONF_WINDOW_DELAY_SEC,
-    CONTROL_MODE_AUTO,
-    DOMAIN,
-    PAUSE_BEHAVIOR_ONLY,
-    PAUSE_BEHAVIORS,
-    RELEASE_INFO,
-    STATIC_URL_PATH,
-    VERSION,
-    infer_subsystems,
-)
+from .const import *
 from .coordinator import HybridHeatingCoordinator
 
 
@@ -105,16 +32,10 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
 
 
 def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str]]]:
-    temp_sensors = []
-    outdoor_entities = []
-    power_sensors = []
-    battery_sensors = []
-    switch_entities = []
-    circuit_control_entities = []
-    climate_entities = []
-    presence_entities = []
-    window_sensors = []
-    automations = []
+    temp_sensors, humidity_sensors, outdoor_entities = [], [], []
+    power_sensors, battery_sensors, switch_entities = [], [], []
+    circuit_control_entities, climate_entities = [], []
+    presence_entities, window_sensors, automations = [], [], []
 
     for st in hass.states.async_all():
         dc = st.attributes.get("device_class")
@@ -125,6 +46,8 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
             if dc == "temperature":
                 temp_sensors.append(item)
                 outdoor_entities.append(item)
+            elif dc == "humidity":
+                humidity_sensors.append(item)
             elif dc == "power":
                 power_sensors.append(item)
             elif dc == "battery":
@@ -143,6 +66,8 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
                 presence_entities.append(item)
         elif st.domain in ("valve", "cover", "number", "input_number"):
             circuit_control_entities.append(item)
+            if st.domain == "valve":
+                switch_entities.append(item)
         elif st.domain in ("zone", "person"):
             presence_entities.append(item)
         elif st.domain == "binary_sensor":
@@ -151,7 +76,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
                 window_sensors.append(item)
 
     for lst in (
-        temp_sensors, outdoor_entities, power_sensors, battery_sensors,
+        temp_sensors, humidity_sensors, outdoor_entities, power_sensors, battery_sensors,
         switch_entities, circuit_control_entities, climate_entities,
         presence_entities, window_sensors, automations,
     ):
@@ -159,6 +84,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
 
     return {
         "available_temp_sensors": temp_sensors,
+        "available_humidity_sensors": humidity_sensors,
         "available_outdoor_entities": outdoor_entities,
         "available_power_sensors": power_sensors,
         "available_battery_sensors": battery_sensors,
@@ -183,7 +109,6 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return
 
     cfg_out = {**coord.cfg, **infer_subsystems(coord.cfg)}
-
     connection.send_result(msg["id"], {
         "entry_id": coord.entry_id,
         "version": VERSION,
@@ -216,7 +141,6 @@ async def ws_save_schedule(hass: HomeAssistant, connection: websocket_api.Active
 
     reloaded = False
     if old_room_sig != new_room_sig:
-        # Reload entry so virtual Hybrid Room climate entities are created/updated/removed
         hass.async_create_task(hass.config_entries.async_reload(coord.entry_id))
         reloaded = True
 
@@ -232,19 +156,25 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
 
     bool_keys = [
         CONF_HAS_BUFFER, CONF_HAS_FANCOILS, CONF_HAS_ACS, CONF_HAS_PV, CONF_HAS_BATTERY,
-        CONF_PUMP_AUTO_SHUTOFF, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, CONF_AWAY_ONLY_BELOW_BIVALENT,
-        CONF_PUMP_ANTISEIZE, CONF_ENABLE_DIAGNOSTICS, CONF_RESTORE_LEGACY_ON_PAUSE,
-        CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION, CONF_NIGHT_FAN_ENABLED,
-        CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED, CONF_FIRE_REMINDER_MUTE_SOLAR, CONF_FIRE_REMINDER_DYING_FIRE,
+        CONF_HAS_SOLAR_THERMAL, CONF_HAS_A2W, CONF_HAS_GAS,
+        CONF_PUMP_AUTO_SHUTOFF, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
+        CONF_AWAY_ONLY_BELOW_BIVALENT, CONF_PUMP_ANTISEIZE, CONF_ENABLE_DIAGNOSTICS,
+        CONF_RESTORE_LEGACY_ON_PAUSE, CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION,
+        CONF_NIGHT_FAN_ENABLED, CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED,
+        CONF_FIRE_REMINDER_MUTE_SOLAR, CONF_FIRE_REMINDER_DYING_FIRE,
+        CONF_A2W_COOLING_ENABLED, CONF_AUTO_SUMMER_COOLING,
     ]
     for k in bool_keys:
         if k in raw:
             out[k] = bool(raw[k])
 
     opt_str_keys = [
-        CONF_BUFFER_TEMP, CONF_RETURN_TEMP, CONF_INDOOR_TEMP, CONF_OUTDOOR_TEMP,
+        CONF_BUFFER_TEMP, CONF_RETURN_TEMP, CONF_INDOOR_TEMP, CONF_INDOOR_HUMIDITY, CONF_OUTDOOR_TEMP,
         CONF_PUMP_SWITCH, CONF_PV_POWER, CONF_LOAD_POWER, CONF_BATTERY_SOC,
         CONF_PRESENCE_ENTITY, CONF_NIGHT_FAN_MODE, CONF_DAY_FAN_MODE,
+        CONF_SOLAR_THERMAL_FLOW, CONF_SOLAR_THERMAL_RETURN, CONF_SOLAR_THERMAL_PUMP, CONF_SOLAR_THERMAL_BUFFER,
+        CONF_A2W_CLIMATE, CONF_A2W_SWITCH, CONF_A2W_FLOW, CONF_A2W_RETURN, CONF_A2W_POWER, CONF_A2W_BUFFER,
+        CONF_GAS_CLIMATE, CONF_GAS_SWITCH, CONF_GAS_FLOW, CONF_GAS_RETURN, CONF_GAS_BUFFER,
     ]
     for k in opt_str_keys:
         if k in raw:
@@ -253,6 +183,13 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
 
     if CONF_PAUSE_BEHAVIOR in raw and raw[CONF_PAUSE_BEHAVIOR] in PAUSE_BEHAVIORS:
         out[CONF_PAUSE_BEHAVIOR] = raw[CONF_PAUSE_BEHAVIOR]
+    for ck in (CONF_SOLAR_THERMAL_COUPLING, CONF_A2W_COUPLING, CONF_GAS_COUPLING):
+        if ck in raw and raw[ck] in COUPLING_MODES:
+            out[ck] = raw[ck]
+    if CONF_PRIORITY_MILD in raw and raw[CONF_PRIORITY_MILD] in PRIO_MILD_OPTIONS:
+        out[CONF_PRIORITY_MILD] = raw[CONF_PRIORITY_MILD]
+    if CONF_PRIORITY_COLD in raw and raw[CONF_PRIORITY_COLD] in PRIO_COLD_OPTIONS:
+        out[CONF_PRIORITY_COLD] = raw[CONF_PRIORITY_COLD]
 
     for k in (CONF_FANCOILS, CONF_ACS, CONF_LEGACY_AUTOMATIONS):
         if k in raw:
@@ -276,6 +213,17 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_SUMMER_CUTOFF: (12.0, 28.0),
         CONF_BOOST_DELTA_TEMP: (0.5, 5.0),
         CONF_FIRE_REMINDER_BUFFER_TEMP: (35.0, 65.0),
+        CONF_SOLAR_THERMAL_START_DELTA: (2.0, 20.0),
+        CONF_SOLAR_THERMAL_STOP_DELTA: (0.5, 10.0),
+        CONF_SOLAR_THERMAL_MAX_TEMP: (50.0, 95.0),
+        CONF_A2W_BIVALENT: (-20.0, 10.0),
+        CONF_A2W_BUFFER_TARGET: (30.0, 60.0),
+        CONF_A2W_PV_BOOST_DELTA: (0.0, 15.0),
+        CONF_A2W_COOL_MIN_FLOW: (7.0, 22.0),
+        CONF_A2W_DEW_POINT_MARGIN: (0.5, 6.0),
+        CONF_GAS_BUFFER_MIN: (30.0, 70.0),
+        CONF_GAS_BUFFER_MAX: (35.0, 80.0),
+        CONF_COOLING_OUTDOOR_START: (18.0, 35.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -313,10 +261,14 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
 
     subs = infer_subsystems(out)
     if subs[CONF_HAS_BATTERY]:
-        soc_start = float(out.get(CONF_SOC_START, 35.0))
-        soc_stop = float(out.get(CONF_SOC_STOP, 30.0))
-        if soc_stop >= soc_start:
+        if float(out.get(CONF_SOC_STOP, DEFAULT_SOC_STOP)) >= float(out.get(CONF_SOC_START, DEFAULT_SOC_START)):
             return out, "soc_stop_must_be_lower"
+    if subs[CONF_HAS_SOLAR_THERMAL]:
+        if float(out.get(CONF_SOLAR_THERMAL_STOP_DELTA, DEFAULT_SOLAR_THERMAL_STOP_DELTA)) >= float(out.get(CONF_SOLAR_THERMAL_START_DELTA, DEFAULT_SOLAR_THERMAL_START_DELTA)):
+            return out, "solar_stop_must_be_lower"
+    if subs[CONF_HAS_GAS]:
+        if float(out.get(CONF_GAS_BUFFER_MIN, DEFAULT_GAS_BUFFER_MIN)) >= float(out.get(CONF_GAS_BUFFER_MAX, DEFAULT_GAS_BUFFER_MAX)):
+            return out, "gas_min_must_be_lower"
 
     return out, None
 
@@ -354,6 +306,7 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("lang"): str,
     vol.Optional("entity_id"): str,
     vol.Optional("room_id"): str,
+    vol.Optional("control_mode"): vol.In(CONTROL_MODES),
     vol.Optional("pause_mode"): vol.In(PAUSE_BEHAVIORS),
     vol.Optional("restore_legacy"): bool,
     vol.Optional("learning_mode"): vol.In(["cycle", "template"]),
@@ -363,6 +316,7 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("merge_only_sampled"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
+        "set_control_mode",
         "pause_with_mode",
         "toggle_auto_away",
         "toggle_dry_run",
@@ -395,6 +349,13 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             await coord.async_pause_with_mode(pm)
         else:
             await coord.async_set_control_mode(CONTROL_MODE_AUTO)
+    elif act == "set_control_mode":
+        new_cm = msg.get("control_mode", CONTROL_MODE_AUTO)
+        if new_cm == CONTROL_MODE_PAUSED:
+            pm = coord.cfg.get(CONF_PAUSE_BEHAVIOR, PAUSE_BEHAVIOR_ONLY)
+            await coord.async_pause_with_mode(pm)
+        else:
+            await coord.async_set_control_mode(new_cm)
     elif act == "pause_with_mode":
         await coord.async_pause_with_mode(
             msg.get("pause_mode", PAUSE_BEHAVIOR_ONLY),
@@ -404,6 +365,15 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         coord.auto_away_enabled = not coord.auto_away_enabled
         if not coord.auto_away_enabled:
             coord.clear_away_for_today()
+    elif act == "toggle_dry_run":
+        new_dry = not bool(coord.cfg.get(CONF_DRY_RUN, False))
+        coord.cfg[CONF_DRY_RUN] = new_dry
+        entry = hass.config_entries.async_get_entry(coord.entry_id)
+        if entry is not None:
+            merged = {**entry.data, **entry.options, CONF_DRY_RUN: new_dry}
+            hass.config_entries.async_update_entry(entry, options=merged)
+        coord._log_decision("dry_run_toggled", {"state": "ON" if new_dry else "OFF"})
+        extra["dry_run"] = new_dry
     elif act == "clear_away_today":
         coord.clear_away_for_today()
     elif act == "clear_manual_override":
@@ -414,15 +384,6 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         coord.activate_boost()
     elif act == "cancel_boost":
         coord.cancel_boost()
-    elif act == "toggle_dry_run":
-        new_dry = not bool(coord.cfg.get(CONF_DRY_RUN, False))
-        coord.cfg[CONF_DRY_RUN] = new_dry
-        entry = hass.config_entries.async_get_entry(coord.entry_id)
-        if entry is not None:
-            merged = {**entry.data, **entry.options, CONF_DRY_RUN: new_dry}
-            hass.config_entries.async_update_entry(entry, options=merged)
-        coord._log_decision("dry_run_toggled", {"state": "ON" if new_dry else "OFF"})
-        extra["dry_run"] = new_dry
     elif act == "clear_decision_log":
         coord.clear_decision_log()
     elif act == "learning_start":

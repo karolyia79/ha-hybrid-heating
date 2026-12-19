@@ -108,6 +108,7 @@ class ScheduleManager:
                     "enabled",
                     "priority",
                     "temp_offset",
+                    "can_cool",
                     "room_temp_sensor",
                     "window_sensors",
                 )
@@ -147,6 +148,7 @@ class ScheduleManager:
                 "enabled": bool(c.get("enabled", True)),
                 "control_entity": str(c.get("control_entity") or "").strip(),
                 "auto_shutoff": bool(c.get("auto_shutoff", True)),
+                "allow_cooling": bool(c.get("allow_cooling", False)),
                 "return_temp_sensor": str(c.get("return_temp_sensor") or "").strip(),
                 "devices": devs,
             })
@@ -181,6 +183,7 @@ class ScheduleManager:
                 "id": rid,
                 "name": str(r.get("name") or f"Room {idx + 1}").strip() or f"Room {idx + 1}",
                 "room_temp_sensor": str(r.get("room_temp_sensor") or "").strip(),
+                "room_humidity_sensor": str(r.get("room_humidity_sensor") or "").strip(),
                 "devices": devs,
                 "wall_thermostats": walls,
             })
@@ -222,6 +225,10 @@ class ScheduleManager:
             return dev_sensor
         room = self.get_room_for_device(entity_id)
         return (room.get("room_temp_sensor") or "") if room else ""
+
+    def get_effective_room_humidity_sensor(self, entity_id: str) -> str:
+        room = self.get_room_for_device(entity_id)
+        return (room.get("room_humidity_sensor") or "") if room else ""
 
     async def async_set_active_season(self, season: str) -> None:
         if season not in ("winter", "summer"):
@@ -372,6 +379,7 @@ class ScheduleManager:
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
                 "temp_offset": temp_offset,
+                "can_cool": bool(existing.get("can_cool", dev_type == "ac")),
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
                 "weeks": weeks,
@@ -548,6 +556,7 @@ class ScheduleManager:
             "enabled": True,
             "priority": 1,
             "temp_offset": 0.0,
+            "can_cool": entity_id in self.acs,
             "room_temp_sensor": "",
             "window_sensors": [],
         })

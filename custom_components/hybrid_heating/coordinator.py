@@ -6,6 +6,7 @@ import asyncio
 from collections import deque
 from datetime import timedelta
 import logging
+import math
 import time
 from typing import Any
 
@@ -107,6 +108,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._buffer_rate_c_per_h: float = 0.0
         self._buffer_was_warm_recently: bool = False
         self._solar_pause_blocked_by_cold: bool = False
+        self._auto_cooling_active: bool = False
+        self._dew_point_guard_active: bool = False
+        self._solar_thermal_pump_active: bool = False
+        self._a2w_buffer_charging: bool = False
+        self._gas_buffer_charging: bool = False
+        self._a2w_defrosting: bool = False
 
         # Cloud filter timers
         self._pv_on_since: float | None = None
@@ -309,7 +316,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             pump_val = pst.state == "on"
 
         devices_snap: dict[str, dict[str, Any]] = {}
-        for dev_id in (list(self.cfg.get(CONF_FANCOILS, [])) + list(self.cfg.get(CONF_ACS, []))):
+        extra_climates = [c for c in (self.cfg.get(CONF_A2W_CLIMATE), self.cfg.get(CONF_GAS_CLIMATE)) if c]
+        for dev_id in (list(self.cfg.get(CONF_FANCOILS, [])) + list(self.cfg.get(CONF_ACS, [])) + extra_climates):
             st = self.hass.states.get(dev_id)
             if st and st.state not in ("unknown", "unavailable"):
                 raw_t = st.attributes.get("temperature")
@@ -448,6 +456,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         elif pause_mode == PAUSE_BEHAVIOR_ALL_OFF:
             for dev_id in (list(self.cfg.get(CONF_FANCOILS, [])) + list(self.cfg.get(CONF_ACS, []))):
                 await self._apply_climate(dev_id, "off", None, f"all_off:{dev_id}", force=True, respect_cooling=True)
+            await self._async_set_source_state(self.cfg.get(CONF_A2W_CLIMATE), self.cfg.get(CONF_A2W_SWITCH), "off", None, "all_off_a2w")
+            await self._async_set_source_state(self.cfg.get(CONF_GAS_CLIMATE), self.cfg.get(CONF_GAS_SWITCH), "off", None, "all_off_gas")
             for circ in self.schedule.get_circuits():
                 if circ.get("control_entity"):
                     await self._set_circuit_entity(circ["control_entity"], False)
@@ -766,7 +776,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if not self.cfg.get(CONF_NIGHT_FAN_ENABLED, False):
             return
         st = self.hass.states.get(ac)
-        if not st or st.state != "heat":
+        if not st or st.state not in ("heat", "cool"):
             return
         available = st.attributes.get("fan_modes")
         if not isinstance(available, list) or not available:
@@ -1057,10 +1067,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     and last_w.get("temp") is not None
                     and abs(cur_temp - last_w["temp"]) >= 0.4
                 )
-                mode_changed = cur_mode in ("heat", "off") and cur_mode != last_w.get("mode")
+                mode_changed = cur_mode in ("heat", "cool", "off") and cur_mode != last_w.get("mode")
 
                 if temp_changed or mode_changed:
-                    eff_mode = "off" if cur_mode == "off" else "heat"
+                    if cur_mode == "off":
+                        eff_mode = "off"
+                    elif cur_mode == "cool" or self._is_cooling_mode_now():
+                        eff_mode = "cool"
+                    else:
+                        eff_mode = "heat"
                     self._room_overrides[rid] = {
                         "until": now_ts + override_sec,
                         "mode": eff_mode,
@@ -1085,7 +1100,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             st = self.hass.states.get(dev_id)
             if not st or st.state in ("unknown", "unavailable"):
                 continue
-            if st.state in COOLING_MODES:
+            if st.state in ("dry", "fan_only"):
+                continue
+            if st.state == "cool" and not self._is_cooling_mode_now():
                 continue
             if self._buffer_overheat or self._frost_active.get(dev_id) or self._window_paused.get(dev_id):
                 continue
@@ -1103,8 +1120,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             mode_changed = cur_mode != last_cmd["mode"]
             temp_changed = (
-                cur_mode == "heat"
-                and last_cmd["mode"] == "heat"
+                cur_mode in ("heat", "cool")
+                and last_cmd["mode"] == cur_mode
                 and cur_temp is not None
                 and last_cmd["temp"] is not None
                 and abs(cur_temp - last_cmd["temp"]) >= 0.4
@@ -1256,7 +1273,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
     def _can_ac_change_state(self, ac: str, want_on: bool, now: float, min_run_sec: float, min_off_sec: float) -> bool:
         st = self.hass.states.get(ac)
-        is_on = st is not None and st.state == "heat"
+        is_on = st is not None and st.state in ("heat", "cool")
         if want_on == is_on:
             return True
         if want_on and not is_on:
@@ -1285,7 +1302,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         running_set = {
             ac for ac in ordered_candidate_acs
-            if (st := self.hass.states.get(ac)) is not None and st.state == "heat"
+            if (st := self.hass.states.get(ac)) is not None and st.state in ("heat", "cool")
         }
         cur_pct = round((pv_watts / load_watts) * 100.0, 1) if load_watts > 10 else 0.0
 
@@ -1305,6 +1322,121 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         return supported, cur_pct
 
     # ------------------------------------------------------------------
+    # Dew-Point, Solar Thermal, A2W, Gas & Summer Cooling Helpers (v1.6.0)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _calc_dew_point(temp_c: float | None, rh_pct: float | None) -> float | None:
+        """Magnus-Tetens dew-point formula (°C) for A2W central cooling condensation guard."""
+        if temp_c is None or rh_pct is None:
+            return None
+        rh = max(1.0, min(100.0, float(rh_pct)))
+        a = 17.625
+        b = 243.04
+        gamma = ((a * float(temp_c)) / (b + float(temp_c))) + math.log(rh / 100.0)
+        denom = a - gamma
+        if abs(denom) < 1e-6:
+            return None
+        return round((b * gamma) / denom, 1)
+
+    def _is_cooling_mode_now(self) -> bool:
+        if self.control_mode == CONTROL_MODE_PAUSED:
+            return False
+        if self.control_mode == CONTROL_MODE_COOL:
+            return True
+        return bool(self._auto_cooling_active)
+
+    @staticmethod
+    def _parse_priority_order(preset: str) -> list[str]:
+        parts = [p.strip() for p in str(preset or "").split("_") if p.strip()]
+        valid = [p for p in parts if p in ("buffer", "a2w", "ac", "gas")]
+        for fallback in ("buffer", "a2w", "ac", "gas"):
+            if fallback not in valid:
+                valid.append(fallback)
+        return valid
+
+    async def _async_set_source_state(
+        self,
+        climate_id: str | None,
+        switch_id: str | None,
+        desired_mode: str,
+        target_temp: float | None,
+        key_prefix: str,
+    ) -> None:
+        if climate_id:
+            await self._apply_climate(
+                climate_id,
+                desired_mode,
+                target_temp if desired_mode != "off" else None,
+                f"{key_prefix}:{desired_mode}:{target_temp}",
+                force=False,
+                respect_cooling=False,
+            )
+        if switch_id:
+            await self._set_circuit_entity(switch_id, desired_mode != "off")
+
+    async def _async_update_solar_thermal(
+        self,
+        has_solar_thermal: bool,
+        main_buffer_temp: float | None,
+        normal_allowed: bool,
+    ) -> dict[str, Any]:
+        """Monitors & optionally pumps Solar Thermal collectors (main_buffer / own_buffer / direct)."""
+        if not has_solar_thermal:
+            self._solar_thermal_pump_active = False
+            return {"enabled": False, "active": False}
+
+        coupling = self.cfg.get(CONF_SOLAR_THERMAL_COUPLING, DEFAULT_SOLAR_THERMAL_COUPLING)
+        flow_t = self._get_float(self.cfg.get(CONF_SOLAR_THERMAL_FLOW))
+        ret_t = self._get_float(self.cfg.get(CONF_SOLAR_THERMAL_RETURN))
+        pump_id = self.cfg.get(CONF_SOLAR_THERMAL_PUMP)
+        own_buf_t = self._get_float(self.cfg.get(CONF_SOLAR_THERMAL_BUFFER))
+
+        target_tank_t = (
+            main_buffer_temp
+            if coupling == COUPLING_MAIN_BUFFER
+            else (own_buf_t if coupling == COUPLING_OWN_BUFFER else None)
+        )
+
+        delta_t = round(flow_t - ret_t, 1) if (flow_t is not None and ret_t is not None) else None
+        start_d = float(self.cfg.get(CONF_SOLAR_THERMAL_START_DELTA, DEFAULT_SOLAR_THERMAL_START_DELTA))
+        stop_d = float(self.cfg.get(CONF_SOLAR_THERMAL_STOP_DELTA, DEFAULT_SOLAR_THERMAL_STOP_DELTA))
+        max_t = float(self.cfg.get(CONF_SOLAR_THERMAL_MAX_TEMP, DEFAULT_SOLAR_THERMAL_MAX_TEMP))
+
+        tank_full = target_tank_t is not None and target_tank_t >= max_t
+        if pump_id:
+            pst = self.hass.states.get(pump_id)
+            pump_on = pst is not None and pst.state == "on"
+            if normal_allowed and delta_t is not None:
+                if tank_full or delta_t <= stop_d:
+                    if pump_on:
+                        await self._set_switch(pump_id, False)
+                        pump_on = False
+                        self._log_decision("solar_thermal_pump_off", {"delta": delta_t})
+                elif delta_t >= start_d and not tank_full:
+                    if not pump_on:
+                        await self._set_switch(pump_id, True)
+                        pump_on = True
+                        self._log_decision("solar_thermal_pump_on", {"delta": delta_t})
+            self._solar_thermal_pump_active = pump_on
+            active_yield = pump_on or (delta_t is not None and delta_t >= 3.0)
+        else:
+            self._solar_thermal_pump_active = False
+            active_yield = (delta_t is not None and delta_t >= 3.0 and not tank_full)
+
+        return {
+            "enabled": True,
+            "coupling": coupling,
+            "flow_temp": flow_t,
+            "return_temp": ret_t,
+            "delta_t": delta_t,
+            "buffer_temp": target_tank_t,
+            "pump_configured": bool(pump_id),
+            "pump_running": self._solar_thermal_pump_active,
+            "tank_full": tank_full,
+            "active": active_yield,
+        }
+
+    # ------------------------------------------------------------------
     # Main 30s Update Cycle
     # ------------------------------------------------------------------
     async def _async_update_data(self) -> dict[str, Any]:
@@ -1322,6 +1454,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         has_acs = subs[CONF_HAS_ACS]
         has_pv = subs[CONF_HAS_PV]
         has_battery = subs[CONF_HAS_BATTERY]
+        has_solar_thermal = subs[CONF_HAS_SOLAR_THERMAL]
+        has_a2w = subs[CONF_HAS_A2W]
+        has_gas = subs[CONF_HAS_GAS]
 
         fancoils: list[str] = list(self.cfg.get(CONF_FANCOILS, [])) if has_fancoils else []
         acs: list[str] = self.schedule.get_ordered_acs() if has_acs else []
@@ -1398,6 +1533,55 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 room_active_targets={}, room_active_sources={}, now_ts=now_ts,
             )
 
+        # Read new v1.6.0 subsystem sensors & parameters
+        indoor_humidity = self._get_float(self.cfg.get(CONF_INDOOR_HUMIDITY))
+        solar_thermal_live = await self._async_update_solar_thermal(
+            has_solar_thermal, buffer_temp, self.control_mode != CONTROL_MODE_PAUSED
+        )
+
+        # A2W Heat Pump telemetry & config (supports dedicated own_buffer thermometer)
+        a2w_coupling = self.cfg.get(CONF_A2W_COUPLING, DEFAULT_A2W_COUPLING)
+        a2w_climate = self.cfg.get(CONF_A2W_CLIMATE) if has_a2w else None
+        a2w_switch = self.cfg.get(CONF_A2W_SWITCH) if has_a2w else None
+        a2w_flow = self._get_float(self.cfg.get(CONF_A2W_FLOW)) if has_a2w else None
+        a2w_return = self._get_float(self.cfg.get(CONF_A2W_RETURN)) if has_a2w else None
+        a2w_power = self._get_float(self.cfg.get(CONF_A2W_POWER)) if has_a2w else None
+        a2w_own_buf = self._get_float(self.cfg.get(CONF_A2W_BUFFER)) if has_a2w else None
+        a2w_bivalent = float(self.cfg.get(CONF_A2W_BIVALENT, DEFAULT_A2W_BIVALENT))
+        a2w_buf_target = float(self.cfg.get(CONF_A2W_BUFFER_TARGET, DEFAULT_A2W_BUFFER_TARGET))
+        a2w_pv_boost = float(self.cfg.get(CONF_A2W_PV_BOOST_DELTA, DEFAULT_A2W_PV_BOOST_DELTA))
+        a2w_cool_enabled = bool(self.cfg.get(CONF_A2W_COOLING_ENABLED, DEFAULT_A2W_COOLING_ENABLED))
+        a2w_cool_min_flow = float(self.cfg.get(CONF_A2W_COOL_MIN_FLOW, DEFAULT_A2W_COOL_MIN_FLOW))
+        a2w_dew_margin = float(self.cfg.get(CONF_A2W_DEW_POINT_MARGIN, DEFAULT_A2W_DEW_POINT_MARGIN))
+
+        # Gas Boiler telemetry & config (supports dedicated own_buffer thermometer)
+        gas_coupling = self.cfg.get(CONF_GAS_COUPLING, DEFAULT_GAS_COUPLING)
+        gas_climate = self.cfg.get(CONF_GAS_CLIMATE) if has_gas else None
+        gas_switch = self.cfg.get(CONF_GAS_SWITCH) if has_gas else None
+        gas_flow = self._get_float(self.cfg.get(CONF_GAS_FLOW)) if has_gas else None
+        gas_return = self._get_float(self.cfg.get(CONF_GAS_RETURN)) if has_gas else None
+        gas_own_buf = self._get_float(self.cfg.get(CONF_GAS_BUFFER)) if has_gas else None
+        gas_buf_min = float(self.cfg.get(CONF_GAS_BUFFER_MIN, DEFAULT_GAS_BUFFER_MIN))
+        gas_buf_max = float(self.cfg.get(CONF_GAS_BUFFER_MAX, DEFAULT_GAS_BUFFER_MAX))
+
+        # Summer Standby vs Active Summer HVAC Cooling
+        auto_summer_cooling = bool(self.cfg.get(CONF_AUTO_SUMMER_COOLING, DEFAULT_AUTO_SUMMER_COOLING))
+        cool_start_temp = float(self.cfg.get(CONF_COOLING_OUTDOOR_START, DEFAULT_COOLING_OUTDOOR_START))
+
+        if auto_summer_cooling and self.schedule.active_season == SEASON_SUMMER and outdoor_temp is not None:
+            if not self._auto_cooling_active and outdoor_temp >= cool_start_temp:
+                self._auto_cooling_active = True
+            elif self._auto_cooling_active and outdoor_temp <= (cool_start_temp - 1.5):
+                self._auto_cooling_active = False
+        else:
+            self._auto_cooling_active = False
+
+        cooling_mode_active = (
+            self.control_mode != CONTROL_MODE_PAUSED
+            and (self.control_mode == CONTROL_MODE_COOL or self._auto_cooling_active)
+            and (has_acs or (has_a2w and a2w_cool_enabled))
+        )
+
         if outdoor_temp is not None:
             if not self._summer_standby and outdoor_temp >= summer_cutoff:
                 self._summer_standby = True
@@ -1457,8 +1641,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._solar_pause_blocked_by_cold = False
 
         effective_solar_pauses_fancoil = solar_pauses_fancoil and (not self._solar_pause_blocked_by_cold)
+
         normal_heating_allowed = (
-            self.control_mode != CONTROL_MODE_PAUSED and not self._summer_standby
+            self.control_mode != CONTROL_MODE_PAUSED
+            and not self._summer_standby
+            and not cooling_mode_active
         )
 
         outdoor_bivalent = float(self.cfg.get(CONF_OUTDOOR_BIVALENT, DEFAULT_OUTDOOR_BIVALENT))
@@ -1466,7 +1653,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         away_start_hour = int(self.cfg.get(CONF_AWAY_START_HOUR, DEFAULT_AWAY_START_HOUR))
         away_delta_t = float(self.cfg.get(CONF_AWAY_BUFFER_DELTA, DEFAULT_AWAY_BUFFER_DELTA))
         away_only_below_biv = bool(self.cfg.get(CONF_AWAY_ONLY_BELOW_BIVALENT, False))
-
         min_run_sec = float(self.cfg.get(CONF_AC_MIN_RUN_MIN, DEFAULT_AC_MIN_RUN_MIN)) * 60.0
         min_off_sec = float(self.cfg.get(CONF_AC_MIN_OFF_MIN, DEFAULT_AC_MIN_OFF_MIN)) * 60.0
 
@@ -1489,618 +1675,1201 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         else:
             self._battery_can_discharge = False
 
-        scheduled_acs = [
-            ac for ac in acs
-            if (
-                slots[ac]["on"]
-                or ((ov := self._get_effective_override(ac, now_ts)[0]) is not None and ov["mode"] == "heat")
-            )
-            and not self._is_climate_in_cooling(ac)
-            and not self._window_paused.get(ac, False)
-        ]
-
-        # 2. Direct PV staged mode
-        if has_pv and pv_entity and has_acs and acs:
-            supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
-                scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
-            )
-        else:
-            supported_ac_count, current_pv_pct = 0, 0.0
-
-        if not (has_pv and pv_entity and has_acs) or self.control_mode != CONTROL_MODE_AUTO or not normal_heating_allowed:
-            self._pure_pv_active = False
-            self._pure_pv_stage = 0
-            self._pv_on_since = None
-            self._pv_off_since = None
-        elif not self._pure_pv_active:
-            if supported_ac_count > 0:
-                if self._pv_on_since is None:
-                    self._pv_on_since = now
-                elif (now - self._pv_on_since) >= pv_start_delay:
-                    self._pure_pv_active = True
-                    self._pure_pv_stage = supported_ac_count
-                    self._pv_off_since = None
-                    self._log_decision("pv_stage_on", {"stage": supported_ac_count})
-            else:
-                self._pv_on_since = None
-        else:
-            if supported_ac_count > 0:
-                self._pv_off_since = None
-                if supported_ac_count != self._pure_pv_stage:
-                    self._pure_pv_stage = supported_ac_count
-                    self._log_decision("pv_stage_on", {"stage": supported_ac_count})
-            else:
-                if self._pv_off_since is None:
-                    self._pv_off_since = now
-                elif (now - self._pv_off_since) >= pv_stop_delay:
-                    self._pure_pv_active = False
-                    self._pure_pv_stage = 0
-                    self._pv_on_since = None
-                    self._log_decision("pv_stage_off")
-
-        # 3. Auto-Away
-        any_vacation = any(slots[d]["is_vacation"] for d in all_devices)
-        fancoil_was_running = (
-            bool(fancoils)
-            and pump_currently_on
-            and (return_temp is None or return_temp >= ret_min or self._buffer_overheat)
-            and (buffer_temp is None or buffer_temp >= buf_min or self._buffer_overheat)
-        )
-        buffer_delta_t = 0.0
-        someone_home = self._is_someone_home()
-        is_mild_outside = (outdoor_temp is None) or (outdoor_temp >= outdoor_bivalent)
-
-        if fancoil_was_running and buffer_temp is not None:
-            self._buffer_min_since_stop = None
-            if self._away_active or now_local.hour >= away_start_hour:
-                self.clear_away_for_today()
-        else:
-            if buffer_temp is not None:
-                if self._buffer_min_since_stop is None:
-                    self._buffer_min_since_stop = buffer_temp
-                elif buffer_temp < self._buffer_min_since_stop:
-                    self._buffer_min_since_stop = buffer_temp
-                buffer_delta_t = round(buffer_temp - self._buffer_min_since_stop, 2)
-
-            if buffer_temp is not None and buffer_delta_t >= away_delta_t:
-                self.clear_away_for_today()
-            elif self._detect_manual_away_override(acs, ac_away_target, now):
-                self.clear_away_for_today()
-            elif someone_home is True:
-                if self._away_active:
-                    self._away_active = False
-                    self._away_applied_at = None
-            elif (
-                self.auto_away_enabled
-                and has_acs
-                and not boost_active
-                and (buffer_temp is not None or someone_home is False)
-                and not self._away_active
-                and not self._pure_pv_active
-                and not any_vacation
-                and now_local.hour >= away_start_hour
-                and self._away_suppressed_date != today_str
-                and (not away_only_below_biv or not is_mild_outside)
-            ):
-                self._away_active = True
-                self._away_applied_at = now
-                self._log_decision("auto_away_on")
-
-        if not self.auto_away_enabled and self._away_active:
-            self._away_active = False
-            self._away_applied_at = None
-
-        # Update continuous rolling buffer trend (rising / stagnating / cooling)
-        buffer_trend, buffer_rate_c_per_h = self._update_buffer_trend(buffer_temp, now, buffer_delta_t, away_delta_t)
-
-        # 4. Battery discharge heating
-        self._battery_heating_active = (
-            has_battery
-            and bool(soc_entity)
-            and has_acs
-            and normal_heating_allowed
-            and not boost_active
-            and self.control_mode == CONTROL_MODE_AUTO
-            and (not self._pure_pv_active)
-            and self._battery_can_discharge
-            and (soc > soc_stop)
-            and (not self._away_active)
-            and (not any_vacation)
-            and (not self._buffer_overheat)
-            and (len(scheduled_acs) > 0)
-        )
-
-        solar_priority_active = (
-            normal_heating_allowed
-            and not boost_active
-            and self.control_mode == CONTROL_MODE_AUTO
-            and (self._pure_pv_active or self._battery_heating_active)
-            and (not self._buffer_overheat)
-        )
-
-        # 4/B. Smart Fire-Lighting Reminder (PV/battery mute + active hours + dying fire in mild weather + trend)
-        fire_rem_enabled = bool(self.cfg.get(CONF_FIRE_REMINDER_ENABLED, True)) and has_buffer
-        fire_rem_temp = float(self.cfg.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))
-        fire_rem_start_h = int(self.cfg.get(CONF_FIRE_REMINDER_START_HOUR, DEFAULT_FIRE_REMINDER_START_HOUR))
-        fire_rem_end_h = int(self.cfg.get(CONF_FIRE_REMINDER_END_HOUR, DEFAULT_FIRE_REMINDER_END_HOUR))
-        fire_rem_mute_solar = bool(self.cfg.get(CONF_FIRE_REMINDER_MUTE_SOLAR, DEFAULT_FIRE_REMINDER_MUTE_SOLAR))
-        fire_rem_dying_fire = bool(self.cfg.get(CONF_FIRE_REMINDER_DYING_FIRE, DEFAULT_FIRE_REMINDER_DYING_FIRE))
-
-        if buffer_temp is not None:
-            if buffer_temp >= (fire_rem_temp + 10.0):
-                self._buffer_was_warm_recently = True
-            elif buffer_temp < (buf_min - 5.0):
-                self._buffer_was_warm_recently = False
-
-        in_fire_rem_window = self._is_hour_in_window(now_local.hour, fire_rem_start_h, fire_rem_end_h)
-        buffer_has_usable_heat = (buffer_temp is None) or (buffer_temp >= buf_min)
-        muted_by_solar = fire_rem_mute_solar and solar_priority_active and (
-            effective_solar_pauses_fancoil or not buffer_has_usable_heat
-        )
-
-        if fire_rem_enabled and buffer_temp is not None:
-            if buffer_temp >= (fire_rem_temp + 5.0) or buffer_trend == TREND_RISING or muted_by_solar:
-                self._fire_reminder_active = False
-            else:
-                cold_outside = outdoor_temp is not None and outdoor_temp < outdoor_bivalent
-                dying_fire_condition = (
-                    fire_rem_dying_fire
-                    and self._buffer_was_warm_recently
-                    and buffer_trend == TREND_COOLING
-                )
-                if (
-                    normal_heating_allowed
-                    and in_fire_rem_window
-                    and not self._away_active
-                    and not any_vacation
-                    and buffer_temp < fire_rem_temp
-                    and buffer_delta_t < away_delta_t
-                    and (cold_outside or dying_fire_condition)
-                ):
-                    self._fire_reminder_active = True
-                    if (now_ts - self._fire_reminder_sent_ts) >= (6 * 3600):
-                        self._fire_reminder_sent_ts = now_ts
-                        reason_tag = "dying_fire" if (dying_fire_condition and not cold_outside) else "cold_weather"
-                        self._log_decision("fire_reminder", {
-                            "buffer": buffer_temp,
-                            "outdoor": outdoor_temp if outdoor_temp is not None else "—",
-                        }, level="warn")
-                        if not self.dry_run and hasattr(self.hass, "bus"):
-                            self.hass.bus.async_fire(EVENT_FIRE_REMINDER, {
-                                "buffer_temp": buffer_temp,
-                                "outdoor_temp": outdoor_temp,
-                                "indoor_temp": indoor_temp,
-                                "buffer_trend": buffer_trend,
-                                "reason": reason_tag,
-                            })
-        else:
-            self._fire_reminder_active = False
-
-        # 5. Buffer + Optional Pump Control + Multiple Heating Circuits + Fancoils
-        pause_fancoil_for_solar = solar_priority_active and effective_solar_pauses_fancoil and (not any_fc_frost)
-        circuits = self.schedule.get_circuits() if (has_fancoils or has_buffer) else []
-        enabled_circuits = [c for c in circuits if c.get("enabled")]
-
-        buffer_ready = (buffer_temp is None) or self._buffer_overheat or (
-            buffer_temp >= (buf_min if pump_currently_on else (buf_min + 1.5))
-        )
-
-        # Evaluate per-circuit demand
-        circuit_demands: dict[str, bool] = {}
-        circuit_returns: dict[str, float | None] = {}
-        for circ in enabled_circuits:
-            cid = circ["id"]
-            c_ret_sensor = circ.get("return_temp_sensor")
-            c_ret = self._get_float(c_ret_sensor) if c_ret_sensor else return_temp
-            circuit_returns[cid] = c_ret
-            c_devs = [d for d in circ.get("devices", []) if d in slots]
-            if self._buffer_overheat:
-                demand = True
-            elif any(frost_info.get(d, {}).get("frost") for d in c_devs):
-                demand = buffer_ready
-            elif not normal_heating_allowed or pause_fancoil_for_solar or not buffer_ready:
-                demand = False
-            elif c_devs:
-                demand = False
-                for d in c_devs:
-                    if self._window_paused.get(d, False):
-                        continue
-                    ov, _ = self._get_effective_override(d, now_ts)
-                    if ov is not None:
-                        if ov["mode"] == "heat":
-                            demand = True
-                            break
-                    elif slots[d]["on"] or boost_active:
-                        demand = True
+        # Compute per-room dew points (used ONLY for central A2W cooling condensation guard)
+        room_dew_points: dict[str, float] = {}
+        for room in self.schedule.get_rooms():
+            r_t = self._get_float(room.get("room_temp_sensor"))
+            if r_t is None:
+                for d in room.get("devices", []):
+                    if d in frost_info and frost_info[d].get("temp") is not None:
+                        r_t = frost_info[d]["temp"]
                         break
-            else:
-                demand = True
-            circuit_demands[cid] = demand
+            r_h = self._get_float(room.get("room_humidity_sensor"))
+            if r_h is None:
+                r_h = indoor_humidity
+            dp = self._calc_dew_point(r_t, r_h)
+            if dp is not None:
+                room_dew_points[room["id"]] = dp
 
-        # Central pump switching (optional auto-shutoff)
-        pump_running = pump_currently_on
-        if pump_id and self._antiseize_started_at is None:
-            any_circuit_or_fc_demand = (
-                any(circuit_demands.values())
-                if enabled_circuits
-                else (
-                    any_fc_frost
-                    or (
-                        normal_heating_allowed
-                        and not pause_fancoil_for_solar
-                        and (
-                            not fancoils
-                            or any(
-                                (not self._window_paused.get(fc, False))
-                                and (
-                                    ((ov := self._get_effective_override(fc, now_ts)[0]) is not None and ov["mode"] == "heat")
-                                    or (ov is None and (slots[fc]["on"] or boost_active))
-                                )
-                                for fc in fancoils
-                            )
-                        )
-                    )
-                )
+        indoor_dew_point = self._calc_dew_point(indoor_temp, indoor_humidity)
+        max_cooling_dew_point = max(room_dew_points.values()) if room_dew_points else indoor_dew_point
+        safe_min_cool_flow = (
+            max(a2w_cool_min_flow, round(max_cooling_dew_point + a2w_dew_margin, 1))
+            if max_cooling_dew_point is not None
+            else a2w_cool_min_flow
+        )
+
+        # Effective A2W cooling water temp for dew-point check (flow sensor -> own_buffer fallback -> main_buffer fallback)
+        a2w_cool_water_temp = (
+            a2w_flow
+            if a2w_flow is not None
+            else (
+                a2w_own_buf
+                if a2w_coupling == COUPLING_OWN_BUFFER
+                else (buffer_temp if a2w_coupling == COUPLING_MAIN_BUFFER else None)
             )
+        )
 
-            if self._buffer_overheat:
-                await self._set_switch(pump_id, True)
-                pump_running = True
-            elif buffer_temp is not None and buffer_temp < buf_min:
-                if pump_auto_shutoff:
-                    await self._set_switch(pump_id, False)
-                    pump_running = False
-            elif not normal_heating_allowed and not any_fc_frost:
-                # Paused or summer standby: leave pump untouched unless overheat/frost requires it
-                pass
-            elif pause_fancoil_for_solar or (enabled_circuits and not any_circuit_or_fc_demand):
-                if pump_auto_shutoff:
-                    await self._set_switch(pump_id, False)
-                    pump_running = False
-            elif (buffer_temp is None or buffer_temp >= (buf_min + 1.5)) and any_circuit_or_fc_demand:
-                await self._set_switch(pump_id, True)
-                pump_running = True
-
-        # Actuate individual heating circuits
-        circuits_live: list[dict[str, Any]] = []
-        for circ in circuits:
-            cid = circ["id"]
-            ctrl = circ.get("control_entity")
-            is_enabled = bool(circ.get("enabled", True))
-            demanding = circuit_demands.get(cid, False) if is_enabled else False
-            c_ret = circuit_returns.get(cid, return_temp)
-
-            if is_enabled and ctrl and (normal_heating_allowed or self._buffer_overheat or any_fc_frost):
-                if demanding:
-                    await self._set_circuit_entity(ctrl, True)
-                elif circ.get("auto_shutoff", True):
-                    await self._set_circuit_entity(ctrl, False)
-
-            ctrl_state = self._is_circuit_entity_on(ctrl) if ctrl else None
-            circuits_live.append({
-                "id": cid,
-                "name": circ["name"],
-                "enabled": is_enabled,
-                "control_entity": ctrl,
-                "auto_shutoff": bool(circ.get("auto_shutoff", True)),
-                "demanding": demanding,
-                "active": ctrl_state if ctrl_state is not None else demanding,
-                "return_temp": c_ret,
-                "devices": list(circ.get("devices", [])),
-            })
-
-        # Track per-room active heat source & room target (for virtual climate + ZB wall sync)
         room_active_targets: dict[str, float] = {}
         room_active_sources: dict[str, list[str]] = {}
-        desired_ac_room_targets: dict[str, float] = {}
-
-        # Evaluate fancoil heating
-        global_water_ready = (
-            pump_running
-            and (buffer_temp is None or buffer_temp >= buf_min or self._buffer_overheat)
-            and (return_temp is None or return_temp >= ret_min or self._buffer_overheat)
-        )
+        circuits_live: list[dict[str, Any]] = []
+        circuits = self.schedule.get_circuits() if (has_fancoils or has_buffer or has_a2w or has_gas) else []
+        enabled_circuits = [c for c in circuits if c.get("enabled")]
+        pump_running = pump_currently_on
         any_fancoil_heating = False
-        any_water_ready_fc = False
-        active_fancoil_rooms: set[str] = set()
+        buffer_delta_t = 0.0
+        current_pv_pct = 0.0
+        a2w_active_now = False
+        a2w_pv_boost_active = False
+        gas_active_now = False
+        active_hydronic_source: str | None = None
 
-        if fancoils:
-            just_became_ready = global_water_ready and (not self._fancoil_group_ready)
-            self._fancoil_group_ready = global_water_ready
+        # ==================================================================
+        # BRANCH A: ACTIVE SUMMER HVAC COOLING MODE
+        # ==================================================================
+        if cooling_mode_active and not self._buffer_overheat:
+            self._fire_reminder_active = False
+            self._away_active = False
+            self._min_temp_active = False
+            self._a2w_defrosting = False
+            self._a2w_buffer_charging = False
+            self._gas_buffer_charging = False
+
+            if has_gas:
+                await self._async_set_source_state(gas_climate, gas_switch, "off", None, "gas_cool_off")
+
+            cool_scheduled_acs = [
+                ac for ac in acs
+                if (
+                    slots[ac]["on"]
+                    or ((ov := self._get_effective_override(ac, now_ts)[0]) is not None and ov["mode"] == "cool")
+                )
+                and not self._window_paused.get(ac, False)
+            ]
+
+            if has_pv and pv_entity and has_acs and acs:
+                supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
+                    cool_scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
+                )
+            else:
+                supported_ac_count, current_pv_pct = 0, 0.0
+
+            if has_pv and pv_entity and has_acs and self.control_mode != CONTROL_MODE_COMFORT:
+                if not self._pure_pv_active:
+                    if supported_ac_count > 0:
+                        if self._pv_on_since is None:
+                            self._pv_on_since = now
+                        elif (now - self._pv_on_since) >= pv_start_delay:
+                            self._pure_pv_active = True
+                            self._pure_pv_stage = supported_ac_count
+                            self._pv_off_since = None
+                    else:
+                        self._pv_on_since = None
+                else:
+                    if supported_ac_count > 0:
+                        self._pv_off_since = None
+                        self._pure_pv_stage = supported_ac_count
+                    else:
+                        if self._pv_off_since is None:
+                            self._pv_off_since = now
+                        elif (now - self._pv_off_since) >= pv_stop_delay:
+                            self._pure_pv_active = False
+                            self._pure_pv_stage = 0
+                            self._pv_on_since = None
+            else:
+                self._pure_pv_active = False
+                self._pure_pv_stage = 0
+
+            self._battery_heating_active = (
+                has_battery
+                and bool(soc_entity)
+                and has_acs
+                and (not self._pure_pv_active)
+                and self._battery_can_discharge
+                and (soc > soc_stop)
+                and (len(cool_scheduled_acs) > 0)
+            )
+
+            # Central A2W Dew-Point Condensation Guard (Split ACs are NEVER blocked!)
+            if has_a2w and a2w_cool_enabled and a2w_cool_water_temp is not None:
+                if not self._dew_point_guard_active and a2w_cool_water_temp < safe_min_cool_flow:
+                    self._dew_point_guard_active = True
+                    self._log_decision("dew_point_guard_triggered", {
+                        "flow": a2w_cool_water_temp,
+                        "limit": safe_min_cool_flow,
+                    }, level="warn")
+                elif self._dew_point_guard_active and a2w_cool_water_temp >= (safe_min_cool_flow + 1.0):
+                    self._dew_point_guard_active = False
+                    self._log_decision("dew_point_guard_cleared", {"flow": a2w_cool_water_temp})
+            else:
+                self._dew_point_guard_active = False
+
+            a2w_cool_ready = has_a2w and a2w_cool_enabled and (not self._dew_point_guard_active)
+            any_a2w_cool_demand = False
+            active_cool_fc_rooms: set[str] = set()
+
+            for circ in circuits:
+                cid = circ["id"]
+                ctrl = circ.get("control_entity")
+                is_enabled = bool(circ.get("enabled", True))
+                allow_cool = bool(circ.get("allow_cooling", False))
+                c_devs = [d for d in circ.get("devices", []) if d in slots]
+                c_ret_sensor = circ.get("return_temp_sensor")
+                c_ret = self._get_float(c_ret_sensor) if c_ret_sensor else return_temp
+
+                if not is_enabled or not allow_cool:
+                    # Isolate radiator / non-cooling circuits automatically in summer cooling!
+                    if ctrl:
+                        await self._set_circuit_entity(ctrl, False)
+                    ctrl_state = self._is_circuit_entity_on(ctrl) if ctrl else False
+                    circuits_live.append({
+                        "id": cid,
+                        "name": circ["name"],
+                        "enabled": is_enabled,
+                        "allow_cooling": allow_cool,
+                        "isolated_for_cooling": not allow_cool,
+                        "control_entity": ctrl,
+                        "auto_shutoff": bool(circ.get("auto_shutoff", True)),
+                        "demanding": False,
+                        "active": bool(ctrl_state),
+                        "return_temp": c_ret,
+                        "devices": list(circ.get("devices", [])),
+                    })
+                    continue
+
+                c_demand = False
+                if a2w_cool_ready:
+                    for d in c_devs:
+                        if self._window_paused.get(d, False):
+                            continue
+                        if not self.schedule.get_device_config(d).get("can_cool", False):
+                            continue
+                        ov, _ = self._get_effective_override(d, now_ts)
+                        if ov is not None:
+                            if ov["mode"] == "cool":
+                                c_demand = True
+                                break
+                        elif slots[d]["on"]:
+                            c_demand = True
+                            break
+                if c_demand:
+                    any_a2w_cool_demand = True
+
+                if ctrl:
+                    if c_demand:
+                        await self._set_circuit_entity(ctrl, True)
+                    elif circ.get("auto_shutoff", True):
+                        await self._set_circuit_entity(ctrl, False)
+
+                ctrl_state = self._is_circuit_entity_on(ctrl) if ctrl else c_demand
+                circuits_live.append({
+                    "id": cid,
+                    "name": circ["name"],
+                    "enabled": is_enabled,
+                    "allow_cooling": allow_cool,
+                    "isolated_for_cooling": False,
+                    "control_entity": ctrl,
+                    "auto_shutoff": bool(circ.get("auto_shutoff", True)),
+                    "demanding": c_demand,
+                    "active": ctrl_state if ctrl_state is not None else c_demand,
+                    "return_temp": c_ret,
+                    "devices": list(circ.get("devices", [])),
+                })
 
             for fc in fancoils:
                 slot = slots[fc]
-                is_frost = frost_info[fc]["frost"]
                 win_paused = self._window_paused.get(fc, False)
-                ov, ov_room_id = self._get_effective_override(fc, now_ts)
+                ov, _ = self._get_effective_override(fc, now_ts)
                 room = self.schedule.get_room_for_device(fc)
-
                 circ = self.schedule.get_circuit_for_device(fc)
-                fc_ret = circuit_returns.get(circ["id"], return_temp) if circ else return_temp
-                fc_water_ready = (
-                    pump_running
-                    and (buffer_temp is None or buffer_temp >= buf_min or self._buffer_overheat)
-                    and (fc_ret is None or fc_ret >= ret_min or self._buffer_overheat)
-                )
-                if fc_water_ready:
-                    any_water_ready_fc = True
+                dev_can_cool = bool(self.schedule.get_device_config(fc).get("can_cool", False))
+                circ_allows_cool = True if circ is None else bool(circ.get("allow_cooling", False))
 
-                fc_heating_this_cycle = False
-                room_target_used: float | None = None
-
-                if not fc_water_ready:
-                    await self._apply_climate(fc, "off", None, "fc_hard_off", force=True, respect_cooling=False)
-                elif self._buffer_overheat:
-                    room_target_used = max(slot["temp"], 24.0)
-                    await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, room_target_used), "fc_overheat", force=True, respect_cooling=False)
-                    fc_heating_this_cycle = True
-                elif is_frost:
-                    room_target_used = frost_temp
-                    await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, frost_temp), f"fc_frost:{frost_temp}", force=True, respect_cooling=False)
-                    fc_heating_this_cycle = True
-                elif win_paused:
-                    await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
-                elif not normal_heating_allowed:
-                    # Paused or summer standby: leave fancoil untouched (safety overheat/frost still handled above)
+                if not a2w_cool_ready or not dev_can_cool or not circ_allows_cool or win_paused:
+                    await self._apply_climate(fc, "off", None, "fc_cool_blocked", force=False, respect_cooling=False)
                     continue
-                elif pause_fancoil_for_solar:
-                    await self._apply_climate(fc, "off", None, "fc_solar_pause", force=True, respect_cooling=False)
-                elif ov is not None:
-                    room_target_used = ov["temp"]
-                    dev_sp = self._to_device_setpoint(fc, room_target_used) if ov["mode"] == "heat" else None
-                    restore_key = f"fc_manual:{ov['set_at']}:{ov['mode']}:{dev_sp}"
-                    await self._apply_climate(fc, ov["mode"], dev_sp, restore_key, force=just_became_ready, respect_cooling=False)
-                    fc_heating_this_cycle = ov["mode"] == "heat"
-                elif boost_active:
-                    room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
-                    dev_sp = self._to_device_setpoint(fc, room_target_used)
-                    await self._apply_climate(fc, "heat", dev_sp, f"fc_boost:{dev_sp}", force=just_became_ready, respect_cooling=False)
-                    fc_heating_this_cycle = True
-                elif slot["on"]:
-                    room_target_used = slot["temp"]
-                    dev_sp = self._to_device_setpoint(fc, room_target_used)
-                    await self._apply_climate(fc, "heat", dev_sp, f"fc_sched:{slot['slot_key']}:{dev_sp}", force=just_became_ready, respect_cooling=False)
-                    fc_heating_this_cycle = True
-                else:
-                    await self._apply_climate(fc, "off", None, f"fc_sched_off:{slot['slot_key']}", force=just_became_ready, respect_cooling=False)
 
-                if fc_heating_this_cycle:
+                want_cool = False
+                room_target_used: float | None = None
+                if ov is not None:
+                    want_cool = ov["mode"] == "cool"
+                    room_target_used = ov["temp"]
+                elif slot["on"]:
+                    want_cool = True
+                    room_target_used = slot["temp"]
+
+                if want_cool:
+                    dev_sp = self._to_device_setpoint(fc, room_target_used)
+                    await self._apply_climate(fc, "cool", dev_sp, f"fc_cool:{slot['slot_key']}:{dev_sp}", force=False, respect_cooling=False)
+                    any_a2w_cool_demand = True
                     any_fancoil_heating = True
                     if room:
-                        active_fancoil_rooms.add(room["id"])
+                        active_cool_fc_rooms.add(room["id"])
                         room_active_sources.setdefault(room["id"], []).append(fc)
                         if room_target_used is not None:
                             room_active_targets[room["id"]] = room_target_used
+                else:
+                    await self._apply_climate(fc, "off", None, f"fc_cool_off:{slot['slot_key']}", force=False, respect_cooling=False)
 
-        # 6. AC execution
-        ac_mode_group = MODE_STANDBY
-        allowed_pv_acs: set[str] = set()
-        hydronic_carrying_load = (any_water_ready_fc and any_fancoil_heating) or (
-            not fancoils and any(circuit_demands.values())
-        )
+            if has_a2w:
+                if a2w_cool_ready and any_a2w_cool_demand:
+                    await self._async_set_source_state(a2w_climate, a2w_switch, "cool", safe_min_cool_flow, "a2w_cool")
+                    a2w_active_now = True
+                    active_hydronic_source = "a2w"
+                else:
+                    await self._async_set_source_state(a2w_climate, a2w_switch, "off", None, "a2w_cool_off")
+                    a2w_active_now = False
 
-        if self._buffer_overheat:
-            ac_mode_group = MODE_BUFFER_OVERHEAT
-            self._min_temp_active = False
-        elif not normal_heating_allowed:
-            ac_mode_group = MODE_STANDBY
-            self._min_temp_active = False
-        elif boost_active and has_acs and acs and (boost_dual_source or not hydronic_carrying_load):
-            ac_mode_group = MODE_BOOST
-            self._min_temp_active = False
-        elif self.control_mode == CONTROL_MODE_COMFORT:
-            if any_vacation or self._away_active:
-                ac_mode_group = MODE_AWAY_ECO
-            elif hydronic_carrying_load:
-                ac_mode_group = MODE_FANCOIL
-            elif has_acs and acs:
-                ac_mode_group = MODE_BIVALENT_COMFORT
-            else:
-                ac_mode_group = MODE_STANDBY
-            self._min_temp_active = False
-        elif hydronic_carrying_load and not effective_solar_pauses_fancoil:
-            ac_mode_group = MODE_FANCOIL
-            self._min_temp_active = False
-        elif self._pure_pv_active:
-            ac_mode_group = MODE_PURE_PV
-            self._min_temp_active = False
-            allowed_pv_acs = set(scheduled_acs[: max(1, self._pure_pv_stage)])
-        elif self._battery_heating_active:
-            ac_mode_group = MODE_BATTERY
-            self._min_temp_active = False
-        elif hydronic_carrying_load:
-            ac_mode_group = MODE_FANCOIL
-            self._min_temp_active = False
-        elif (any_vacation or self._away_active) and has_acs and acs:
-            ac_mode_group = MODE_AWAY_ECO
-            self._min_temp_active = False
-        elif has_acs and acs:
-            if is_mild_outside:
-                ac_mode_group = MODE_BIVALENT_COMFORT
-                self._min_temp_active = False
-            else:
-                if indoor_temp is not None:
-                    if not self._min_temp_active and indoor_temp < indoor_min_temp:
-                        self._min_temp_active = True
-                    elif self._min_temp_active and indoor_temp >= (indoor_min_temp + 0.8):
-                        self._min_temp_active = False
-                ac_mode_group = MODE_MIN_TEMP_FALLBACK if self._min_temp_active else MODE_STANDBY
-        else:
-            ac_mode_group = MODE_STANDBY
+            if pump_id and self._antiseize_started_at is None:
+                if a2w_active_now and a2w_coupling == COUPLING_MAIN_BUFFER:
+                    await self._set_switch(pump_id, True)
+                    pump_running = True
+                elif pump_auto_shutoff:
+                    await self._set_switch(pump_id, False)
+                    pump_running = False
 
-        any_ac_frost = False
-        turned_on_count = 0
+            turned_on_count = 0
+            any_ac_cooling = False
+            for ac in acs:
+                slot = slots[ac]
+                win_paused = self._window_paused.get(ac, False)
+                ov, _ = self._get_effective_override(ac, now_ts)
+                room = self.schedule.get_room_for_device(ac)
+                fc_cooling_same_room = bool(room and room["id"] in active_cool_fc_rooms)
 
-        for ac in acs:
-            if self._is_climate_in_cooling(ac):
-                continue
-
-            slot = slots[ac]
-            is_frost = frost_info[ac]["frost"]
-            win_paused = self._window_paused.get(ac, False)
-            ov, ov_room_id = self._get_effective_override(ac, now_ts)
-            room = self.schedule.get_room_for_device(ac)
-
-            # Determine if a fancoil in the same room is currently carrying the room's heat load!
-            fc_active_in_same_room = bool(room and room["id"] in active_fancoil_rooms)
-
-            ac_room_sensor = self.schedule.get_effective_room_temp_sensor(ac)
-            fc_handles_same_room_frost = (
-                is_frost
-                and any_water_ready_fc
-                and bool(ac_room_sensor)
-                and any(
-                    self.schedule.get_effective_room_temp_sensor(fc) == ac_room_sensor
-                    for fc in fancoils
-                )
-            )
-
-            want_on = False
-            room_target_used: float | None = None
-            cmd_key = ""
-            safety_bypass = False
-
-            if self._buffer_overheat:
                 want_on = False
-                cmd_key = "ac_overheat_off"
-                safety_bypass = True
-            elif is_frost and not fc_handles_same_room_frost:
-                want_on = True
-                room_target_used = frost_temp
-                cmd_key = f"ac_frost:{frost_temp}"
-                safety_bypass = True
-                any_ac_frost = True
-            elif win_paused:
-                want_on = False
-                cmd_key = "ac_window_off"
-            elif not normal_heating_allowed:
-                # Paused or summer standby: leave AC untouched (safety overheat/frost still handled above)
-                continue
-            elif fc_active_in_same_room and not (boost_active and boost_dual_source):
-                # Same-room fancoil is actively heating -> keep AC OFF even if room override is active!
-                want_on = False
-                cmd_key = "ac_yield_to_room_fancoil"
-            elif ov is not None:
-                # Room override (when AC is the active heat source) or standalone device override
-                if ov_room_id is None or ac_mode_group in (
-                    MODE_PURE_PV, MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK,
-                    MODE_AWAY_ECO, MODE_BOOST, MODE_STANDBY
-                ):
-                    want_on = ov["mode"] == "heat"
+                room_target_used: float | None = None
+                cmd_key = ""
+
+                if win_paused:
+                    want_on = False
+                    cmd_key = "ac_cool_window_off"
+                elif fc_cooling_same_room and not self._pure_pv_active:
+                    want_on = False
+                    cmd_key = "ac_cool_yield_a2w"
+                elif ov is not None:
+                    want_on = ov["mode"] == "cool"
                     room_target_used = ov["temp"]
-                    cmd_key = f"ac_manual:{ov['set_at']}:{ov['mode']}:{room_target_used}"
-                else:
-                    want_on = False
-                    cmd_key = f"ac_room_ov_idle:{ac_mode_group}"
-            elif ac_mode_group == MODE_BOOST:
-                want_on = True
-                room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
-                cmd_key = f"ac_boost:{room_target_used}"
-            elif ac_mode_group == MODE_PURE_PV:
-                if ac in allowed_pv_acs:
-                    want_on = True
-                    room_target_used = slot["temp"]
-                    cmd_key = f"ac_pv:{slot['slot_key']}"
-                else:
-                    want_on = False
-                    cmd_key = f"ac_pv_off:{slot['slot_key']}"
-            elif ac_mode_group in (MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK):
-                if slot["on"]:
-                    want_on = True
-                    room_target_used = slot["temp"]
-                    cmd_key = f"ac_{ac_mode_group}:{slot['slot_key']}"
-                else:
-                    want_on = False
-                    cmd_key = f"ac_sched_off:{slot['slot_key']}"
-            elif ac_mode_group == MODE_AWAY_ECO:
-                if slot["is_vacation"]:
-                    want_on = slot["on"]
-                    room_target_used = slot["temp"]
-                    cmd_key = f"ac_vac:{slot['slot_key']}"
+                    cmd_key = f"ac_cool_manual:{ov['set_at']}:{ov['mode']}:{room_target_used}"
                 elif slot["on"]:
                     want_on = True
-                    room_target_used = min(slot["temp"], ac_away_target)
-                    cmd_key = f"ac_away:{room_target_used}:{slot['slot_key']}"
+                    room_target_used = slot["temp"]
+                    cmd_key = f"ac_cool_sched:{slot['slot_key']}"
                 else:
                     want_on = False
-                    cmd_key = f"ac_away_off:{slot['slot_key']}"
+                    cmd_key = f"ac_cool_off:{slot['slot_key']}"
+
+                dev_target = self._to_device_setpoint(ac, room_target_used) if want_on else None
+                if dev_target is not None:
+                    cmd_key = f"{cmd_key}:sp={dev_target}"
+
+                if not self._can_ac_change_state(ac, want_on, now, min_run_sec, min_off_sec):
+                    continue
+
+                cur_st = self.hass.states.get(ac)
+                was_active = cur_st is not None and cur_st.state in ("heat", "cool")
+                if want_on and not was_active and turned_on_count > 0 and ac_stagger_sec > 0 and not self.dry_run:
+                    await asyncio.sleep(ac_stagger_sec)
+
+                did_turn_on = await self._apply_climate(
+                    ac,
+                    "cool" if want_on else "off",
+                    dev_target,
+                    cmd_key,
+                    force=False,
+                    respect_cooling=False,
+                )
+                if did_turn_on:
+                    self._ac_last_on_ts[ac] = time.monotonic()
+                    turned_on_count += 1
+                elif not want_on and was_active:
+                    self._ac_last_off_ts[ac] = time.monotonic()
+
+                if want_on:
+                    any_ac_cooling = True
+                    await self._apply_ac_fan_mode(ac, now_local)
+                    if room:
+                        room_active_sources.setdefault(room["id"], []).append(ac)
+                        if room_target_used is not None and room["id"] not in room_active_targets:
+                            room_active_targets[room["id"]] = room_target_used
+
+            if self._pure_pv_active and any_ac_cooling:
+                self.current_mode = MODE_COOLING_PV
+            elif self._battery_heating_active and any_ac_cooling:
+                self.current_mode = MODE_COOLING_BATTERY
+            elif a2w_active_now:
+                self.current_mode = MODE_COOLING_A2W
+            elif any_ac_cooling:
+                self.current_mode = MODE_COOLING_AC
             else:
-                want_on = False
-                cmd_key = f"ac_standby_off:{ac_mode_group}"
+                self.current_mode = MODE_STANDBY
 
-            if want_on and room_target_used is not None:
-                desired_ac_room_targets[ac] = room_target_used
+            if self.current_mode != self._last_reported_mode:
+                self._log_decision("mode_changed", {"mode": self.current_mode})
+                self._last_reported_mode = self.current_mode
 
-            dev_target = self._to_device_setpoint(ac, room_target_used) if want_on else None
-            if dev_target is not None:
-                cmd_key = f"{cmd_key}:sp={dev_target}"
-
-            if not safety_bypass and not self._can_ac_change_state(ac, want_on, now, min_run_sec, min_off_sec):
-                continue
-
-            cur_st = self.hass.states.get(ac)
-            was_heating = cur_st is not None and cur_st.state == "heat"
-            if want_on and not was_heating and turned_on_count > 0 and ac_stagger_sec > 0 and not self.dry_run:
-                await asyncio.sleep(ac_stagger_sec)
-
-            did_turn_on = await self._apply_climate(
-                ac,
-                "heat" if want_on else "off",
-                dev_target,
-                cmd_key,
-                force=safety_bypass,
-                respect_cooling=True,
-            )
-
-            if did_turn_on:
-                self._ac_last_on_ts[ac] = time.monotonic()
-                turned_on_count += 1
-            elif not want_on and was_heating:
-                self._ac_last_off_ts[ac] = time.monotonic()
-
-            if want_on:
-                await self._apply_ac_fan_mode(ac, now_local)
-                if room:
-                    room_active_sources.setdefault(room["id"], []).append(ac)
-                    if room_target_used is not None and room["id"] not in room_active_targets:
-                        room_active_targets[room["id"]] = room_target_used
-
-        # Slow dynamic AC calibration based on external room thermometer
-        self._update_dynamic_ac_calibration(acs, desired_ac_room_targets, frost_info, now)
-
-        # Final mode selection & transition logging
-        if self._buffer_overheat:
-            self.current_mode = MODE_BUFFER_OVERHEAT
-        elif any_ac_frost or any_fc_frost:
-            self.current_mode = MODE_FROST_ONLY
-        elif self.control_mode == CONTROL_MODE_PAUSED:
-            self.current_mode = MODE_PAUSED
-        elif self._summer_standby:
-            self.current_mode = MODE_SUMMER_STANDBY
-        elif boost_active:
-            self.current_mode = MODE_BOOST
-        else:
-            self.current_mode = ac_mode_group
-
-        if self.current_mode != self._last_reported_mode:
-            self._log_decision("mode_changed", {"mode": self.current_mode})
-            self._last_reported_mode = self.current_mode
-
-        # Sync physical ZB / wall thermostat displays with each room's active target
-        if normal_heating_allowed:
             for room in self.schedule.get_rooms():
                 rid = room["id"]
                 rov = self._room_overrides.get(rid)
                 sync_temp = rov["temp"] if (rov and rov["temp"] is not None) else room_active_targets.get(rid)
                 if sync_temp is None:
-                    # Fallback to first scheduled device temp in room
                     for d in room.get("devices", []):
                         if d in slots:
                             sync_temp = slots[d]["temp"]
                             break
-                sync_mode = rov["mode"] if rov else ("heat" if rid in room_active_sources else "off")
+                sync_mode = rov["mode"] if rov else ("cool" if rid in room_active_sources else "off")
                 for wt_id in room.get("wall_thermostats", []):
                     await self._sync_wall_thermostat(wt_id, sync_temp, sync_mode)
+
+        # ==================================================================
+        # BRANCH B: HEATING & MULTI-SOURCE MODE
+        # ==================================================================
+        else:
+            self._dew_point_guard_active = False
+
+            scheduled_acs = [
+                ac for ac in acs
+                if (
+                    slots[ac]["on"]
+                    or ((ov := self._get_effective_override(ac, now_ts)[0]) is not None and ov["mode"] == "heat")
+                )
+                and not self._is_climate_in_cooling(ac)
+                and not self._window_paused.get(ac, False)
+            ]
+
+            if has_pv and pv_entity and has_acs and acs:
+                supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
+                    scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
+                )
+            elif has_pv and pv_entity:
+                supported_ac_count = 0
+                current_pv_pct = round((pv_watts / load_watts) * 100.0, 1) if load_watts > 10 else 0.0
+            else:
+                supported_ac_count, current_pv_pct = 0, 0.0
+
+            if not (has_pv and pv_entity and has_acs) or self.control_mode != CONTROL_MODE_AUTO or not normal_heating_allowed:
+                self._pure_pv_active = False
+                self._pure_pv_stage = 0
+                self._pv_on_since = None
+                self._pv_off_since = None
+            elif not self._pure_pv_active:
+                if supported_ac_count > 0:
+                    if self._pv_on_since is None:
+                        self._pv_on_since = now
+                    elif (now - self._pv_on_since) >= pv_start_delay:
+                        self._pure_pv_active = True
+                        self._pure_pv_stage = supported_ac_count
+                        self._pv_off_since = None
+                        self._log_decision("pv_stage_on", {"stage": supported_ac_count})
+                else:
+                    self._pv_on_since = None
+            else:
+                if supported_ac_count > 0:
+                    self._pv_off_since = None
+                    if supported_ac_count != self._pure_pv_stage:
+                        self._pure_pv_stage = supported_ac_count
+                        self._log_decision("pv_stage_on", {"stage": supported_ac_count})
+                else:
+                    if self._pv_off_since is None:
+                        self._pv_off_since = now
+                    elif (now - self._pv_off_since) >= pv_stop_delay:
+                        self._pure_pv_active = False
+                        self._pure_pv_stage = 0
+                        self._pv_on_since = None
+                        self._log_decision("pv_stage_off")
+
+            any_vacation = any(slots[d]["is_vacation"] for d in all_devices)
+            fancoil_was_running = (
+                bool(fancoils)
+                and pump_currently_on
+                and (return_temp is None or return_temp >= ret_min or self._buffer_overheat)
+                and (buffer_temp is None or buffer_temp >= buf_min or self._buffer_overheat)
+            )
+            someone_home = self._is_someone_home()
+            is_mild_outside = (outdoor_temp is None) or (outdoor_temp >= outdoor_bivalent)
+
+            if fancoil_was_running and buffer_temp is not None:
+                self._buffer_min_since_stop = None
+                if self._away_active or now_local.hour >= away_start_hour:
+                    self.clear_away_for_today()
+            else:
+                if buffer_temp is not None:
+                    if self._buffer_min_since_stop is None:
+                        self._buffer_min_since_stop = buffer_temp
+                    elif buffer_temp < self._buffer_min_since_stop:
+                        self._buffer_min_since_stop = buffer_temp
+                    buffer_delta_t = round(buffer_temp - self._buffer_min_since_stop, 2)
+
+                if buffer_temp is not None and buffer_delta_t >= away_delta_t:
+                    self.clear_away_for_today()
+                elif self._detect_manual_away_override(acs, ac_away_target, now):
+                    self.clear_away_for_today()
+                elif someone_home is True:
+                    if self._away_active:
+                        self._away_active = False
+                        self._away_applied_at = None
+                elif (
+                    self.auto_away_enabled
+                    and has_acs
+                    and not boost_active
+                    and (buffer_temp is not None or someone_home is False)
+                    and not self._away_active
+                    and not self._pure_pv_active
+                    and not any_vacation
+                    and now_local.hour >= away_start_hour
+                    and self._away_suppressed_date != today_str
+                    and (not away_only_below_biv or not is_mild_outside)
+                ):
+                    self._away_active = True
+                    self._away_applied_at = now
+                    self._log_decision("auto_away_on")
+
+            if not self.auto_away_enabled and self._away_active:
+                self._away_active = False
+                self._away_applied_at = None
+
+            buffer_trend, _buffer_rate = self._update_buffer_trend(buffer_temp, now, buffer_delta_t, away_delta_t)
+
+            self._battery_heating_active = (
+                has_battery
+                and bool(soc_entity)
+                and has_acs
+                and normal_heating_allowed
+                and not boost_active
+                and self.control_mode == CONTROL_MODE_AUTO
+                and (not self._pure_pv_active)
+                and self._battery_can_discharge
+                and (soc > soc_stop)
+                and (not self._away_active)
+                and (not any_vacation)
+                and (not self._buffer_overheat)
+                and (len(scheduled_acs) > 0)
+            )
+
+            solar_priority_active = (
+                normal_heating_allowed
+                and not boost_active
+                and self.control_mode == CONTROL_MODE_AUTO
+                and (self._pure_pv_active or self._battery_heating_active)
+                and (not self._buffer_overheat)
+            )
+
+            fire_rem_enabled = bool(self.cfg.get(CONF_FIRE_REMINDER_ENABLED, True)) and has_buffer
+            fire_rem_temp = float(self.cfg.get(CONF_FIRE_REMINDER_BUFFER_TEMP, DEFAULT_FIRE_REMINDER_BUFFER_TEMP))
+            fire_rem_start_h = int(self.cfg.get(CONF_FIRE_REMINDER_START_HOUR, DEFAULT_FIRE_REMINDER_START_HOUR))
+            fire_rem_end_h = int(self.cfg.get(CONF_FIRE_REMINDER_END_HOUR, DEFAULT_FIRE_REMINDER_END_HOUR))
+            fire_rem_mute_solar = bool(self.cfg.get(CONF_FIRE_REMINDER_MUTE_SOLAR, DEFAULT_FIRE_REMINDER_MUTE_SOLAR))
+            fire_rem_dying_fire = bool(self.cfg.get(CONF_FIRE_REMINDER_DYING_FIRE, DEFAULT_FIRE_REMINDER_DYING_FIRE))
+
+            if buffer_temp is not None:
+                if buffer_temp >= (fire_rem_temp + 10.0):
+                    self._buffer_was_warm_recently = True
+                elif buffer_temp < (buf_min - 5.0):
+                    self._buffer_was_warm_recently = False
+
+            in_fire_rem_window = self._is_hour_in_window(now_local.hour, fire_rem_start_h, fire_rem_end_h)
+            buffer_has_usable_heat = (buffer_temp is None) or (buffer_temp >= buf_min)
+            solar_thermal_charging_main = (
+                solar_thermal_live.get("active", False)
+                and solar_thermal_live.get("coupling") == COUPLING_MAIN_BUFFER
+            )
+            muted_by_solar = (
+                fire_rem_mute_solar
+                and (
+                    (solar_priority_active and (effective_solar_pauses_fancoil or not buffer_has_usable_heat))
+                    or solar_thermal_charging_main
+                )
+            )
+
+            if fire_rem_enabled and buffer_temp is not None:
+                if buffer_temp >= (fire_rem_temp + 5.0) or buffer_trend == TREND_RISING or muted_by_solar:
+                    self._fire_reminder_active = False
+                else:
+                    cold_outside = outdoor_temp is not None and outdoor_temp < outdoor_bivalent
+                    dying_fire_condition = (
+                        fire_rem_dying_fire
+                        and self._buffer_was_warm_recently
+                        and buffer_trend == TREND_COOLING
+                    )
+                    if (
+                        normal_heating_allowed
+                        and in_fire_rem_window
+                        and not self._away_active
+                        and not any_vacation
+                        and buffer_temp < fire_rem_temp
+                        and buffer_delta_t < away_delta_t
+                        and (cold_outside or dying_fire_condition)
+                    ):
+                        self._fire_reminder_active = True
+                        if (now_ts - self._fire_reminder_sent_ts) >= (6 * 3600):
+                            self._fire_reminder_sent_ts = now_ts
+                            reason_tag = "dying_fire" if (dying_fire_condition and not cold_outside) else "cold_weather"
+                            self._log_decision("fire_reminder", {
+                                "buffer": buffer_temp,
+                                "outdoor": outdoor_temp if outdoor_temp is not None else "—",
+                            }, level="warn")
+                            if not self.dry_run and hasattr(self.hass, "bus"):
+                                self.hass.bus.async_fire(EVENT_FIRE_REMINDER, {
+                                    "buffer_temp": buffer_temp,
+                                    "outdoor_temp": outdoor_temp,
+                                    "indoor_temp": indoor_temp,
+                                    "buffer_trend": buffer_trend,
+                                    "reason": reason_tag,
+                                })
+            else:
+                self._fire_reminder_active = False
+
+            pause_fancoil_for_solar = solar_priority_active and effective_solar_pauses_fancoil and (not any_fc_frost)
+
+            main_buffer_ready = (
+                has_buffer
+                and (
+                    buffer_temp is None
+                    or self._buffer_overheat
+                    or buffer_temp >= (buf_min if pump_currently_on else (buf_min + 1.5))
+                )
+            )
+            a2w_available = has_a2w and (outdoor_temp is None or outdoor_temp >= a2w_bivalent)
+            gas_available = has_gas
+
+            any_hydronic_demand = False
+            if self._buffer_overheat or any_fc_frost:
+                any_hydronic_demand = True
+            elif normal_heating_allowed and not pause_fancoil_for_solar:
+                if fancoils:
+                    for fc in fancoils:
+                        if self._window_paused.get(fc, False):
+                            continue
+                        ov, _ = self._get_effective_override(fc, now_ts)
+                        if (ov is not None and ov["mode"] == "heat") or (ov is None and (slots[fc]["on"] or boost_active)):
+                            any_hydronic_demand = True
+                            break
+                elif enabled_circuits or has_a2w or has_gas:
+                    any_hydronic_demand = True
+
+            prio_preset = (
+                self.cfg.get(CONF_PRIORITY_MILD, DEFAULT_PRIORITY_MILD)
+                if is_mild_outside
+                else self.cfg.get(CONF_PRIORITY_COLD, DEFAULT_PRIORITY_COLD)
+            )
+            prio_order = self._parse_priority_order(prio_preset)
+
+            ac_outranks_hydronic = False
+            if self._buffer_overheat:
+                active_hydronic_source = "buffer"
+            elif normal_heating_allowed and not pause_fancoil_for_solar:
+                for src in prio_order:
+                    if src == "buffer" and main_buffer_ready and any_hydronic_demand:
+                        active_hydronic_source = "buffer"
+                        break
+                    if src == "a2w" and a2w_available and any_hydronic_demand:
+                        active_hydronic_source = "a2w"
+                        break
+                    if src == "gas" and gas_available and any_hydronic_demand:
+                        active_hydronic_source = "gas"
+                        break
+                    if src == "ac" and has_acs and acs and scheduled_acs and is_mild_outside:
+                        ac_outranks_hydronic = True
+                        break
+            elif any_fc_frost:
+                if main_buffer_ready:
+                    active_hydronic_source = "buffer"
+                elif a2w_available:
+                    active_hydronic_source = "a2w"
+                elif gas_available:
+                    active_hydronic_source = "gas"
+
+            # A2W PV Surplus Buffer Pre-Heating (main_buffer OR own_buffer with its own thermometer!)
+            a2w_tank_temp = (
+                buffer_temp
+                if a2w_coupling == COUPLING_MAIN_BUFFER
+                else (a2w_own_buf if a2w_coupling == COUPLING_OWN_BUFFER else None)
+            )
+            pv_surplus_for_a2w = (
+                has_pv
+                and bool(pv_entity)
+                and has_a2w
+                and a2w_available
+                and a2w_coupling in (COUPLING_MAIN_BUFFER, COUPLING_OWN_BUFFER)
+                and a2w_pv_boost > 0
+                and normal_heating_allowed
+                and not self._buffer_overheat
+                and current_pv_pct >= pv_cov_pct
+                and pv_watts >= 600.0
+            )
+            if pv_surplus_for_a2w and a2w_tank_temp is not None:
+                boost_cap = min(65.0, buf_max_safety - 5.0, a2w_buf_target + a2w_pv_boost)
+                if a2w_tank_temp < (boost_cap - 1.5):
+                    a2w_pv_boost_active = True
+
+            if has_a2w:
+                if not normal_heating_allowed and not any_fc_frost:
+                    pass
+                elif self._buffer_overheat:
+                    await self._async_set_source_state(a2w_climate, a2w_switch, "off", None, "a2w_overheat_off")
+                    self._a2w_buffer_charging = False
+                elif active_hydronic_source == "a2w" or a2w_pv_boost_active:
+                    if a2w_coupling == COUPLING_DIRECT:
+                        await self._async_set_source_state(a2w_climate, a2w_switch, "heat", None, "a2w_direct")
+                        a2w_active_now = True
+                    else:
+                        tgt = (
+                            min(65.0, buf_max_safety - 5.0, a2w_buf_target + a2w_pv_boost)
+                            if a2w_pv_boost_active
+                            else a2w_buf_target
+                        )
+                        if a2w_tank_temp is None:
+                            self._a2w_buffer_charging = True
+                        elif a2w_tank_temp >= (tgt + 0.5):
+                            self._a2w_buffer_charging = False
+                        elif a2w_tank_temp <= (tgt - 3.0) or (a2w_pv_boost_active and a2w_tank_temp < (tgt - 1.5)):
+                            self._a2w_buffer_charging = True
+                        if self._a2w_buffer_charging:
+                            await self._async_set_source_state(a2w_climate, a2w_switch, "heat", tgt, "a2w_buf_heat")
+                            a2w_active_now = True
+                        else:
+                            await self._async_set_source_state(a2w_climate, a2w_switch, "off", None, "a2w_buf_idle")
+                else:
+                    await self._async_set_source_state(a2w_climate, a2w_switch, "off", None, "a2w_standby_off")
+                    self._a2w_buffer_charging = False
+
+                a2w_running_hw = a2w_active_now or (
+                    a2w_climate and (ast_ := self.hass.states.get(a2w_climate)) is not None and ast_.state == "heat"
+                )
+                self._a2w_defrosting = bool(
+                    a2w_running_hw
+                    and a2w_flow is not None
+                    and a2w_return is not None
+                    and a2w_flow < (a2w_return - 0.5)
+                )
+            else:
+                self._a2w_defrosting = False
+
+            gas_tank_temp = (
+                buffer_temp
+                if gas_coupling == COUPLING_MAIN_BUFFER
+                else (gas_own_buf if gas_coupling == COUPLING_OWN_BUFFER else None)
+            )
+            if has_gas:
+                if not normal_heating_allowed and not any_fc_frost:
+                    pass
+                elif self._buffer_overheat:
+                    await self._async_set_source_state(gas_climate, gas_switch, "off", None, "gas_overheat_off")
+                    self._gas_buffer_charging = False
+                elif active_hydronic_source == "gas":
+                    if gas_coupling == COUPLING_DIRECT:
+                        await self._async_set_source_state(gas_climate, gas_switch, "heat", None, "gas_direct")
+                        gas_active_now = True
+                    else:
+                        if gas_tank_temp is None:
+                            self._gas_buffer_charging = True
+                        elif gas_tank_temp >= gas_buf_max:
+                            self._gas_buffer_charging = False
+                        elif gas_tank_temp <= gas_buf_min:
+                            self._gas_buffer_charging = True
+                        if self._gas_buffer_charging:
+                            await self._async_set_source_state(gas_climate, gas_switch, "heat", gas_buf_max, "gas_buf_heat")
+                            gas_active_now = True
+                        else:
+                            await self._async_set_source_state(gas_climate, gas_switch, "off", None, "gas_buf_idle")
+                else:
+                    await self._async_set_source_state(gas_climate, gas_switch, "off", None, "gas_standby_off")
+                    self._gas_buffer_charging = False
+
+            hydronic_supply_ready = False
+            if active_hydronic_source == "a2w":
+                if a2w_coupling == COUPLING_DIRECT:
+                    hydronic_supply_ready = True
+                elif a2w_coupling == COUPLING_OWN_BUFFER:
+                    hydronic_supply_ready = (a2w_own_buf is None) or (a2w_own_buf >= buf_min) or a2w_active_now
+                else:
+                    hydronic_supply_ready = main_buffer_ready or a2w_active_now
+            elif active_hydronic_source == "gas":
+                if gas_coupling == COUPLING_DIRECT:
+                    hydronic_supply_ready = True
+                elif gas_coupling == COUPLING_OWN_BUFFER:
+                    hydronic_supply_ready = (gas_own_buf is None) or (gas_own_buf >= buf_min) or gas_active_now
+                else:
+                    hydronic_supply_ready = main_buffer_ready or gas_active_now
+            elif not has_buffer:
+                hydronic_supply_ready = True
+            else:
+                hydronic_supply_ready = main_buffer_ready
+
+            circuit_demands: dict[str, bool] = {}
+            circuit_returns: dict[str, float | None] = {}
+            for circ in enabled_circuits:
+                cid = circ["id"]
+                c_ret_sensor = circ.get("return_temp_sensor")
+                c_ret = self._get_float(c_ret_sensor) if c_ret_sensor else return_temp
+                circuit_returns[cid] = c_ret
+                c_devs = [d for d in circ.get("devices", []) if d in slots]
+                if self._buffer_overheat:
+                    demand = True
+                elif any(frost_info.get(d, {}).get("frost") for d in c_devs):
+                    demand = hydronic_supply_ready
+                elif not normal_heating_allowed or pause_fancoil_for_solar or not hydronic_supply_ready or ac_outranks_hydronic:
+                    demand = False
+                elif c_devs:
+                    demand = False
+                    for d in c_devs:
+                        if self._window_paused.get(d, False):
+                            continue
+                        ov, _ = self._get_effective_override(d, now_ts)
+                        if ov is not None:
+                            if ov["mode"] == "heat":
+                                demand = True
+                                break
+                        elif slots[d]["on"] or boost_active:
+                            demand = True
+                            break
+                else:
+                    demand = True
+                circuit_demands[cid] = demand
+
+            if pump_id and self._antiseize_started_at is None:
+                any_circuit_or_fc_demand = (
+                    any(circuit_demands.values())
+                    if enabled_circuits
+                    else (
+                        any_fc_frost
+                        or (
+                            normal_heating_allowed
+                            and not pause_fancoil_for_solar
+                            and not ac_outranks_hydronic
+                            and (
+                                not fancoils
+                                or any(
+                                    (not self._window_paused.get(fc, False))
+                                    and (
+                                        ((ov := self._get_effective_override(fc, now_ts)[0]) is not None and ov["mode"] == "heat")
+                                        or (ov is None and (slots[fc]["on"] or boost_active))
+                                    )
+                                    for fc in fancoils
+                                )
+                            )
+                        )
+                    )
+                )
+
+                using_independent_source = (
+                    (active_hydronic_source == "a2w" and a2w_coupling != COUPLING_MAIN_BUFFER)
+                    or (active_hydronic_source == "gas" and gas_coupling != COUPLING_MAIN_BUFFER)
+                )
+
+                if self._buffer_overheat:
+                    await self._set_switch(pump_id, True)
+                    pump_running = True
+                elif not normal_heating_allowed and not any_fc_frost:
+                    pass
+                elif not using_independent_source and buffer_temp is not None and buffer_temp < buf_min:
+                    if pump_auto_shutoff:
+                        await self._set_switch(pump_id, False)
+                        pump_running = False
+                elif pause_fancoil_for_solar or ac_outranks_hydronic or (enabled_circuits and not any_circuit_or_fc_demand):
+                    if pump_auto_shutoff:
+                        await self._set_switch(pump_id, False)
+                        pump_running = False
+                elif hydronic_supply_ready and any_circuit_or_fc_demand:
+                    await self._set_switch(pump_id, True)
+                    pump_running = True
+
+            for circ in circuits:
+                cid = circ["id"]
+                ctrl = circ.get("control_entity")
+                is_enabled = bool(circ.get("enabled", True))
+                demanding = circuit_demands.get(cid, False) if is_enabled else False
+                c_ret = circuit_returns.get(cid, return_temp)
+
+                if is_enabled and ctrl and (normal_heating_allowed or self._buffer_overheat or any_fc_frost):
+                    if demanding:
+                        await self._set_circuit_entity(ctrl, True)
+                    elif circ.get("auto_shutoff", True):
+                        await self._set_circuit_entity(ctrl, False)
+
+                ctrl_state = self._is_circuit_entity_on(ctrl) if ctrl else None
+                circuits_live.append({
+                    "id": cid,
+                    "name": circ["name"],
+                    "enabled": is_enabled,
+                    "allow_cooling": bool(circ.get("allow_cooling", False)),
+                    "isolated_for_cooling": False,
+                    "control_entity": ctrl,
+                    "auto_shutoff": bool(circ.get("auto_shutoff", True)),
+                    "demanding": demanding,
+                    "active": ctrl_state if ctrl_state is not None else demanding,
+                    "return_temp": c_ret,
+                    "devices": list(circ.get("devices", [])),
+                })
+
+            using_independent_hydronic = (
+                (active_hydronic_source == "a2w" and a2w_coupling != COUPLING_MAIN_BUFFER)
+                or (active_hydronic_source == "gas" and gas_coupling != COUPLING_MAIN_BUFFER)
+            )
+            global_water_ready = (
+                (pump_running or using_independent_hydronic)
+                and hydronic_supply_ready
+                and (
+                    using_independent_hydronic
+                    or return_temp is None
+                    or return_temp >= ret_min
+                    or self._buffer_overheat
+                )
+            )
+            any_water_ready_fc = False
+            active_fancoil_rooms: set[str] = set()
+            desired_ac_room_targets: dict[str, float] = {}
+
+            if fancoils:
+                just_became_ready = global_water_ready and (not self._fancoil_group_ready)
+                self._fancoil_group_ready = global_water_ready
+
+                for fc in fancoils:
+                    slot = slots[fc]
+                    is_frost = frost_info[fc]["frost"]
+                    win_paused = self._window_paused.get(fc, False)
+                    ov, _ = self._get_effective_override(fc, now_ts)
+                    room = self.schedule.get_room_for_device(fc)
+
+                    circ = self.schedule.get_circuit_for_device(fc)
+                    fc_ret = circuit_returns.get(circ["id"], return_temp) if circ else return_temp
+                    fc_water_ready = (
+                        (pump_running or using_independent_hydronic)
+                        and hydronic_supply_ready
+                        and (
+                            using_independent_hydronic
+                            or fc_ret is None
+                            or fc_ret >= ret_min
+                            or self._buffer_overheat
+                        )
+                    )
+                    if fc_water_ready:
+                        any_water_ready_fc = True
+
+                    fc_heating_this_cycle = False
+                    room_target_used: float | None = None
+
+                    if not fc_water_ready:
+                        await self._apply_climate(fc, "off", None, "fc_hard_off", force=True, respect_cooling=False)
+                    elif self._buffer_overheat:
+                        room_target_used = max(slot["temp"], 24.0)
+                        await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, room_target_used), "fc_overheat", force=True, respect_cooling=False)
+                        fc_heating_this_cycle = True
+                    elif is_frost:
+                        room_target_used = frost_temp
+                        await self._apply_climate(fc, "heat", self._to_device_setpoint(fc, frost_temp), f"fc_frost:{frost_temp}", force=True, respect_cooling=False)
+                        fc_heating_this_cycle = True
+                    elif win_paused:
+                        await self._apply_climate(fc, "off", None, "fc_window_off", force=True, respect_cooling=False)
+                    elif not normal_heating_allowed:
+                        continue
+                    elif pause_fancoil_for_solar or ac_outranks_hydronic:
+                        await self._apply_climate(fc, "off", None, "fc_solar_pause", force=True, respect_cooling=False)
+                    elif ov is not None:
+                        room_target_used = ov["temp"]
+                        dev_sp = self._to_device_setpoint(fc, room_target_used) if ov["mode"] == "heat" else None
+                        restore_key = f"fc_manual:{ov['set_at']}:{ov['mode']}:{dev_sp}"
+                        await self._apply_climate(fc, ov["mode"], dev_sp, restore_key, force=just_became_ready, respect_cooling=False)
+                        fc_heating_this_cycle = ov["mode"] == "heat"
+                    elif boost_active:
+                        room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
+                        dev_sp = self._to_device_setpoint(fc, room_target_used)
+                        await self._apply_climate(fc, "heat", dev_sp, f"fc_boost:{dev_sp}", force=just_became_ready, respect_cooling=False)
+                        fc_heating_this_cycle = True
+                    elif slot["on"]:
+                        room_target_used = slot["temp"]
+                        dev_sp = self._to_device_setpoint(fc, room_target_used)
+                        await self._apply_climate(fc, "heat", dev_sp, f"fc_sched:{slot['slot_key']}:{dev_sp}", force=just_became_ready, respect_cooling=False)
+                        fc_heating_this_cycle = True
+                    else:
+                        await self._apply_climate(fc, "off", None, f"fc_sched_off:{slot['slot_key']}", force=just_became_ready, respect_cooling=False)
+
+                    if fc_heating_this_cycle:
+                        any_fancoil_heating = True
+                        if room:
+                            active_fancoil_rooms.add(room["id"])
+                            room_active_sources.setdefault(room["id"], []).append(fc)
+                            if room_target_used is not None:
+                                room_active_targets[room["id"]] = room_target_used
+
+            ac_mode_group = MODE_STANDBY
+            allowed_pv_acs: set[str] = set()
+            hydronic_carrying_load = (
+                (any_water_ready_fc and any_fancoil_heating)
+                or (not fancoils and (any(circuit_demands.values()) or a2w_active_now or gas_active_now))
+            )
+            hydronic_mode_name = (
+                MODE_A2W_HEATING
+                if active_hydronic_source == "a2w" and a2w_active_now
+                else (MODE_GAS_HEATING if active_hydronic_source == "gas" and gas_active_now else MODE_FANCOIL)
+            )
+
+            if self._buffer_overheat:
+                ac_mode_group = MODE_BUFFER_OVERHEAT
+                self._min_temp_active = False
+            elif not normal_heating_allowed:
+                ac_mode_group = MODE_STANDBY
+                self._min_temp_active = False
+            elif boost_active and has_acs and acs and (boost_dual_source or not hydronic_carrying_load):
+                ac_mode_group = MODE_BOOST
+                self._min_temp_active = False
+            elif self.control_mode == CONTROL_MODE_COMFORT:
+                if any_vacation or self._away_active:
+                    ac_mode_group = MODE_AWAY_ECO
+                elif hydronic_carrying_load:
+                    ac_mode_group = hydronic_mode_name
+                elif has_acs and acs:
+                    ac_mode_group = MODE_BIVALENT_COMFORT
+                else:
+                    ac_mode_group = MODE_STANDBY
+                self._min_temp_active = False
+            elif hydronic_carrying_load and not effective_solar_pauses_fancoil:
+                ac_mode_group = hydronic_mode_name
+                self._min_temp_active = False
+            elif self._pure_pv_active:
+                ac_mode_group = MODE_PURE_PV
+                self._min_temp_active = False
+                allowed_pv_acs = set(scheduled_acs[: max(1, self._pure_pv_stage)])
+            elif self._battery_heating_active:
+                ac_mode_group = MODE_BATTERY
+                self._min_temp_active = False
+            elif a2w_pv_boost_active and not hydronic_carrying_load:
+                ac_mode_group = MODE_A2W_PV_BUFFER
+                self._min_temp_active = False
+            elif hydronic_carrying_load:
+                ac_mode_group = hydronic_mode_name
+                self._min_temp_active = False
+            elif (any_vacation or self._away_active) and has_acs and acs:
+                ac_mode_group = MODE_AWAY_ECO
+                self._min_temp_active = False
+            elif has_acs and acs:
+                if is_mild_outside:
+                    ac_mode_group = MODE_BIVALENT_COMFORT
+                    self._min_temp_active = False
+                else:
+                    if indoor_temp is not None:
+                        if not self._min_temp_active and indoor_temp < indoor_min_temp:
+                            self._min_temp_active = True
+                        elif self._min_temp_active and indoor_temp >= (indoor_min_temp + 0.8):
+                            self._min_temp_active = False
+                    ac_mode_group = MODE_MIN_TEMP_FALLBACK if self._min_temp_active else MODE_STANDBY
+            else:
+                ac_mode_group = MODE_STANDBY
+
+            any_ac_frost = False
+            turned_on_count = 0
+
+            for ac in acs:
+                if self._is_climate_in_cooling(ac):
+                    continue
+
+                slot = slots[ac]
+                is_frost = frost_info[ac]["frost"]
+                win_paused = self._window_paused.get(ac, False)
+                ov, ov_room_id = self._get_effective_override(ac, now_ts)
+                room = self.schedule.get_room_for_device(ac)
+                fc_active_in_same_room = bool(room and room["id"] in active_fancoil_rooms)
+
+                ac_room_sensor = self.schedule.get_effective_room_temp_sensor(ac)
+                fc_handles_same_room_frost = (
+                    is_frost
+                    and any_water_ready_fc
+                    and bool(ac_room_sensor)
+                    and any(
+                        self.schedule.get_effective_room_temp_sensor(fc) == ac_room_sensor
+                        for fc in fancoils
+                    )
+                )
+
+                want_on = False
+                room_target_used: float | None = None
+                cmd_key = ""
+                safety_bypass = False
+
+                if self._buffer_overheat:
+                    want_on = False
+                    cmd_key = "ac_overheat_off"
+                    safety_bypass = True
+                elif is_frost and not fc_handles_same_room_frost:
+                    want_on = True
+                    room_target_used = frost_temp
+                    cmd_key = f"ac_frost:{frost_temp}"
+                    safety_bypass = True
+                    any_ac_frost = True
+                elif win_paused:
+                    want_on = False
+                    cmd_key = "ac_window_off"
+                elif not normal_heating_allowed:
+                    continue
+                elif fc_active_in_same_room and not (boost_active and boost_dual_source):
+                    want_on = False
+                    cmd_key = "ac_yield_to_room_fancoil"
+                elif ov is not None:
+                    if ov_room_id is None or ac_mode_group in (
+                        MODE_PURE_PV, MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK,
+                        MODE_AWAY_ECO, MODE_BOOST, MODE_STANDBY
+                    ):
+                        want_on = ov["mode"] == "heat"
+                        room_target_used = ov["temp"]
+                        cmd_key = f"ac_manual:{ov['set_at']}:{ov['mode']}:{room_target_used}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_room_ov_idle:{ac_mode_group}"
+                elif ac_mode_group == MODE_BOOST:
+                    want_on = True
+                    room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
+                    cmd_key = f"ac_boost:{room_target_used}"
+                elif ac_mode_group == MODE_PURE_PV:
+                    if ac in allowed_pv_acs:
+                        want_on = True
+                        room_target_used = slot["temp"]
+                        cmd_key = f"ac_pv:{slot['slot_key']}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_pv_off:{slot['slot_key']}"
+                elif ac_mode_group in (MODE_BATTERY, MODE_BIVALENT_COMFORT, MODE_MIN_TEMP_FALLBACK):
+                    if slot["on"]:
+                        want_on = True
+                        room_target_used = slot["temp"]
+                        cmd_key = f"ac_{ac_mode_group}:{slot['slot_key']}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_sched_off:{slot['slot_key']}"
+                elif ac_mode_group == MODE_AWAY_ECO:
+                    if slot["is_vacation"]:
+                        want_on = slot["on"]
+                        room_target_used = slot["temp"]
+                        cmd_key = f"ac_vac:{slot['slot_key']}"
+                    elif slot["on"]:
+                        want_on = True
+                        room_target_used = min(slot["temp"], ac_away_target)
+                        cmd_key = f"ac_away:{room_target_used}:{slot['slot_key']}"
+                    else:
+                        want_on = False
+                        cmd_key = f"ac_away_off:{slot['slot_key']}"
+                else:
+                    want_on = False
+                    cmd_key = f"ac_standby_off:{ac_mode_group}"
+
+                if want_on and room_target_used is not None:
+                    desired_ac_room_targets[ac] = room_target_used
+
+                dev_target = self._to_device_setpoint(ac, room_target_used) if want_on else None
+                if dev_target is not None:
+                    cmd_key = f"{cmd_key}:sp={dev_target}"
+
+                if not safety_bypass and not self._can_ac_change_state(ac, want_on, now, min_run_sec, min_off_sec):
+                    continue
+
+                cur_st = self.hass.states.get(ac)
+                was_heating = cur_st is not None and cur_st.state == "heat"
+                if want_on and not was_heating and turned_on_count > 0 and ac_stagger_sec > 0 and not self.dry_run:
+                    await asyncio.sleep(ac_stagger_sec)
+
+                did_turn_on = await self._apply_climate(
+                    ac,
+                    "heat" if want_on else "off",
+                    dev_target,
+                    cmd_key,
+                    force=safety_bypass,
+                    respect_cooling=True,
+                )
+
+                if did_turn_on:
+                    self._ac_last_on_ts[ac] = time.monotonic()
+                    turned_on_count += 1
+                elif not want_on and was_heating:
+                    self._ac_last_off_ts[ac] = time.monotonic()
+
+                if want_on:
+                    await self._apply_ac_fan_mode(ac, now_local)
+                    if room:
+                        room_active_sources.setdefault(room["id"], []).append(ac)
+                        if room_target_used is not None and room["id"] not in room_active_targets:
+                            room_active_targets[room["id"]] = room_target_used
+
+            self._update_dynamic_ac_calibration(acs, desired_ac_room_targets, frost_info, now)
+
+            if self._buffer_overheat:
+                self.current_mode = MODE_BUFFER_OVERHEAT
+            elif any_ac_frost or any_fc_frost:
+                self.current_mode = MODE_FROST_ONLY
+            elif self.control_mode == CONTROL_MODE_PAUSED:
+                self.current_mode = MODE_PAUSED
+            elif self._summer_standby:
+                self.current_mode = MODE_SUMMER_STANDBY
+            elif boost_active:
+                self.current_mode = MODE_BOOST
+            else:
+                self.current_mode = ac_mode_group
+
+            if self.current_mode != self._last_reported_mode:
+                self._log_decision("mode_changed", {"mode": self.current_mode})
+                self._last_reported_mode = self.current_mode
+
+            if normal_heating_allowed:
+                for room in self.schedule.get_rooms():
+                    rid = room["id"]
+                    rov = self._room_overrides.get(rid)
+                    sync_temp = rov["temp"] if (rov and rov["temp"] is not None) else room_active_targets.get(rid)
+                    if sync_temp is None:
+                        for d in room.get("devices", []):
+                            if d in slots:
+                                sync_temp = slots[d]["temp"]
+                                break
+                    sync_mode = rov["mode"] if rov else ("heat" if rid in room_active_sources else "off")
+                    for wt_id in room.get("wall_thermostats", []):
+                        await self._sync_wall_thermostat(wt_id, sync_temp, sync_mode)
+
+        a2w_live = {
+            "enabled": has_a2w,
+            "coupling": a2w_coupling,
+            "active": a2w_active_now,
+            "mode": "cool" if (cooling_mode_active and a2w_active_now) else ("heat" if a2w_active_now else "off"),
+            "pv_boost": a2w_pv_boost_active,
+            "defrosting": self._a2w_defrosting,
+            "flow_temp": a2w_flow,
+            "return_temp": a2w_return,
+            "delta_t": round(a2w_flow - a2w_return, 1) if (a2w_flow is not None and a2w_return is not None) else None,
+            "power_watts": round(a2w_power, 0) if a2w_power is not None else None,
+            "buffer_temp": (
+                buffer_temp if a2w_coupling == COUPLING_MAIN_BUFFER
+                else (a2w_own_buf if a2w_coupling == COUPLING_OWN_BUFFER else None)
+            ),
+            "cooling_enabled": a2w_cool_enabled,
+            "dew_point_c": max_cooling_dew_point,
+            "dew_point_margin_c": a2w_dew_margin,
+            "safe_min_cool_flow_c": safe_min_cool_flow,
+            "dew_point_guard_active": self._dew_point_guard_active,
+        }
+
+        gas_delta = round(gas_flow - gas_return, 1) if (gas_flow is not None and gas_return is not None) else None
+        gas_external_firing = bool(gas_delta is not None and gas_delta >= 3.0)
+        gas_live = {
+            "enabled": has_gas,
+            "coupling": gas_coupling,
+            "active": gas_active_now or gas_external_firing,
+            "external_firing": gas_external_firing and not gas_active_now,
+            "flow_temp": gas_flow,
+            "return_temp": gas_return,
+            "delta_t": gas_delta,
+            "buffer_temp": (
+                buffer_temp if gas_coupling == COUPLING_MAIN_BUFFER
+                else (gas_own_buf if gas_coupling == COUPLING_OWN_BUFFER else None)
+            ),
+        }
+
+        self._last_extras = {
+            "cooling_mode_active": cooling_mode_active,
+            "indoor_humidity": indoor_humidity,
+            "indoor_dew_point": max_cooling_dew_point,
+            "safe_min_cool_flow": safe_min_cool_flow,
+            "dew_point_guard_active": self._dew_point_guard_active,
+            "solar_thermal": solar_thermal_live,
+            "a2w": a2w_live,
+            "gas": gas_live,
+            "room_dew_points": room_dew_points,
+        }
 
         await self._async_persist_runtime()
 
@@ -2173,6 +2942,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if st and "hvac_action" in st.attributes
                     else bool(st and st.state == "heat")
                 ),
+                "active_cooling": (
+                    st.attributes.get("hvac_action") == "cooling"
+                    if st and "hvac_action" in st.attributes
+                    else bool(st and st.state == "cool")
+                ),
+                "can_cool": bool(device_config.get("can_cool", device_config.get("type") == "ac")),
                 "current_target": st.attributes.get("temperature") if st else None,
                 "fan_mode": st.attributes.get("fan_mode") if st else None,
                 "temp_offset": static_off,
@@ -2214,25 +2989,37 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             active_srcs = room_sources.get(rid, [])
             active_heating = any(devices_live.get(d, {}).get("active_heating") for d in room.get("devices", []))
+            active_cooling = any(devices_live.get(d, {}).get("active_cooling") for d in room.get("devices", []))
+            extras = getattr(self, "_last_extras", {})
+            is_cool_now = bool(extras.get("cooling_mode_active", False))
+            r_hum = self._get_float(room.get("room_humidity_sensor"))
+            if r_hum is None:
+                r_hum = extras.get("indoor_humidity")
+            r_dp = extras.get("room_dew_points", {}).get(rid) or self._calc_dew_point(r_temp, r_hum)
+
             eff_target = rov["temp"] if (rov_active and rov["temp"] is not None) else room_targets.get(rid)
             if eff_target is None:
                 for d in room.get("devices", []):
                     if d in slots:
                         eff_target = slots[d]["temp"]
                         break
+            default_active_mode = "cool" if is_cool_now else "heat"
             r_hvac_mode = (
                 rov["mode"]
                 if rov_active
-                else ("heat" if (active_srcs or any(slots.get(d, {}).get("on") for d in room.get("devices", []))) else "off")
+                else (default_active_mode if (active_srcs or any(slots.get(d, {}).get("on") for d in room.get("devices", []))) else "off")
             )
             rooms_live[rid] = {
                 "id": rid,
                 "name": room["name"],
                 "room_temp_sensor": r_sensor,
                 "room_temp": r_temp,
+                "room_humidity": r_hum,
+                "dew_point": r_dp,
                 "effective_target": eff_target,
                 "hvac_mode": r_hvac_mode,
                 "active_heating": active_heating,
+                "active_cooling": active_cooling,
                 "active_heat_source": ", ".join(active_srcs) if active_srcs else None,
                 "active_heat_source_names": [devices_live[d]["friendly_name"] for d in active_srcs if d in devices_live],
                 "devices": list(room.get("devices", [])),
@@ -2245,12 +3032,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         active_ac_count = sum(
             1
             for device in devices_live.values()
-            if device["type"] == "ac" and device["active_heating"]
+            if device["type"] == "ac" and (device["active_heating"] or device["active_cooling"])
         )
         runtime_mode = None
-        if active_ac_count and self.current_mode == MODE_PURE_PV:
+        if active_ac_count and self.current_mode in (MODE_PURE_PV, MODE_COOLING_PV):
             runtime_mode = "pv"
-        elif active_ac_count and self.current_mode == MODE_BATTERY:
+        elif active_ac_count and self.current_mode in (MODE_BATTERY, MODE_COOLING_BATTERY):
             runtime_mode = "battery"
         estimated_watts = (
             active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
@@ -2314,6 +3101,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "battery_runtime_hours": round(self._mode_runtime_seconds["battery"] / 3600, 2),
             "pv_estimated_energy_kwh": round(self._mode_energy_kwh["pv"], 4),
             "battery_estimated_energy_kwh": round(self._mode_energy_kwh["battery"], 4),
+            "cooling_mode_active": bool(getattr(self, "_last_extras", {}).get("cooling_mode_active", False)),
+            "indoor_humidity": getattr(self, "_last_extras", {}).get("indoor_humidity"),
+            "indoor_dew_point": getattr(self, "_last_extras", {}).get("indoor_dew_point"),
+            "safe_min_cool_flow": getattr(self, "_last_extras", {}).get("safe_min_cool_flow"),
+            "dew_point_guard_active": bool(getattr(self, "_last_extras", {}).get("dew_point_guard_active", False)),
+            "solar_thermal": getattr(self, "_last_extras", {}).get("solar_thermal", {"enabled": False}),
+            "a2w": getattr(self, "_last_extras", {}).get("a2w", {"enabled": False}),
+            "gas": getattr(self, "_last_extras", {}).get("gas", {"enabled": False}),
             "circuits": circuits_live or [],
             "rooms": rooms_live,
             "devices": devices_live,
@@ -2333,7 +3128,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             return "frost_protection"
         if self.control_mode == CONTROL_MODE_PAUSED:
             return "manual_pause"
-        if self._summer_standby:
+        if self._summer_standby and not getattr(self, "_last_extras", {}).get("cooling_mode_active", False):
             return "summer_standby"
         if self.current_mode == MODE_BOOST:
             return "boost_active"
@@ -2348,6 +3143,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             MODE_PURE_PV: "pv_surplus",
             MODE_BATTERY: "battery_available",
             MODE_FANCOIL: "buffer_ready",
+            MODE_A2W_HEATING: "a2w_heating",
+            MODE_A2W_PV_BUFFER: "a2w_pv_buffer",
+            MODE_GAS_HEATING: "gas_heating",
+            MODE_COOLING_PV: "cooling_pv",
+            MODE_COOLING_BATTERY: "cooling_battery",
+            MODE_COOLING_AC: "cooling_ac",
+            MODE_COOLING_A2W: "cooling_a2w",
             MODE_AWAY_ECO: "away_or_vacation",
             MODE_BIVALENT_COMFORT: "mild_outdoor",
             MODE_MIN_TEMP_FALLBACK: "indoor_below_minimum",

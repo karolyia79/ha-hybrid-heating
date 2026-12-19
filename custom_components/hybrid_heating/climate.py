@@ -21,7 +21,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
     rooms = coordinator.schedule.get_rooms()
     active_uids = {f"{entry.entry_id}_room_{r['id']}" for r in rooms}
 
-    # Remove stale virtual room climate entities if rooms were deleted
     ent_reg = er.async_get(hass)
     for reg_entry in list(er.async_entries_for_config_entry(ent_reg, entry.entry_id)):
         if (
@@ -40,11 +39,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
-    """Unified virtual room thermostat bridging fancoils, ACs, heat pumps and wall controllers."""
+    """Unified virtual room thermostat bridging fancoils, ACs, A2W heat pumps, gas & external thermostats."""
 
     _attr_has_entity_name = True
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
+    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.COOL, HVACMode.OFF]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
@@ -72,20 +71,30 @@ class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
         return self._room_live().get("room_temp")
 
     @property
+    def current_humidity(self) -> float | None:
+        return self._room_live().get("room_humidity")
+
+    @property
     def target_temperature(self) -> float | None:
         return self._room_live().get("effective_target")
 
     @property
     def hvac_mode(self) -> HVACMode:
         mode = self._room_live().get("hvac_mode", "off")
-        return HVACMode.HEAT if mode == "heat" else HVACMode.OFF
+        if mode == "cool":
+            return HVACMode.COOL
+        if mode == "heat":
+            return HVACMode.HEAT
+        return HVACMode.OFF
 
     @property
     def hvac_action(self) -> HVACAction:
         live = self._room_live()
+        if live.get("active_cooling"):
+            return HVACAction.COOLING
         if live.get("active_heating"):
             return HVACAction.HEATING
-        if live.get("hvac_mode") == "heat":
+        if live.get("hvac_mode") in ("heat", "cool"):
             return HVACAction.IDLE
         return HVACAction.OFF
 
@@ -97,6 +106,8 @@ class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
             "active_heat_source": live.get("active_heat_source"),
             "manual_override_active": live.get("manual_override_active", False),
             "manual_override_remaining_min": live.get("manual_override_remaining_min", 0),
+            "room_humidity": live.get("room_humidity"),
+            "dew_point": live.get("dew_point"),
             "devices": live.get("devices", []),
             "wall_thermostats": live.get("wall_thermostats", []),
         }
@@ -105,21 +116,32 @@ class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
+        is_cool = bool((self.coordinator.data or {}).get("cooling_mode_active", False))
+        mode_str = "cool" if (self.hvac_mode == HVACMode.COOL or is_cool) else "heat"
         self.coordinator.set_room_manual_override(
-            self._room_id, mode="heat", temp=float(temp), source="virtual_room_climate"
+            self._room_id, mode=mode_str, temp=float(temp), source="virtual_room_climate"
         )
         await self.coordinator.async_request_refresh()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        mode_str = "heat" if hvac_mode == HVACMode.HEAT else "off"
-        cur_t = self.target_temperature or 21.0
+        if hvac_mode == HVACMode.COOL:
+            mode_str = "cool"
+        elif hvac_mode == HVACMode.HEAT:
+            mode_str = "heat"
+        else:
+            mode_str = "off"
+        cur_t = self.target_temperature or (24.0 if mode_str == "cool" else 21.0)
         self.coordinator.set_room_manual_override(
-            self._room_id, mode=mode_str, temp=cur_t if mode_str == "heat" else None, source="virtual_room_climate"
+            self._room_id,
+            mode=mode_str,
+            temp=cur_t if mode_str != "off" else None,
+            source="virtual_room_climate",
         )
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:
-        await self.async_set_hvac_mode(HVACMode.HEAT)
+        is_cool = bool((self.coordinator.data or {}).get("cooling_mode_active", False))
+        await self.async_set_hvac_mode(HVACMode.COOL if is_cool else HVACMode.HEAT)
 
     async def async_turn_off(self) -> None:
         await self.async_set_hvac_mode(HVACMode.OFF)

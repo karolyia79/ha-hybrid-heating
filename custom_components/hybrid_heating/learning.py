@@ -161,10 +161,15 @@ class ScheduleLearner:
             st = self.hass.states.get(dev_id)
             if not st or st.state in ("unknown", "unavailable", "none", ""):
                 continue
-            if st.state in COOLING_MODES:
-                continue
-
-            is_on = st.state == "heat"
+            target_season = self.state.get("target_season", "winter")
+            if target_season == "summer":
+                if st.state in ("dry", "fan_only"):
+                    continue
+                is_on = st.state in ("cool", "heat")
+            else:
+                if st.state in COOLING_MODES:
+                    continue
+                is_on = st.state == "heat"
             raw_t = st.attributes.get("temperature")
             norm_t: float | None = None
             if is_on and raw_t is not None:
