@@ -591,7 +591,9 @@
     "dew_point_guard_triggered": "A2W HARMATPONT-VÉDELEM: előremenő {flow}°C < határ {limit}°C → A2W hűtés szünetel",
     "dew_point_guard_cleared": "A2W harmatpont-védelem feloldva (előremenő {flow}°C)",
     "override_rejected_range": "Tartományon kívüli kézi tekerés elutasítva: {entity} ({temp}°C; engedélyezett: {min}–{max}°C)",
-    "dynamic_calib_reset": "Dinamikus klímakalibráció nullázva (0,0 °C)"
+    "dynamic_calib_reset": "Dinamikus klímakalibráció nullázva (0,0 °C)",
+    "schedule_template_selected": "Aktív fűtési órarend módosítva: {template}",
+    "season_profile_changed": "Szezonális órarend módosítva: {season}"
   },
   "release": {
     "title": "Verzió és kiadási információk",

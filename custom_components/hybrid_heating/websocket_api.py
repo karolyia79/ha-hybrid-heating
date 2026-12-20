@@ -141,6 +141,9 @@ def ws_get_card_state(hass: HomeAssistant, connection: websocket_api.ActiveConne
         "boost_delta_temp": float(coord.cfg.get(CONF_BOOST_DELTA_TEMP, DEFAULT_BOOST_DELTA_TEMP)),
         "override_min_temp": float(coord.cfg.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP)),
         "override_max_temp": float(coord.cfg.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP)),
+        "schedule_templates": coord.schedule.get_template_select_options(),
+        "selected_schedule_template": coord.schedule.get_selected_template_option(),
+        "active_season": coord.schedule.active_season,
         "status": coord.data or {},
     })
 
@@ -347,6 +350,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("duration_days"): vol.Coerce(int),
     vol.Optional("target_season"): vol.In(["winter", "summer"]),
     vol.Optional("template_name"): str,
+    vol.Optional("template_option"): str,
+    vol.Optional("season"): vol.In(["winter", "summer"]),
     vol.Optional("merge_only_sampled"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
@@ -359,6 +364,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "clear_room_override",
         "set_room_override",
         "set_device_override",
+        "select_schedule_template",
+        "set_season_profile",
         "start_boost",
         "cancel_boost",
         "clear_decision_log",
@@ -488,6 +495,27 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             return
     elif act == "learning_discard":
         await coord.learner.async_discard()
+    elif act == "select_schedule_template":
+        opt = msg.get("template_option")
+        if not opt:
+            connection.send_error(msg["id"], "invalid_format", "template_option is required")
+            return
+        try:
+            await coord.schedule.async_select_template_option(str(opt))
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        coord.reset_applied_keys()
+        label = coord.schedule.get_selected_template_name() or "Normal"
+        coord._log_decision("schedule_template_selected", {"template": label})
+    elif act == "set_season_profile":
+        season = msg.get("season")
+        if season not in ("winter", "summer"):
+            connection.send_error(msg["id"], "invalid_format", "season must be winter or summer")
+            return
+        await coord.schedule.async_set_active_season(season)
+        coord.reset_applied_keys()
+        coord._log_decision("season_profile_changed", {"season": season})
     elif act == "add_hu_holidays":
         lang = msg.get("lang") or hass.config.language or "en"
         added = coord.schedule.add_hungarian_fixed_holidays(lang=lang)
@@ -498,5 +526,8 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     connection.send_result(msg["id"], {
         "status": coord.data or {},
         "schedule": coord.schedule.get_snapshot(),
+        "schedule_templates": coord.schedule.get_template_select_options(),
+        "selected_schedule_template": coord.schedule.get_selected_template_option(),
+        "active_season": coord.schedule.active_season,
         **extra,
     })

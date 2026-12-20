@@ -591,7 +591,9 @@
     "dew_point_guard_triggered": "A2W DEW-POINT GUARD: flow {flow}°C < safe limit {limit}°C → paused A2W cooling",
     "dew_point_guard_cleared": "A2W dew-point guard cleared (flow {flow}°C)",
     "override_rejected_range": "Ignored out-of-range manual twist on {entity} ({temp}°C; allowed {min}–{max}°C)",
-    "dynamic_calib_reset": "Dynamic AC calibration offsets reset to 0.0°C"
+    "dynamic_calib_reset": "Dynamic AC calibration offsets reset to 0.0°C",
+    "schedule_template_selected": "Active heating schedule changed to: {template}",
+    "season_profile_changed": "Seasonal schedule changed to: {season}"
   },
   "release": {
     "title": "Version & Release Info",

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -334,6 +334,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.8.2",
+            "title_hu": "Dashboard kártya: Aktív fűtési órarend (sablon) és szezonális profil választó",
+            "title_en": "Dashboard Card: Active Heating Schedule (Template) & Season Selector",
+            "changes_hu": [
+                "A beépített Dashboard kártya (custom:hybrid-heating-card) közvetlen „Aktív fűtési órarend” választót kapott (Normál órarend vagy bármely elmentett 24 órás egyedi sablon, pl. Home Office, Vendégek), mellette egykattintásos Téli / Nyári profilváltóval.",
+                "Ha egyedi sablon aktív, a kártya fejléce és a választó sáv is kiemelve jelzi.",
+                "A kártya vizuális szerkesztőjében külön ki-/bekapcsolható az órarend- és szezonválasztó sáv (show_schedule_selector).",
+                "Új WebSocket parancsok (select_schedule_template, set_season_profile) és azonnali kártya-állapot frissítés."
+            ],
+            "changes_en": [
+                "Added an Active Heating Schedule selector directly to the built-in Dashboard Card (custom:hybrid-heating-card) to switch between Normal Schedule and any saved 24h custom template, paired with a 1-click Winter / Summer season toggle.",
+                "Highlights active custom schedule templates both in the selector bar and the card header subtitle.",
+                "Added a show_schedule_selector toggle to the Visual Card Editor.",
+                "Added select_schedule_template and set_season_profile WebSocket actions with instant card state refresh."
+            ]
+        },
         {
             "version": "1.8.1",
             "title_hu": "Javítás: CustomElementRegistry duplikált panel-regisztráció védelem",

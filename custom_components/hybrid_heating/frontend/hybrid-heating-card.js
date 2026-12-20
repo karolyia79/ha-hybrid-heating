@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.1) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.2) */
 
 (() => {
-  const CARD_VERSION = "1.8.1";
+  const CARD_VERSION = "1.8.2";
 
   const I18N = {
     hu: {
@@ -93,11 +93,16 @@
         buffer_overheat: "Vész-hőleadás aktív",
         boost_active: "Gyorsfűtés fut",
       },
+      active_schedule: "Aktív órarend",
+      normal_schedule: "Normál órarend",
+      season_winter: "Téli",
+      season_summer: "Nyári",
       editor: {
         title: "Kártya címe (opcionális)",
         title_placeholder: "Hibrid Fűtés",
         compact: "Kompakt elrendezés (telefon / családi nézet)",
         show_controls: "Üzemmódváltó és Boost sáv megjelenítése",
+        show_schedule_selector: "Aktív fűtési órarend (sablon) és évszak választó",
         show_telemetry: "Puffer, napelem, akku és hőmérséklet csempék",
         show_rooms: "Helyiségek élő hőfok-vezérlése (− / +)",
         show_standalone: "Szobához nem rendelt önálló eszközök",
@@ -193,11 +198,16 @@
         buffer_overheat: "Emergency heat dump active",
         boost_active: "Boost heating active",
       },
+      active_schedule: "Active schedule",
+      normal_schedule: "Normal schedule",
+      season_winter: "Winter",
+      season_summer: "Summer",
       editor: {
         title: "Card title (optional)",
         title_placeholder: "Hybrid Heating",
         compact: "Compact layout (mobile / family view)",
         show_controls: "Show mode selector & Boost bar",
+        show_schedule_selector: "Show active heating schedule (template) & season selector",
         show_telemetry: "Show buffer, solar PV, battery & temp tiles",
         show_rooms: "Show interactive room cards (− / +)",
         show_standalone: "Show unassigned standalone emitters",
@@ -285,6 +295,7 @@
         title: "",
         compact: false,
         show_controls: true,
+        show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
         show_standalone: true,
@@ -297,6 +308,7 @@
         title: "",
         compact: false,
         show_controls: true,
+        show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
         show_standalone: true,
@@ -405,6 +417,8 @@
             type: "hybrid_heating/get_state",
             ...(this._config.entry_id ? { entry_id: this._config.entry_id } : {}),
           });
+          const tplMap = res.schedule?.templates || {};
+          const tplNames = Object.values(tplMap).map((t) => t?.name).filter(Boolean);
           this._payload = {
             entry_id: res.entry_id,
             version: res.version,
@@ -412,6 +426,9 @@
             boost_delta_temp: res.config?.boost_delta_temp ?? 2.0,
             override_min_temp: res.config?.manual_override_min_temp ?? 16.0,
             override_max_temp: res.config?.manual_override_max_temp ?? 30.0,
+            schedule_templates: ["__normal_schedule__", ...tplNames],
+            selected_schedule_template: res.status?.selected_template || "__normal_schedule__",
+            active_season: res.status?.season_profile || res.schedule?.active_season || "winter",
             status: res.status || {},
           };
           this._error = "";
@@ -435,7 +452,13 @@
           ...extra,
         });
         if (this._payload && res?.status) {
-          this._payload = { ...this._payload, status: res.status };
+          this._payload = {
+            ...this._payload,
+            status: res.status,
+            ...(Array.isArray(res.schedule_templates) ? { schedule_templates: res.schedule_templates } : {}),
+            ...(res.selected_schedule_template !== undefined ? { selected_schedule_template: res.selected_schedule_template } : {}),
+            ...(res.active_season ? { active_season: res.active_season } : {}),
+          };
         }
       } catch (err) {
         console.error("HybridHeatingCard action failed:", action, err);
@@ -496,6 +519,12 @@
       const controlMode = st.control_mode || "automatic";
       const theme = modeTheme(mode);
       const boostDelta = this._payload.boost_delta_temp ?? 2.0;
+      const scheduleTemplates = Array.isArray(this._payload.schedule_templates) && this._payload.schedule_templates.length
+        ? this._payload.schedule_templates
+        : ["__normal_schedule__"];
+      const selectedTemplateOpt = this._payload.selected_schedule_template || "__normal_schedule__";
+      const isCustomTemplate = selectedTemplateOpt !== "__normal_schedule__";
+      const activeSeason = this._payload.active_season || st.season_profile || "winter";
 
       const roomsObj = st.rooms || {};
       const rooms = Object.values(roomsObj);
@@ -705,6 +734,48 @@
           .act-pill.boost-on { background: #e53935; border-color: #e53935; color: #fff; }
           .act-pill.ov-clear { background: rgba(239,108,0,0.18); border-color: #ef6c00; color: #ffb74d; }
 
+          .schedule-row {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+            margin-bottom: ${compact ? "10px" : "14px"};
+          }
+          .sched-select-wrap {
+            flex: 1; min-width: 195px;
+            display: flex; align-items: center; gap: 8px;
+            padding: 4px 10px; border-radius: 10px;
+            background: var(--secondary-background-color, rgba(128,128,128,0.12));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.22));
+          }
+          .sched-select-wrap.custom-active {
+            border-color: rgba(106, 27, 154, 0.7);
+            background: rgba(106, 27, 154, 0.14);
+          }
+          .sched-lbl {
+            font-size: 11px; font-weight: 700; color: var(--secondary-text-color, #aaa);
+            white-space: nowrap;
+          }
+          .sched-select {
+            flex: 1; min-width: 110px; border: none; outline: none;
+            background: transparent; color: var(--primary-text-color, #eee);
+            font-size: 13px; font-weight: 600; padding: 4px 2px; cursor: pointer;
+          }
+          .sched-select option {
+            background: var(--card-background-color, #1e1e1e);
+            color: var(--primary-text-color, #eee);
+          }
+          .season-seg {
+            display: flex; flex-shrink: 0;
+            background: var(--secondary-background-color, rgba(128,128,128,0.12));
+            border-radius: 10px; padding: 3px; gap: 3px;
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.2));
+          }
+          .season-btn {
+            border: none; background: transparent; color: var(--secondary-text-color, #aaa);
+            padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 600;
+            cursor: pointer; white-space: nowrap;
+          }
+          .season-btn.active-winter { background: #1565c0; color: #fff; }
+          .season-btn.active-summer { background: #ef6c00; color: #fff; }
+
           .telemetry-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(${compact ? "115px" : "130px"}, 1fr));
@@ -817,7 +888,7 @@
                   <span>${esc(title)}</span>
                   <span class="mode-pill">${esc(this._t(`modes.${mode}`))}</span>
                 </div>
-                <div class="hdr-sub">${esc(this._t(`reasons.${st.mode_reason || "no_heating_demand"}`))}${st.active_special ? ` · ★ ${esc(st.active_special)}` : ""}</div>
+                <div class="hdr-sub">${esc(this._t(`reasons.${st.mode_reason || "no_heating_demand"}`))}${st.selected_template ? ` · 📅 ${esc(st.selected_template)}` : ""}${st.active_special ? ` · ★ ${esc(st.active_special)}` : ""}</div>
               </div>
             </div>
             ${cfg.show_panel_link !== false ? `<button type="button" class="icon-btn" id="btn-open-panel">${esc(this._t("open_panel"))} ↗</button>` : ""}
@@ -851,6 +922,25 @@
                   ↺ ${esc(this._t("clear_overrides", { count: st.manual_override_count }))}
                 </button>
               ` : ""}
+            </div>
+          ` : ""}
+
+          ${cfg.show_schedule_selector !== false ? `
+            <div class="schedule-row">
+              <div class="sched-select-wrap ${isCustomTemplate ? "custom-active" : ""}">
+                <span class="sched-lbl">📅 ${esc(this._t("active_schedule"))}:</span>
+                <select class="sched-select" id="sel-schedule-template">
+                  ${scheduleTemplates.map((opt) => `
+                    <option value="${esc(opt)}" ${opt === selectedTemplateOpt ? "selected" : ""}>
+                      ${esc(opt === "__normal_schedule__" ? this._t("normal_schedule") : opt)}
+                    </option>
+                  `).join("")}
+                </select>
+              </div>
+              <div class="season-seg">
+                <button type="button" class="season-btn ${activeSeason === "winter" ? "active-winter" : ""}" data-season-val="winter">❄ ${esc(this._t("season_winter"))}</button>
+                <button type="button" class="season-btn ${activeSeason === "summer" ? "active-summer" : ""}" data-season-val="summer">☀ ${esc(this._t("season_summer"))}</button>
+              </div>
             </div>
           ` : ""}
 
@@ -972,6 +1062,14 @@
           this._callAction("set_control_mode", { control_mode: btn.dataset.ctrlMode });
         })
       );
+      on("#sel-schedule-template", "change", (e) => {
+        this._callAction("select_schedule_template", { template_option: e.target.value });
+      });
+      r.querySelectorAll("[data-season-val]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          this._callAction("set_season_profile", { season: btn.dataset.seasonVal });
+        })
+      );
       r.querySelectorAll("[data-clr-room-ov]").forEach((btn) =>
         btn.addEventListener("click", () => {
           this._callAction("clear_room_override", { room_id: btn.dataset.clrRoomOv });
@@ -1013,6 +1111,7 @@
         title: "",
         compact: false,
         show_controls: true,
+        show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
         show_standalone: true,
@@ -1042,6 +1141,7 @@
       const checks = [
         ["compact", false],
         ["show_controls", true],
+        ["show_schedule_selector", true],
         ["show_telemetry", true],
         ["show_rooms", true],
         ["show_standalone", true],
