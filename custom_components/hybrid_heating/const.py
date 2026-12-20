@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -334,6 +334,17 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.8.1",
+            "title_hu": "Javítás: CustomElementRegistry duplikált panel-regisztráció védelem",
+            "title_en": "Fix: CustomElementRegistry Guard for Panel Re-Registration",
+            "changes_hu": [
+                "A hybrid-heating-panel.js végén lévő customElements.define(...) hívás if (!customElements.get('hybrid-heating-panel')) védőfeltételt kapott, így integráció-újratöltéskor, frissítéskor vagy ismételt modulbetöltéskor nem dob CustomElementRegistry frontend hibát a Home Assistant naplóban."
+            ],
+            "changes_en": [
+                "Guarded customElements.define('hybrid-heating-panel', ...) with if (!customElements.get('hybrid-heating-panel')) to prevent duplicate CustomElementRegistry errors in Home Assistant frontend logs on reload or update."
+            ]
+        },
         {
             "version": "1.8.0",
             "title_hu": "Beépített Dashboard kártya (Lovelace) vizuális szerkesztővel és élő szobavezérléssel",

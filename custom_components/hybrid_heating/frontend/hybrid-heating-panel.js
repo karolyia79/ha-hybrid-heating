@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.8.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.8.1) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.8.0";
+    return this._data?.version || this._panel?.config?.version || "1.8.1";
   }
 
   _hasActiveInputFocus() {
@@ -3169,4 +3169,6 @@ class HybridHeatingPanel extends HTMLElement {
   }
 }
 
-customElements.define("hybrid-heating-panel", HybridHeatingPanel);
+if (!customElements.get("hybrid-heating-panel")) {
+  customElements.define("hybrid-heating-panel", HybridHeatingPanel);
+}
