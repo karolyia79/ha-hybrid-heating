@@ -52,7 +52,10 @@
     "mode_auto": "Auto",
     "mode_comfort": "Comfort",
     "mode_cooling": "Cooling",
-    "reset_dynamic_calib": "Reset learned AC calibration"
+    "reset_dynamic_calib": "Reset learned AC calibration",
+    "boost_start_cool": "Boost (−{delta} °C)",
+    "room_boost_start": "🚀 Boost ({delta})",
+    "room_boost_cancel": "🚀 Boost {delta} · {min}m ×"
   },
   "tabs": {
     "live": "Live Status",
@@ -396,7 +399,9 @@
     "learning_started": "Schedule Learner recording started!",
     "learning_stopped": "Recording stopped. You can preview and apply the learned schedule.",
     "learning_applied": "Learned schedule applied ({slots} hourly slots)!",
-    "learning_discarded": "Recorded learning data discarded."
+    "learning_discarded": "Recorded learning data discarded.",
+    "room_boost_started": "Room Boost started",
+    "room_boost_cancelled": "Room Boost cancelled"
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -543,7 +548,8 @@
     "calib_mode_session": "Session RAM only (kept between AC runs, resets on HA restart)",
     "calib_mode_reset_on_start": "Recalibrate on every AC start (resets to 0 °C when AC turns off)",
     "dynamic_ac_calib_interval_min": "Calibration sampling interval (min)",
-    "dynamic_ac_calib_hint": "Checks the room thermometer every N minutes while an AC is heating; if off by more than 0.6 °C, steps the dynamic offset by ±0.5 °C (max ±3.0 °C)."
+    "dynamic_ac_calib_hint": "Checks the room thermometer every N minutes while an AC is heating; if off by more than 0.6 °C, steps the dynamic offset by ±0.5 °C (max ±3.0 °C).",
+    "boost_cool_delta_temp": "Summer / cooling Boost drop (− °C)"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -593,7 +599,9 @@
     "override_rejected_range": "Ignored out-of-range manual twist on {entity} ({temp}°C; allowed {min}–{max}°C)",
     "dynamic_calib_reset": "Dynamic AC calibration offsets reset to 0.0°C",
     "schedule_template_selected": "Active heating schedule changed to: {template}",
-    "season_profile_changed": "Seasonal schedule changed to: {season}"
+    "season_profile_changed": "Seasonal schedule changed to: {season}",
+    "room_boost_started": "Room Boost started: {room} ({delta}, {min}m)",
+    "room_boost_ended": "Room Boost ended: {room}"
   },
   "release": {
     "title": "Version & Release Info",

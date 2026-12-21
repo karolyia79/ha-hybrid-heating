@@ -82,6 +82,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._legacy_automation_states: dict[str, str] = {}
         self._boost_until: float = 0.0
         self._boost_delta: float = DEFAULT_BOOST_DELTA_TEMP
+        self._room_boosts: dict[str, dict[str, Any]] = {}
 
         # Tracking last commanded states (for manual edit detection without ping-pong)
         self._last_commanded: dict[str, dict[str, Any]] = {}
@@ -235,6 +236,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._boost_until = boost_until
                 self._boost_delta = float(saved.get("boost_delta", DEFAULT_BOOST_DELTA_TEMP))
 
+            raw_rboost = saved.get("room_boosts", {})
+            if isinstance(raw_rboost, dict):
+                for rid, rb in raw_rboost.items():
+                    if isinstance(rb, dict) and float(rb.get("until", 0)) > now_ts:
+                        self._room_boosts[str(rid)] = {
+                            "until": float(rb["until"]),
+                            "delta": max(-5.0, min(5.0, float(rb.get("delta", DEFAULT_BOOST_DELTA_TEMP)))),
+                            "cooling": bool(rb.get("cooling", False)),
+                        }
+
             stats = saved.get("mode_runtime_seconds", {})
             energy_stats = saved.get("mode_energy_kwh", {})
             if isinstance(stats, dict):
@@ -283,6 +294,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "legacy_automation_states": self._legacy_automation_states,
             "boost_until": round(self._boost_until, 0) if self._boost_until > time.time() else 0.0,
             "boost_delta": self._boost_delta,
+            "room_boosts": {
+                rid: {
+                    "until": round(rb["until"], 0),
+                    "delta": rb["delta"],
+                    "cooling": bool(rb.get("cooling", False)),
+                }
+                for rid, rb in self._room_boosts.items()
+                if float(rb.get("until", 0)) > time.time()
+            },
             "manual_overrides": {
                 eid: {
                     "until": round(ov["until"], 0),
@@ -512,13 +532,37 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     # ------------------------------------------------------------------
     # Boost, Away, Overrides helpers
     # ------------------------------------------------------------------
-    def activate_boost(self, minutes: int | None = None, delta: float | None = None) -> None:
+    def _effective_boost_delta(self, cooling: bool, delta: float | None = None) -> float:
+        if delta is not None:
+            return max(-5.0, min(5.0, round(float(delta) * 2) / 2))
+        if cooling:
+            cool_d = abs(float(self.cfg.get(CONF_BOOST_COOL_DELTA_TEMP, DEFAULT_BOOST_COOL_DELTA_TEMP)))
+            return -max(0.5, min(5.0, round(cool_d * 2) / 2))
+        heat_d = abs(float(self.cfg.get(CONF_BOOST_DELTA_TEMP, DEFAULT_BOOST_DELTA_TEMP)))
+        return max(0.5, min(5.0, round(heat_d * 2) / 2))
+
+    def _is_boost_cooling_context(self, cooling: bool | None) -> bool:
+        if cooling is not None:
+            return bool(cooling)
+        return bool(
+            self._is_cooling_mode_now()
+            or self.control_mode == CONTROL_MODE_COOL
+            or self.schedule.active_season == "summer"
+        )
+
+    def activate_boost(
+        self,
+        minutes: int | None = None,
+        delta: float | None = None,
+        cooling: bool | None = None,
+    ) -> None:
         mins = minutes if minutes is not None else int(self.cfg.get(CONF_BOOST_MINUTES, DEFAULT_BOOST_MINUTES))
-        d_temp = delta if delta is not None else float(self.cfg.get(CONF_BOOST_DELTA_TEMP, DEFAULT_BOOST_DELTA_TEMP))
+        is_cool = self._is_boost_cooling_context(cooling)
+        d_temp = self._effective_boost_delta(is_cool, delta)
         self._boost_until = time.time() + max(5, mins) * 60.0
-        self._boost_delta = max(0.5, min(5.0, d_temp))
+        self._boost_delta = d_temp
         self.reset_applied_keys()
-        self._log_decision("boost_started", {"min": mins, "delta": self._boost_delta})
+        self._log_decision("boost_started", {"min": mins, "delta": f"{d_temp:+.1f}"})
 
     def cancel_boost(self) -> None:
         if self._boost_until > 0:
@@ -533,6 +577,67 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._log_decision("boost_ended")
             return False
         return self._boost_until > now_ts
+
+    def activate_room_boost(
+        self,
+        room_id: str,
+        minutes: int | None = None,
+        delta: float | None = None,
+        cooling: bool | None = None,
+    ) -> None:
+        mins = minutes if minutes is not None else int(self.cfg.get(CONF_BOOST_MINUTES, DEFAULT_BOOST_MINUTES))
+        is_cool = self._is_boost_cooling_context(cooling)
+        d_temp = self._effective_boost_delta(is_cool, delta)
+        self._room_boosts[room_id] = {
+            "until": time.time() + max(5, mins) * 60.0,
+            "delta": d_temp,
+            "cooling": is_cool,
+        }
+        room = self.schedule.get_room(room_id)
+        if room:
+            for d in room.get("devices", []):
+                self._last_applied_key.pop(d, None)
+        self._log_decision("room_boost_started", {
+            "room": room["name"] if room else room_id,
+            "min": mins,
+            "delta": f"{d_temp:+.1f}°C",
+        })
+
+    def cancel_room_boost(self, room_id: str) -> None:
+        if room_id in self._room_boosts:
+            self._room_boosts.pop(room_id, None)
+            room = self.schedule.get_room(room_id)
+            if room:
+                for d in room.get("devices", []):
+                    self._last_applied_key.pop(d, None)
+            self._log_decision("room_boost_ended", {"room": room["name"] if room else room_id})
+
+    def get_room_boost(self, room_id: str | None, now_ts: float) -> dict[str, Any] | None:
+        if not room_id or not self.automation_enabled:
+            return None
+        rb = self._room_boosts.get(room_id)
+        if not rb:
+            return None
+        if float(rb.get("until", 0)) <= now_ts:
+            self._room_boosts.pop(room_id, None)
+            room = self.schedule.get_room(room_id)
+            if room:
+                for d in room.get("devices", []):
+                    self._last_applied_key.pop(d, None)
+            self._log_decision("room_boost_ended", {"room": room["name"] if room else room_id})
+            return None
+        return rb
+
+    def _prune_expired_room_boosts(self, now_ts: float) -> None:
+        for rid in list(self._room_boosts.keys()):
+            rb = self._room_boosts.get(rid)
+            if rb and float(rb.get("until", 0)) <= now_ts:
+                self._room_boosts.pop(rid, None)
+                room = self.schedule.get_room(rid)
+                if room:
+                    for d in room.get("devices", []):
+                        self._last_applied_key.pop(d, None)
+                self._log_decision("room_boost_ended", {"room": room["name"] if room else rid})
 
     def clear_away_for_today(self) -> None:
         today_str = dt_util.now().date().isoformat()
@@ -1933,6 +2038,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         cycle_week, cycle_day = self.schedule.get_cycle_position(now_local.date())
         active_special = self.schedule.get_active_special(now_local)
         boost_active = self.is_boost_active(now_ts) and self.automation_enabled
+        self._prune_expired_room_boosts(now_ts)
         boost_dual_source = bool(self.cfg.get(CONF_BOOST_DUAL_SOURCE, DEFAULT_BOOST_DUAL_SOURCE))
 
         if pump_id:
@@ -2274,11 +2380,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         if not self.schedule.get_device_config(d).get("can_cool", False):
                             continue
                         ov, _ = self._get_effective_override(d, now_ts)
+                        d_room_c = self.schedule.get_room_for_device(d)
+                        d_rb_c = self.get_room_boost(d_room_c["id"] if d_room_c else None, now_ts)
                         if ov is not None:
                             if ov["mode"] == "cool":
                                 c_demand = True
                                 break
-                        elif slots[d]["on"]:
+                        elif d_rb_c is not None or boost_active or slots[d]["on"]:
                             c_demand = True
                             break
                 if c_demand:
@@ -2318,11 +2426,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     await self._apply_climate(fc, "off", None, "fc_cool_blocked", force=False, respect_cooling=False)
                     continue
 
+                room_rb_c = self.get_room_boost(room["id"] if room else None, now_ts)
                 want_cool = False
                 room_target_used: float | None = None
                 if ov is not None:
                     want_cool = ov["mode"] == "cool"
                     room_target_used = ov["temp"]
+                elif room_rb_c is not None or boost_active:
+                    want_cool = True
+                    cool_drop = abs(room_rb_c["delta"]) if room_rb_c is not None else abs(self._effective_boost_delta(True))
+                    room_target_used = max(16.0, round((slot["temp"] - cool_drop) * 2) / 2)
                 elif slot["on"]:
                     want_cool = True
                     room_target_used = slot["temp"]
@@ -2386,13 +2499,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 if win_paused:
                     want_on = False
                     cmd_key = "ac_cool_window_off"
-                elif fc_cooling_same_room and not self._pure_pv_active:
+                elif fc_cooling_same_room and not self._pure_pv_active and not (((room_rb_ac := self.get_room_boost(room["id"] if room else None, now_ts)) is not None or boost_active) and boost_dual_source):
                     want_on = False
                     cmd_key = "ac_cool_yield_a2w"
                 elif ov is not None:
                     want_on = ov["mode"] == "cool"
                     room_target_used = ov["temp"]
                     cmd_key = f"ac_cool_manual:{ov['set_at']}:{ov['mode']}:{room_target_used}"
+                elif (room_rb_ac2 := self.get_room_boost(room["id"] if room else None, now_ts)) is not None or boost_active:
+                    want_on = True
+                    cool_drop = abs(room_rb_ac2["delta"]) if room_rb_ac2 is not None else abs(self._effective_boost_delta(True))
+                    room_target_used = max(16.0, round((slot["temp"] - cool_drop) * 2) / 2)
+                    cmd_key = f"ac_cool_boost:{room_target_used}"
                 elif slot["on"]:
                     want_on = True
                     room_target_used = slot["temp"]
@@ -2692,7 +2810,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         if self._window_paused.get(fc, False):
                             continue
                         ov, _ = self._get_effective_override(fc, now_ts)
-                        if (ov is not None and ov["mode"] == "heat") or (ov is None and (slots[fc]["on"] or boost_active)):
+                        fc_rm_h = self.schedule.get_room_for_device(fc)
+                        fc_rb_h = self.get_room_boost(fc_rm_h["id"] if fc_rm_h else None, now_ts)
+                        if (ov is not None and ov["mode"] == "heat") or (ov is None and (slots[fc]["on"] or boost_active or fc_rb_h is not None)):
                             any_hydronic_demand = True
                             break
                 elif enabled_circuits or has_a2w or has_gas:
@@ -2872,8 +2992,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             if ov["mode"] == "heat" and self._eval_hysteresis(d, ov["temp"], d_room_t, mode="heat", commit=False):
                                 demand = True
                                 break
+                        elif (d_room_b := self.schedule.get_room_for_device(d)) and (d_rb_b := self.get_room_boost(d_room_b["id"], now_ts)):
+                            b_t = min(30.0, round((slots[d]["temp"] + abs(d_rb_b["delta"])) * 2) / 2)
+                            if self._eval_hysteresis(d, b_t, d_room_t, mode="heat", commit=False):
+                                demand = True
+                                break
                         elif boost_active:
-                            b_t = round((slots[d]["temp"] + self._boost_delta) * 2) / 2
+                            b_t = min(30.0, round((slots[d]["temp"] + abs(self._boost_delta)) * 2) / 2)
                             if self._eval_hysteresis(d, b_t, d_room_t, mode="heat", commit=False):
                                 demand = True
                                 break
@@ -2900,7 +3025,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                                     (not self._window_paused.get(fc, False))
                                     and (
                                         ((ov := self._get_effective_override(fc, now_ts)[0]) is not None and ov["mode"] == "heat")
-                                        or (ov is None and (slots[fc]["on"] or boost_active))
+                                        or (ov is None and (slots[fc]["on"] or boost_active or bool((fc_rm_p := self.schedule.get_room_for_device(fc)) and self.get_room_boost(fc_rm_p["id"], now_ts))))
                                     )
                                     for fc in fancoils
                                 )
@@ -3055,8 +3180,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             restore_key = f"fc_manual:{ov['set_at']}:{ov['mode']}:{dev_sp}"
                             await self._apply_climate(fc, ov["mode"], dev_sp, restore_key, force=just_became_ready, respect_cooling=False)
                             fc_heating_this_cycle = ov["mode"] == "heat"
-                    elif boost_active:
-                        room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
+                    elif (fc_room_rb := self.get_room_boost(room["id"] if room else None, now_ts)) is not None or boost_active:
+                        heat_add = abs(fc_room_rb["delta"]) if fc_room_rb is not None else abs(self._boost_delta)
+                        room_target_used = min(30.0, round((slot["temp"] + heat_add) * 2) / 2)
                         fc_room_t = frost_info.get(fc, {}).get("temp")
                         if not self._eval_hysteresis(fc, room_target_used, fc_room_t, mode="heat", commit=True):
                             await self._apply_climate(fc, "off", None, f"fc_hyst_sat:boost:{room_target_used}", force=just_became_ready, respect_cooling=False)
@@ -3207,7 +3333,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     cmd_key = "ac_window_off"
                 elif not normal_heating_allowed:
                     continue
-                elif fc_active_in_same_room and not (boost_active and boost_dual_source):
+                elif fc_active_in_same_room and not ((boost_active or (self.get_room_boost(room["id"] if room else None, now_ts) is not None)) and boost_dual_source):
                     # Alternative heat source (fancoil) IS actively heating this room -> AC can turn off cleanly
                     want_on = False
                     cmd_key = "ac_yield_to_room_fancoil"
@@ -3222,9 +3348,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         want_on = False
                         cmd_key = f"ac_room_ov_idle:{ac_mode_group}"
-                elif ac_mode_group == MODE_BOOST:
+                elif (ac_room_rb := self.get_room_boost(room["id"] if room else None, now_ts)) is not None or ac_mode_group == MODE_BOOST:
                     want_on = True
-                    room_target_used = round((slot["temp"] + self._boost_delta) * 2) / 2
+                    heat_add = abs(ac_room_rb["delta"]) if ac_room_rb is not None else abs(self._boost_delta)
+                    room_target_used = min(30.0, round((slot["temp"] + heat_add) * 2) / 2)
                     cmd_key = f"ac_boost:{room_target_used}"
                 elif ac_mode_group == MODE_PURE_PV:
                     if ac in allowed_pv_acs:
@@ -3510,6 +3637,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             }
 
         # Build rooms live dictionary (also powers virtual climate.py entities!)
+        boost_rem = max(0, int(round((self._boost_until - ts_now) / 60.0))) if self._boost_until > ts_now else 0
         rooms_live: dict[str, dict[str, Any]] = {}
         for room in self.schedule.get_rooms():
             rid = room["id"]
@@ -3582,6 +3710,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "manual_override_active": rov_active,
                 "manual_override_remaining_min": rov_rem,
                 "manual_override_source": rov.get("source") if rov_active else None,
+                "boost_active": bool((rb_live := self.get_room_boost(rid, ts_now)) or (boost_rem > 0)),
+                "room_boost_active": bool(rb_live),
+                "boost_remaining_min": (
+                    max(0, int(round((rb_live["until"] - ts_now) / 60.0)))
+                    if rb_live
+                    else (boost_rem if boost_rem > 0 else 0)
+                ),
+                "boost_delta": (
+                    rb_live["delta"]
+                    if rb_live
+                    else (self._boost_delta if boost_rem > 0 else None)
+                ),
             }
 
         active_ac_count = sum(
@@ -3601,7 +3741,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         )
         self._update_mode_statistics(runtime_mode, estimated_watts)
 
-        boost_rem = max(0, int(round((self._boost_until - ts_now) / 60.0))) if self._boost_until > ts_now else 0
         override_total = len(self._room_overrides) + len(self._manual_overrides)
 
         status = {
@@ -3611,6 +3750,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "dry_run_actions": list(self._dry_run_actions),
             "boost_active": boost_rem > 0,
             "boost_remaining_min": boost_rem,
+            "boost_delta": self._boost_delta if boost_rem > 0 else None,
+            "room_boost_count": sum(1 for r in rooms_live.values() if r.get("room_boost_active")),
             "fire_reminder_active": self._fire_reminder_active,
             "legacy_taken_over_count": sum(1 for v in self._legacy_automation_states.values() if v == "on"),
             "subsystems": dict(self.subsystems),

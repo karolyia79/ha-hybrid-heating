@@ -139,6 +139,7 @@ def ws_get_card_state(hass: HomeAssistant, connection: websocket_api.ActiveConne
         "version": VERSION,
         "panel_url": f"/{PANEL_URL_PATH}",
         "boost_delta_temp": float(coord.cfg.get(CONF_BOOST_DELTA_TEMP, DEFAULT_BOOST_DELTA_TEMP)),
+        "boost_cool_delta_temp": float(coord.cfg.get(CONF_BOOST_COOL_DELTA_TEMP, DEFAULT_BOOST_COOL_DELTA_TEMP)),
         "override_min_temp": float(coord.cfg.get(CONF_OVERRIDE_MIN_TEMP, DEFAULT_OVERRIDE_MIN_TEMP)),
         "override_max_temp": float(coord.cfg.get(CONF_OVERRIDE_MAX_TEMP, DEFAULT_OVERRIDE_MAX_TEMP)),
         "schedule_templates": coord.schedule.get_template_select_options(),
@@ -241,6 +242,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_FROST_TEMP: (16.0, 22.0),
         CONF_SUMMER_CUTOFF: (12.0, 28.0),
         CONF_BOOST_DELTA_TEMP: (0.5, 5.0),
+        CONF_BOOST_COOL_DELTA_TEMP: (0.5, 5.0),
         CONF_FIRE_REMINDER_BUFFER_TEMP: (35.0, 65.0),
         CONF_SOLAR_THERMAL_START_DELTA: (2.0, 20.0),
         CONF_SOLAR_THERMAL_STOP_DELTA: (0.5, 10.0),
@@ -368,6 +370,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "set_season_profile",
         "start_boost",
         "cancel_boost",
+        "start_room_boost",
+        "cancel_room_boost",
         "clear_decision_log",
         "reset_dynamic_calibration",
         "learning_start",
@@ -455,9 +459,35 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         )
         await coord._async_persist_runtime()
     elif act == "start_boost":
-        coord.activate_boost()
+        is_cool = bool(
+            (coord.data or {}).get("cooling_mode_active", False)
+            or coord.control_mode == CONTROL_MODE_COOL
+            or coord.schedule.active_season == "summer"
+        )
+        coord.activate_boost(cooling=is_cool)
+        await coord._async_persist_runtime()
     elif act == "cancel_boost":
         coord.cancel_boost()
+        await coord._async_persist_runtime()
+    elif act == "start_room_boost":
+        rid = msg.get("room_id")
+        if not rid:
+            connection.send_error(msg["id"], "invalid_format", "room_id is required")
+            return
+        is_cool = bool(
+            (coord.data or {}).get("cooling_mode_active", False)
+            or coord.control_mode == CONTROL_MODE_COOL
+            or coord.schedule.active_season == "summer"
+        )
+        coord.activate_room_boost(rid, cooling=is_cool)
+        await coord._async_persist_runtime()
+    elif act == "cancel_room_boost":
+        rid = msg.get("room_id")
+        if not rid:
+            connection.send_error(msg["id"], "invalid_format", "room_id is required")
+            return
+        coord.cancel_room_boost(rid)
+        await coord._async_persist_runtime()
     elif act == "clear_decision_log":
         coord.clear_decision_log()
     elif act == "reset_dynamic_calibration":

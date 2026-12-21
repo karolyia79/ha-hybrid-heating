@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.8.3"
+VERSION = "1.8.4"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -163,6 +163,7 @@ CONF_NIGHT_FAN_MODE = "night_fan_mode"
 CONF_DAY_FAN_MODE = "day_fan_mode"
 CONF_BOOST_MINUTES = "boost_minutes"
 CONF_BOOST_DELTA_TEMP = "boost_delta_temp"
+CONF_BOOST_COOL_DELTA_TEMP = "boost_cool_delta_temp"
 CONF_BOOST_DUAL_SOURCE = "boost_dual_source"
 CONF_FIRE_REMINDER_ENABLED = "fire_reminder_enabled"
 CONF_FIRE_REMINDER_BUFFER_TEMP = "fire_reminder_buffer_temp"
@@ -212,6 +213,7 @@ DEFAULT_DYNAMIC_AC_CALIB_MODE = CALIB_MODE_PERSIST
 DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN = 5
 DEFAULT_BOOST_MINUTES = 60
 DEFAULT_BOOST_DELTA_TEMP = 2.0
+DEFAULT_BOOST_COOL_DELTA_TEMP = 1.0
 DEFAULT_BOOST_DUAL_SOURCE = True
 DEFAULT_FIRE_REMINDER_BUFFER_TEMP = 45.0
 DEFAULT_FIRE_REMINDER_START_HOUR = 7
@@ -334,6 +336,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.8.4",
+            "title_hu": "Helyiségenkénti Boost, nyári hűtés-boost (-1 °C) és kártyás/paneles vezérlés",
+            "title_en": "Per-Room Boost, Summer Cooling Boost (-1 °C) & Card/Panel Controls",
+            "changes_hu": [
+                "Helyiségenkénti Boost: a globális Boost mellett bármelyik szoba önállóan is boostolható és leállítható a Dashboard kártyáról és a Hibrid Fűtés panel Élő állapot füléről is, anélkül hogy a többi helyiséget megemelné.",
+                "Nyári / hűtéses Boost eltolás: hűtési üzemmódban a Boost (globális és szobai egyaránt) hűtő irányba tolja a célhőfokot (alapértelmezett: -1,0 °C, fűtésnél: +2,0 °C — mindkettő külön állítható a Beállításokban).",
+                "A szobai Boost tiszteletben tartja a kétforrásos Boost beállítást, a vizes körök igényét, a klímákat és a fancoilokat is, valamint HA újraindítás után is megmarad a lejáratáig.",
+                "Javítva a kártyán a boost_heating üzemmód feliratának megjelenítése."
+            ],
+            "changes_en": [
+                "Per-room Boost: alongside global Boost, individual rooms can now be boosted and cancelled independently from both the Dashboard Card and the sidebar panel Live Status tab without affecting other rooms.",
+                "Summer / Cooling Boost delta: in cooling mode, both global and per-room Boost shift targets downward (default: -1.0 °C; heating default: +2.0 °C — both configurable in Settings).",
+                "Per-room Boost works across fancoils, ACs, dual-source boost, and hydronic circuits, and persists across HA restarts until expiry.",
+                "Fixed boost_heating operating mode label display on the Dashboard Card."
+            ]
+        },
         {
             "version": "1.8.3",
             "title_hu": "Dashboard kártya: azonnali hőfok-csúszka, gyors −/+ léptetés és natív körtermosztát",

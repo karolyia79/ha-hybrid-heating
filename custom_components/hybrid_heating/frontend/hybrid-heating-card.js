@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.3) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.4) */
 
 (() => {
-  const CARD_VERSION = "1.8.3";
+  const CARD_VERSION = "1.8.4";
 
   const I18N = {
     hu: {
@@ -71,6 +71,7 @@
         sensor_fault: "Szenzorhiba",
         buffer_overheat: "Puffer túlmelegedés",
         boost: "Gyorsfűtés (Boost)",
+        boost_heating: "Gyorsfűtés (Boost)",
       },
       reasons: {
         pv_surplus: "PV többlet fedezi a klímákat",
@@ -178,6 +179,7 @@
         sensor_fault: "Sensor Fault",
         buffer_overheat: "Buffer Overheat",
         boost: "Boost Heating",
+        boost_heating: "Boost Heating",
       },
       reasons: {
         pv_surplus: "PV surplus covers AC load",
@@ -266,6 +268,7 @@
       case "cooling_a2w":
         return { accent: "#00acc1", bg: "rgba(0, 172, 193, 0.18)", icon: "❄" };
       case "boost":
+      case "boost_heating":
         return { accent: "#e53935", bg: "rgba(229, 57, 53, 0.18)", icon: "🚀" };
       case "buffer_overheat":
       case "frost_only":
@@ -519,6 +522,7 @@
             version: res.version,
             panel_url: "/hybrid-heating",
             boost_delta_temp: res.config?.boost_delta_temp ?? 2.0,
+            boost_cool_delta_temp: res.config?.boost_cool_delta_temp ?? 1.0,
             override_min_temp: res.config?.manual_override_min_temp ?? 16.0,
             override_max_temp: res.config?.manual_override_max_temp ?? 30.0,
             schedule_templates: ["__normal_schedule__", ...tplNames],
@@ -681,6 +685,8 @@
       const controlMode = st.control_mode || "automatic";
       const theme = modeTheme(mode);
       const boostDelta = this._payload.boost_delta_temp ?? 2.0;
+      const boostCoolDelta = this._payload.boost_cool_delta_temp ?? 1.0;
+      const isCoolingBoost = Boolean(st.cooling_mode_active || controlMode === "cooling" || (this._payload.active_season || st.season_profile) === "summer");
       const scheduleTemplates = Array.isArray(this._payload.schedule_templates) && this._payload.schedule_templates.length
         ? this._payload.schedule_templates
         : ["__normal_schedule__"];
@@ -928,6 +934,17 @@
             cursor: pointer; white-space: nowrap;
           }
           .act-pill.boost-on { background: #e53935; border-color: #e53935; color: #fff; }
+          .act-pill.boost-on.cool { background: #00acc1; border-color: #00acc1; color: #fff; }
+          .room-boost-btn {
+            display: inline-flex; align-items: center; gap: 3px;
+            padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+            border: 1px solid rgba(128,128,128,0.3);
+            background: rgba(128,128,128,0.14); color: var(--primary-text-color, #eee);
+            cursor: pointer; white-space: nowrap; transition: filter 0.12s ease;
+          }
+          .room-boost-btn:hover { filter: brightness(1.18); }
+          .room-boost-btn.on { background: #e53935; border-color: #e53935; color: #fff; }
+          .room-boost-btn.on.cool { background: #00acc1; border-color: #00acc1; color: #fff; }
           .act-pill.ov-clear { background: rgba(239,108,0,0.18); border-color: #ef6c00; color: #ffb74d; }
 
           .schedule-row {
@@ -1159,8 +1176,8 @@
                 <button type="button" class="seg-btn ${controlMode === "cooling" ? "active cool" : ""}" data-ctrl-mode="cooling">❄ ${esc(this._t("mode_cooling"))}</button>
                 <button type="button" class="seg-btn ${controlMode === "paused" ? "active pause" : ""}" data-ctrl-mode="paused">${esc(this._t("mode_paused"))}</button>
               </div>
-              <button type="button" class="act-pill ${st.boost_active ? "boost-on" : ""}" id="btn-boost">
-                🚀 ${st.boost_active ? esc(this._t("boost_active", { min: st.boost_remaining_min || 0 })) : `${esc(this._t("boost_btn"))} +${boostDelta}°`}
+              <button type="button" class="act-pill ${st.boost_active ? `boost-on ${isCoolingBoost ? "cool" : ""}` : ""}" id="btn-boost">
+                🚀 ${st.boost_active ? esc(this._t("boost_active", { min: st.boost_remaining_min || 0 })) : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
               </button>
               ${(st.manual_override_count || 0) > 0 ? `
                 <button type="button" class="act-pill ov-clear" id="btn-clear-all-ov">
@@ -1226,6 +1243,11 @@
                     <div class="room-meta">
                       ${srcChip}
                       ${rm.mirror_mode === "follow_active" && (rm.hybrid_mirror_thermostats || []).length ? `<span class="src-chip hybrid">⇄ ${esc(this._t("hybrid_short"))}</span>` : ""}
+                      <button type="button" class="room-boost-btn ${rm.room_boost_active ? `on ${(rm.boost_delta ?? 0) < 0 || isCoolingBoost ? "cool" : ""}` : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
+                        🚀 ${rm.room_boost_active
+                          ? `${(rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)) > 0 ? "+" : ""}${rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)}° · ${rm.boost_remaining_min || 0}${esc(this._t("min_short"))} ×`
+                          : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
+                      </button>
                       ${rm.manual_override_active ? `
                         <button type="button" class="ov-chip" data-clr-room-ov="${esc(rm.id)}">
                           ${esc(this._t("manual_short"))} · ${rm.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
@@ -1303,6 +1325,13 @@
       r.querySelectorAll("[data-season-val]").forEach((btn) =>
         btn.addEventListener("click", () => {
           this._callAction("set_season_profile", { season: btn.dataset.seasonVal });
+        })
+      );
+      r.querySelectorAll("[data-room-boost]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const rid = btn.dataset.roomBoost;
+          const isOn = btn.dataset.roomBoostOn === "1";
+          this._callAction(isOn ? "cancel_room_boost" : "start_room_boost", { room_id: rid });
         })
       );
       r.querySelectorAll("[data-clr-room-ov]").forEach((btn) =>

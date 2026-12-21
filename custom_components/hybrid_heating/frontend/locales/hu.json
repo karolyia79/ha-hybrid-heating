@@ -52,7 +52,10 @@
     "mode_auto": "Auto",
     "mode_comfort": "Komfort",
     "mode_cooling": "Hűtés",
-    "reset_dynamic_calib": "Tanult klímakalibráció nullázása"
+    "reset_dynamic_calib": "Tanult klímakalibráció nullázása",
+    "boost_start_cool": "Boost (−{delta} °C)",
+    "room_boost_start": "🚀 Boost ({delta})",
+    "room_boost_cancel": "🚀 Boost {delta} · {min}p ×"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -396,7 +399,9 @@
     "learning_started": "Öntanuló rögzítés elindítva!",
     "learning_stopped": "Rögzítés leállítva. Megnézheted az előnézetet és alkalmazhatod.",
     "learning_applied": "Tanult órarend alkalmazva ({slots} órasáv)!",
-    "learning_discarded": "Rögzített tanuló adatok elvetve."
+    "learning_discarded": "Rögzített tanuló adatok elvetve.",
+    "room_boost_started": "Helyiség Boost elindítva",
+    "room_boost_cancelled": "Helyiség Boost leállítva"
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -543,7 +548,8 @@
     "calib_mode_session": "Csak futásidőben (klímaindulások között megmarad, HA újraindításkor 0 °C)",
     "calib_mode_reset_on_start": "Minden klímainduláskor újrakalibrál (leálláskor 0 °C-ra áll vissza)",
     "dynamic_ac_calib_interval_min": "Kalibráció mintavételezési sűrűsége (perc)",
-    "dynamic_ac_calib_hint": "Klímafűtés közben N percenként összehasonlítja a szobahőmérőt a céllal; ha az eltérés nagyobb 0,6 °C-nál, ±0,5 °C-kal finomítja a dinamikus eltolást (max ±3,0 °C)."
+    "dynamic_ac_calib_hint": "Klímafűtés közben N percenként összehasonlítja a szobahőmérőt a céllal; ha az eltérés nagyobb 0,6 °C-nál, ±0,5 °C-kal finomítja a dinamikus eltolást (max ±3,0 °C).",
+    "boost_cool_delta_temp": "Nyári / hűtési Boost eltolás (− °C)"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -593,7 +599,9 @@
     "override_rejected_range": "Tartományon kívüli kézi tekerés elutasítva: {entity} ({temp}°C; engedélyezett: {min}–{max}°C)",
     "dynamic_calib_reset": "Dinamikus klímakalibráció nullázva (0,0 °C)",
     "schedule_template_selected": "Aktív fűtési órarend módosítva: {template}",
-    "season_profile_changed": "Szezonális órarend módosítva: {season}"
+    "season_profile_changed": "Szezonális órarend módosítva: {season}",
+    "room_boost_started": "Helyiség Boost indítva: {room} ({delta}, {min}p)",
+    "room_boost_ended": "Helyiség Boost leállítva: {room}"
   },
   "release": {
     "title": "Verzió és kiadási információk",

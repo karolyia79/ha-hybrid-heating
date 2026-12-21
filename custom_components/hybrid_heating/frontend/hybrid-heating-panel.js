@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.8.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.8.4) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.8.3";
+    return this._data?.version || this._panel?.config?.version || "1.8.4";
   }
 
   _hasActiveInputFocus() {
@@ -505,6 +505,10 @@ class HybridHeatingPanel extends HTMLElement {
         this._showToast(this.t("toasts.boost_started"));
       } else if (action === "cancel_boost") {
         this._showToast(this.t("toasts.boost_cancelled"));
+      } else if (action === "start_room_boost") {
+        this._showToast(this.t("toasts.room_boost_started"));
+      } else if (action === "cancel_room_boost") {
+        this._showToast(this.t("toasts.room_boost_cancelled"));
       } else {
         this._showToast(this.t("toasts.action_done"));
       }
@@ -745,6 +749,8 @@ class HybridHeatingPanel extends HTMLElement {
     const cfg = this._data?.config || {};
     const modeLabel = status.mode ? this.t(`modes.${status.mode}`) : this.t("loading");
     const boostDelta = cfg.boost_delta_temp ?? 2.0;
+    const boostCoolDelta = cfg.boost_cool_delta_temp ?? 1.0;
+    const isCoolBoostNow = Boolean(status.cooling_mode_active || status.control_mode === "cooling" || status.season_profile === "summer");
     const ver = this._versionTag();
     const learningActive = Boolean(status.learning?.active);
 
@@ -948,7 +954,9 @@ class HybridHeatingPanel extends HTMLElement {
             <button class="btn ${status.boost_active ? "btn-warn" : "btn-primary"}" id="btn-boost">
               ${esc(status.boost_active
                 ? this.t("buttons.boost_cancel", { min: status.boost_remaining_min })
-                : this.t("buttons.boost_start", { delta: boostDelta }))}
+                : (isCoolBoostNow
+                    ? this.t("buttons.boost_start_cool", { delta: boostCoolDelta })
+                    : this.t("buttons.boost_start", { delta: boostDelta })))}
             </button>
           ` : ""}
           <button class="btn ${status.auto_away_enabled ? "btn-primary" : ""}" id="btn-toggle-away">
@@ -1208,10 +1216,23 @@ class HybridHeatingPanel extends HTMLElement {
                         : ((rm.wall_thermostats || []).map((w) => `<code>${esc(w)}</code>`).join("<br>") || "—")
                     }</td>
                     <td>
-                      ${rm.manual_override_active ? `
-                        <span class="badge badge-purple">${esc(this.t("live.prot_room_override", { min: rm.manual_override_remaining_min }))}</span>
-                        <button class="btn btn-sm" style="margin-left:4px" data-clear-room-ov="${esc(rm.id)}">${esc(this.t("buttons.clear_override"))}</button>
-                      ` : esc(this.t("normal"))}
+                      <div class="row" style="gap:6px">
+                        ${(() => {
+                          const cfgB = this._data?.config || {};
+                          const bHeat = cfgB.boost_delta_temp ?? 2.0;
+                          const bCool = cfgB.boost_cool_delta_temp ?? 1.0;
+                          const coolNow = Boolean(status.cooling_mode_active || status.control_mode === "cooling" || status.season_profile === "summer");
+                          const dVal = rm.boost_delta ?? (coolNow ? -bCool : bHeat);
+                          const dLbl = rm.room_boost_active
+                            ? `${dVal > 0 ? "+" : ""}${dVal}°C`
+                            : (coolNow ? `−${bCool}°C` : `+${bHeat}°C`);
+                          return `<button class="btn btn-sm ${rm.room_boost_active ? "btn-warn" : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">${esc(rm.room_boost_active ? this.t("buttons.room_boost_cancel", { delta: dLbl, min: rm.boost_remaining_min || 0 }) : this.t("buttons.room_boost_start", { delta: dLbl }))}</button>`;
+                        })()}
+                        ${rm.manual_override_active ? `
+                          <span class="badge badge-purple">${esc(this.t("live.prot_room_override", { min: rm.manual_override_remaining_min }))}</span>
+                          <button class="btn btn-sm" data-clear-room-ov="${esc(rm.id)}">${esc(this.t("buttons.clear_override"))}</button>
+                        ` : ""}
+                      </div>
                     </td>
                   </tr>
                 `).join("")}
@@ -2371,6 +2392,7 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="grid-form">
         ${numField("boost_minutes", 60, 10, 240, 10)}
         ${numField("boost_delta_temp", 2.0, 0.5, 5.0, 0.5)}
+        ${numField("boost_cool_delta_temp", 1.0, 0.5, 5.0, 0.5)}
         ${hasBuffer ? numField("fire_reminder_buffer_temp", 45.0, 35.0, 65.0, 1.0) : ""}
         ${hasBuffer && adv ? numField("fire_reminder_start_hour", 7, 0, 23, 1) : ""}
         ${hasBuffer && adv ? numField("fire_reminder_end_hour", 22, 0, 23, 1) : ""}
@@ -2573,6 +2595,13 @@ class HybridHeatingPanel extends HTMLElement {
 
     r.querySelectorAll("[data-clear-ov]").forEach((b) =>
       b.addEventListener("click", () => this._runAction("clear_manual_override", { entity_id: b.dataset.clearOv }))
+    );
+    r.querySelectorAll("[data-room-boost]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const rid = b.dataset.roomBoost;
+        const isOn = b.dataset.roomBoostOn === "1";
+        this._runAction(isOn ? "cancel_room_boost" : "start_room_boost", { room_id: rid });
+      })
     );
     r.querySelectorAll("[data-clear-room-ov]").forEach((b) =>
       b.addEventListener("click", () => this._runAction("clear_room_override", { room_id: b.dataset.clearRoomOv }))
