@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.2) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.3) */
 
 (() => {
-  const CARD_VERSION = "1.8.2";
+  const CARD_VERSION = "1.8.3";
 
   const I18N = {
     hu: {
@@ -49,6 +49,7 @@
       active: "Aktív",
       idle: "Készenlét",
       min_short: "p",
+      open_dial_tip: "Koppints a körtermosztát megnyitásához",
       modes: {
         pure_pv: "Tiszta Napelem (PV)",
         battery_ac: "Akkumulátoros klíma",
@@ -104,7 +105,8 @@
         show_controls: "Üzemmódváltó és Boost sáv megjelenítése",
         show_schedule_selector: "Aktív fűtési órarend (sablon) és évszak választó",
         show_telemetry: "Puffer, napelem, akku és hőmérséklet csempék",
-        show_rooms: "Helyiségek élő hőfok-vezérlése (− / +)",
+        show_rooms: "Helyiségek élő hőfok-vezérlése",
+        show_sliders: "Hőmérséklet-csúszka megjelenítése a gombok alatt",
         show_standalone: "Szobához nem rendelt önálló eszközök",
         show_panel_link: "„Teljes vezérlő” ugrógomb a fejlécben",
       },
@@ -154,6 +156,7 @@
       active: "Active",
       idle: "Standby",
       min_short: "m",
+      open_dial_tip: "Tap to open circular thermostat dial",
       modes: {
         pure_pv: "Pure Solar PV",
         battery_ac: "Battery AC Heating",
@@ -209,7 +212,8 @@
         show_controls: "Show mode selector & Boost bar",
         show_schedule_selector: "Show active heating schedule (template) & season selector",
         show_telemetry: "Show buffer, solar PV, battery & temp tiles",
-        show_rooms: "Show interactive room cards (− / +)",
+        show_rooms: "Show interactive room cards",
+        show_sliders: "Show temperature slider under buttons",
         show_standalone: "Show unassigned standalone emitters",
         show_panel_link: "Show \"Full Panel\" button in header",
       },
@@ -234,6 +238,11 @@
     const num = Number(w);
     if (Math.abs(num) >= 1000) return `${(num / 1000).toFixed(2)} kW`;
     return `${Math.round(num)} W`;
+  }
+
+  function clampHalf(val, minV, maxV) {
+    const snapped = Math.round(Number(val) * 2) / 2;
+    return Math.min(maxV, Math.max(minV, snapped));
   }
 
   function modeTheme(mode) {
@@ -279,11 +288,16 @@
       this._config = {};
       this._payload = null;
       this._error = "";
-      this._busy = false;
       this._pollTimer = null;
       this._lastEntitySig = "";
       this._pendingTargets = {};
       this._debounceTimers = {};
+      this._inFlightTargets = {};
+      this._commitSeq = {};
+      this._draggingKey = null;
+      this._holdTimeout = null;
+      this._holdInterval = null;
+      this._deferredFetch = false;
     }
 
     static getConfigElement() {
@@ -298,6 +312,7 @@
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
+        show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
       };
@@ -311,6 +326,7 @@
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
+        show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
         ...(config || {}),
@@ -327,10 +343,18 @@
     getGridOptions() {
       return {
         columns: 12,
-        min_columns: this._config.compact ? 6 : 6,
+        min_columns: 6,
         rows: "auto",
         min_rows: 3,
       };
+    }
+
+    _isInteracting() {
+      return Boolean(
+        this._draggingKey
+        || Object.keys(this._debounceTimers).length > 0
+        || Object.keys(this._inFlightTargets).length > 0
+      );
     }
 
     set hass(hass) {
@@ -338,7 +362,6 @@
       this._hass = hass;
       if (!hass) return;
 
-      // Detect state changes on our own Hybrid Heating entities for instant reactivity
       let sig = "";
       for (const [eid, st] of Object.entries(hass.states || {})) {
         if (eid.includes("hybrid_heating") && (eid.startsWith("sensor.") || eid.startsWith("select.") || eid.startsWith("switch."))) {
@@ -351,7 +374,11 @@
         this._fetchState();
       } else if (sig && sig !== this._lastEntitySig) {
         this._lastEntitySig = sig;
-        this._fetchState();
+        if (this._isInteracting()) {
+          this._deferredFetch = true;
+        } else {
+          this._fetchState();
+        }
       }
     }
 
@@ -361,7 +388,7 @@
         this._fetchState();
       }
       this._pollTimer = setInterval(() => {
-        if (this._hass && !document.hidden && Object.keys(this._debounceTimers).length === 0) {
+        if (this._hass && !document.hidden && !this._isInteracting()) {
           this._fetchState();
         }
       }, 10000);
@@ -372,10 +399,22 @@
         clearInterval(this._pollTimer);
         this._pollTimer = null;
       }
+      this._stopHold();
       for (const t of Object.values(this._debounceTimers)) {
         clearTimeout(t);
       }
       this._debounceTimers = {};
+    }
+
+    _stopHold() {
+      if (this._holdTimeout) {
+        clearTimeout(this._holdTimeout);
+        this._holdTimeout = null;
+      }
+      if (this._holdInterval) {
+        clearInterval(this._holdInterval);
+        this._holdInterval = null;
+      }
     }
 
     _lang() {
@@ -400,6 +439,55 @@
       return String(val).replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
     }
 
+    _getTempBounds(currentVal) {
+      const cfgMin = Number(this._payload?.override_min_temp);
+      const cfgMax = Number(this._payload?.override_max_temp);
+      let minT = Number.isFinite(cfgMin) ? cfgMin : 16.0;
+      let maxT = Number.isFinite(cfgMax) ? cfgMax : 28.0;
+      if (maxT <= minT + 1.0) {
+        minT = 16.0;
+        maxT = 28.0;
+      }
+      const cur = Number(currentVal);
+      if (Number.isFinite(cur)) {
+        minT = Math.min(minT, Math.floor(cur));
+        maxT = Math.max(maxT, Math.ceil(cur));
+      }
+      return { minT: Math.max(16.0, minT), maxT: Math.min(30.0, maxT) };
+    }
+
+    _getCurrentTarget(scope, id) {
+      const key = `${scope}:${id}`;
+      if (this._pendingTargets[key] !== undefined) {
+        return this._pendingTargets[key];
+      }
+      if (scope === "room") {
+        const rm = this._payload?.status?.rooms?.[id];
+        return rm?.effective_target ?? 21.0;
+      }
+      const d = this._payload?.status?.devices?.[id];
+      return d?.manual_override_temp ?? d?.target_temp ?? d?.schedule_temp ?? 21.0;
+    }
+
+    _findClimateEntityForDial(scope, id) {
+      if (scope === "device") return id;
+      for (const [eid, st] of Object.entries(this._hass?.states || {})) {
+        if (eid.startsWith("climate.") && st.attributes?.room_id === id) {
+          return eid;
+        }
+      }
+      return null;
+    }
+
+    _openMoreInfo(entityId) {
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", {
+        detail: { entityId },
+        bubbles: true,
+        composed: true,
+      }));
+    }
+
     async _fetchState() {
       if (!this._hass) return;
       try {
@@ -407,16 +495,23 @@
           type: "hybrid_heating/get_card_state",
           ...(this._config.entry_id ? { entry_id: this._config.entry_id } : {}),
         });
+        if (this._isInteracting()) {
+          this._deferredFetch = true;
+          return;
+        }
         this._payload = res;
         this._error = "";
         this._render();
       } catch (err) {
-        // Fallback to get_state if older backend briefly cached
         try {
           const res = await this._hass.callWS({
             type: "hybrid_heating/get_state",
             ...(this._config.entry_id ? { entry_id: this._config.entry_id } : {}),
           });
+          if (this._isInteracting()) {
+            this._deferredFetch = true;
+            return;
+          }
           const tplMap = res.schedule?.templates || {};
           const tplNames = Object.values(tplMap).map((t) => t?.name).filter(Boolean);
           this._payload = {
@@ -440,10 +535,8 @@
       }
     }
 
-    async _callAction(action, extra = {}) {
-      if (!this._hass) return;
-      this._busy = true;
-      this._render();
+    async _callAction(action, extra = {}, { silentRender = false } = {}) {
+      if (!this._hass) return null;
       try {
         const res = await this._hass.callWS({
           type: "hybrid_heating/action",
@@ -460,34 +553,102 @@
             ...(res.active_season ? { active_season: res.active_season } : {}),
           };
         }
+        if (!silentRender && !this._isInteracting()) {
+          this._render();
+        }
+        return res;
       } catch (err) {
         console.error("HybridHeatingCard action failed:", action, err);
-      } finally {
-        this._busy = false;
-        this._render();
+        if (!silentRender && !this._isInteracting()) {
+          this._render();
+        }
+        return null;
       }
     }
 
-    _stepTarget(scope, id, currentVal, delta) {
+    // Updates ONLY the affected target readout & slider in-place (ZERO innerHTML rebuild, 0ms tap latency!)
+    _updateTargetInPlace(scope, id, val, isPending) {
       const key = `${scope}:${id}`;
-      const base = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : Number(currentVal || 21.0);
-      const next = Math.min(30.0, Math.max(16.0, Math.round((base + delta) * 2) / 2));
-      this._pendingTargets[key] = next;
-      this._render();
+      const r = this.shadowRoot;
+      if (!r) return;
+      const valEl = r.querySelector(`[data-val-key="${CSS.escape(key)}"]`);
+      if (valEl) {
+        valEl.textContent = fmtTemp(val);
+        valEl.classList.toggle("pending", Boolean(isPending));
+      }
+      const sliderEl = r.querySelector(`[data-slider-key="${CSS.escape(key)}"]`);
+      if (sliderEl) {
+        const minV = parseFloat(sliderEl.min) || 16.0;
+        const maxV = parseFloat(sliderEl.max) || 28.0;
+        if (val < minV) sliderEl.min = String(Math.floor(val));
+        if (val > maxV) sliderEl.max = String(Math.ceil(val));
+        sliderEl.value = String(val);
+        const effMin = parseFloat(sliderEl.min);
+        const effMax = parseFloat(sliderEl.max);
+        const pct = effMax > effMin ? Math.max(0, Math.min(100, ((val - effMin) / (effMax - effMin)) * 100)) : 50;
+        sliderEl.style.setProperty("--pct", `${pct}%`);
+        sliderEl.classList.toggle("pending", Boolean(isPending));
+      }
+    }
+
+    async _commitTarget(scope, id, commitVal, seq) {
+      const key = `${scope}:${id}`;
+      this._inFlightTargets[key] = seq;
+      try {
+        if (scope === "room") {
+          await this._callAction("set_room_override", { room_id: id, temp: commitVal }, { silentRender: true });
+        } else {
+          await this._callAction("set_device_override", { entity_id: id, temp: commitVal }, { silentRender: true });
+        }
+      } finally {
+        // Only clear pending & re-render if NO newer tap/drag happened while this request was in flight!
+        if (this._commitSeq[key] === seq) {
+          delete this._inFlightTargets[key];
+          if (!this._debounceTimers[key] && this._draggingKey !== key) {
+            delete this._pendingTargets[key];
+          }
+        }
+        if (!this._isInteracting()) {
+          if (this._deferredFetch) {
+            this._deferredFetch = false;
+            this._fetchState();
+          } else {
+            this._render();
+          }
+        }
+      }
+    }
+
+    _scheduleCommit(scope, id, nextVal, delayMs) {
+      const key = `${scope}:${id}`;
+      const seq = (this._commitSeq[key] || 0) + 1;
+      this._commitSeq[key] = seq;
+      this._pendingTargets[key] = nextVal;
+      this._updateTargetInPlace(scope, id, nextVal, true);
 
       if (this._debounceTimers[key]) {
         clearTimeout(this._debounceTimers[key]);
-      }
-      this._debounceTimers[key] = setTimeout(async () => {
         delete this._debounceTimers[key];
-        const commitVal = this._pendingTargets[key];
-        delete this._pendingTargets[key];
-        if (scope === "room") {
-          await this._callAction("set_room_override", { room_id: id, temp: commitVal });
-        } else {
-          await this._callAction("set_device_override", { entity_id: id, temp: commitVal });
-        }
-      }, 450);
+      }
+
+      if (delayMs <= 0) {
+        this._commitTarget(scope, id, nextVal, seq);
+      } else {
+        this._debounceTimers[key] = setTimeout(() => {
+          delete this._debounceTimers[key];
+          if (this._commitSeq[key] === seq) {
+            this._commitTarget(scope, id, this._pendingTargets[key], seq);
+          }
+        }, delayMs);
+      }
+    }
+
+    _stepTarget(scope, id, delta) {
+      const cur = this._getCurrentTarget(scope, id);
+      const { minT, maxT } = this._getTempBounds(cur);
+      const next = clampHalf(cur + delta, minT, maxT);
+      // 650ms debounce batches rapid 4x–8x taps cleanly into ONE backend request without DOM rebuild!
+      this._scheduleCommit(scope, id, next, 650);
     }
 
     _navigatePanel() {
@@ -500,6 +661,7 @@
       const root = this.shadowRoot;
       const cfg = this._config || {};
       const compact = Boolean(cfg.compact);
+      const showSliders = cfg.show_sliders !== false;
       const title = (cfg.title && String(cfg.title).trim()) || this._t("title_default");
 
       if (!this._payload) {
@@ -534,7 +696,6 @@
         .filter(([eid, d]) => d.enabled && !roomDevIds.has(eid))
         .map(([eid, d]) => ({ entity_id: eid, ...d }));
 
-      // Alerts
       const alerts = [];
       if (st.dry_run) alerts.push({ cls: "warn", text: `🧪 ${this._t("dry_run")}` });
       if (st.sensor_fault) alerts.push({ cls: "err", text: `⚠ ${this._t("sensor_fault")}` });
@@ -543,7 +704,6 @@
       if (st.dew_point_guard_active) alerts.push({ cls: "info", text: `💧 ${this._t("dew_guard")}` });
       if (st.fire_reminder_active) alerts.push({ cls: "warn", text: `🪵 ${this._t("fire_reminder")}` });
 
-      // Telemetry tiles (adaptive to enabled subsystems!)
       const tiles = [];
       if (subs.has_buffer) {
         const trendIcon = st.buffer_trend === "rising" ? "↗" : st.buffer_trend === "cooling" ? "↘" : "→";
@@ -643,6 +803,42 @@
           accent: "#f9a825",
         });
       }
+
+      const renderTempControl = (scope, id, tgt, stateCls) => {
+        const key = `${scope}:${id}`;
+        const isPending = this._pendingTargets[key] !== undefined;
+        const { minT, maxT } = this._getTempBounds(tgt);
+        const pct = maxT > minT ? Math.max(0, Math.min(100, ((tgt - minT) / (maxT - minT)) * 100)) : 50;
+        const dialEntity = this._findClimateEntityForDial(scope, id);
+        const accent = stateCls === "cooling" ? "#00acc1" : stateCls === "heating" ? "#ef6c00" : "var(--primary-color, #03a9f4)";
+        return `
+          <div class="temp-ctrl">
+            <div class="stepper">
+              <button type="button" class="step-btn" data-step-scope="${scope}" data-step-id="${esc(id)}" data-step-delta="-0.5" aria-label="-0.5">−</button>
+              <button type="button" class="step-val-btn ${isPending ? "pending" : ""}" data-val-key="${esc(key)}" ${dialEntity ? `data-dial-entity="${esc(dialEntity)}" title="${esc(this._t("open_dial_tip"))}"` : ""}>${fmtTemp(tgt)}</button>
+              <button type="button" class="step-btn" data-step-scope="${scope}" data-step-id="${esc(id)}" data-step-delta="0.5" aria-label="+0.5">+</button>
+            </div>
+            ${showSliders ? `
+              <div class="slider-row">
+                <span class="slider-bound">${minT.toFixed(0)}°</span>
+                <input
+                  type="range"
+                  class="temp-slider ${isPending ? "pending" : ""}"
+                  data-slider-scope="${scope}"
+                  data-slider-id="${esc(id)}"
+                  data-slider-key="${esc(key)}"
+                  min="${minT}"
+                  max="${maxT}"
+                  step="0.5"
+                  value="${tgt}"
+                  style="--pct:${pct}%;--slider-accent:${accent}"
+                >
+                <span class="slider-bound">${maxT.toFixed(0)}°</span>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      };
 
       root.innerHTML = `
         <style>
@@ -810,7 +1006,7 @@
           }
           .rooms-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(${compact ? "195px" : "220px"}, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(${compact ? "205px" : "235px"}, 1fr));
             gap: 8px;
           }
           .room-tile {
@@ -846,37 +1042,86 @@
             background: rgba(239,108,0,0.24); color: #ffb74d; border: none; cursor: pointer;
           }
 
+          .temp-ctrl { display: flex; flex-direction: column; gap: 7px; width: 100%; }
           .stepper {
-            display: flex; align-items: center; justify-content: space-between;
+            display: flex; align-items: center; justify-content: space-between; gap: 4px;
             background: var(--ha-card-background, rgba(0,0,0,0.18));
             border: 1px solid var(--divider-color, rgba(128,128,128,0.22));
             border-radius: 10px; padding: 3px;
+            user-select: none; -webkit-user-select: none;
           }
           .step-btn {
-            width: 34px; height: 30px; border: none; border-radius: 8px;
+            width: 38px; height: 32px; border: none; border-radius: 8px;
             background: var(--secondary-background-color, rgba(128,128,128,0.16));
             color: var(--primary-text-color, #eee);
-            font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+            font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer;
             display: flex; align-items: center; justify-content: center;
+            touch-action: manipulation; user-select: none;
+            transition: background 0.1s ease, transform 0.08s ease;
           }
           .step-btn:hover { background: var(--primary-color, #03a9f4); color: #fff; }
-          .step-val { font-size: 15px; font-weight: 700; text-align: center; min-width: 60px; }
-          .step-val.pending { color: var(--primary-color, #03a9f4); }
+          .step-btn:active { transform: scale(0.93); }
+          .step-val-btn {
+            flex: 1; border: none; background: transparent; color: var(--primary-text-color, #eee);
+            font-size: 16px; font-weight: 700; text-align: center; padding: 4px 6px;
+            border-radius: 8px; cursor: pointer; transition: color 0.12s ease, background 0.12s ease;
+          }
+          .step-val-btn:hover { background: rgba(128,128,128,0.14); }
+          .step-val-btn.pending { color: var(--primary-color, #03a9f4); }
 
-          .standalone-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+          .slider-row {
+            display: flex; align-items: center; gap: 7px; padding: 0 2px;
+          }
+          .slider-bound {
+            font-size: 10px; font-weight: 600; color: var(--secondary-text-color, #999);
+            min-width: 20px; text-align: center; user-select: none;
+          }
+          .temp-slider {
+            -webkit-appearance: none; appearance: none;
+            flex: 1; height: 8px; border-radius: 999px; outline: none; cursor: pointer;
+            background: linear-gradient(
+              to right,
+              var(--slider-accent, #03a9f4) 0%,
+              var(--slider-accent, #03a9f4) var(--pct, 50%),
+              rgba(128,128,128,0.26) var(--pct, 50%),
+              rgba(128,128,128,0.26) 100%
+            );
+            touch-action: none;
+          }
+          .temp-slider.pending {
+            --slider-accent: var(--primary-color, #03a9f4);
+          }
+          .temp-slider::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 22px; height: 22px; border-radius: 50%;
+            background: #fff;
+            border: 3px solid var(--slider-accent, #03a9f4);
+            box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+            cursor: grab; transition: transform 0.1s ease;
+          }
+          .temp-slider::-webkit-slider-thumb:active {
+            cursor: grabbing; transform: scale(1.12);
+          }
+          .temp-slider::-moz-range-thumb {
+            width: 22px; height: 22px; border-radius: 50%;
+            background: #fff;
+            border: 3px solid var(--slider-accent, #03a9f4);
+            box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+            cursor: grab;
+          }
+
+          .standalone-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
           .standalone-row {
-            display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
-            padding: 8px 11px; border-radius: 10px;
+            display: flex; flex-direction: column; gap: 7px;
+            padding: 9px 11px; border-radius: 10px;
             background: var(--secondary-background-color, rgba(128,128,128,0.08));
             border: 1px solid var(--divider-color, rgba(128,128,128,0.18));
           }
           .standalone-row.heating { border-color: rgba(239, 108, 0, 0.5); }
           .standalone-row.cooling { border-color: rgba(0, 172, 193, 0.5); }
-          .standalone-left { display: flex; flex-direction: column; gap: 2px; min-width: 120px; }
-          .standalone-name { font-size: 13px; font-weight: 600; }
+          .standalone-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+          .standalone-name { font-size: 13px; font-weight: 700; }
           .standalone-sub { font-size: 11px; color: var(--secondary-text-color, #999); }
-          .standalone-right { display: flex; align-items: center; gap: 6px; }
-          .standalone-right .stepper { min-width: 132px; }
         </style>
 
         <ha-card>
@@ -961,8 +1206,7 @@
             <div class="rooms-grid">
               ${rooms.map((rm) => {
                 const key = `room:${rm.id}`;
-                const isPending = this._pendingTargets[key] !== undefined;
-                const tgt = isPending ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
+                const tgt = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
                 const stateCls = rm.active_heating ? "heating" : rm.active_cooling ? "cooling" : "";
                 const srcNames = (rm.active_heat_source_names || []).join(", ");
                 const srcChip = rm.active_heating
@@ -988,11 +1232,7 @@
                         </button>
                       ` : ""}
                     </div>
-                    <div class="stepper">
-                      <button type="button" class="step-btn" data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-cur="${tgt}" data-step-delta="-0.5">−</button>
-                      <span class="step-val ${isPending ? "pending" : ""}">${fmtTemp(tgt)}</span>
-                      <button type="button" class="step-btn" data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-cur="${tgt}" data-step-delta="0.5">+</button>
-                    </div>
+                    ${renderTempControl("room", rm.id, tgt, stateCls)}
                   </div>
                 `;
               }).join("")}
@@ -1004,33 +1244,28 @@
             <div class="standalone-list">
               ${standaloneDevs.map((d) => {
                 const key = `device:${d.entity_id}`;
-                const isPending = this._pendingTargets[key] !== undefined;
-                const tgt = isPending
+                const tgt = this._pendingTargets[key] !== undefined
                   ? this._pendingTargets[key]
                   : (d.manual_override_temp ?? d.target_temp ?? d.schedule_temp ?? 21.0);
                 const stateCls = d.active_heating ? "heating" : d.active_cooling ? "cooling" : "";
                 const icon = d.type === "ac" ? "❄" : "🔥";
                 return `
                   <div class="standalone-row ${stateCls}">
-                    <div class="standalone-left">
-                      <div class="standalone-name">${icon} ${esc(d.friendly_name || d.entity_id)}</div>
-                      <div class="standalone-sub">
-                        ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
-                        ${d.active_heating ? esc(this._t("heating")) : d.active_cooling ? esc(this._t("cooling")) : esc(this._t("standby"))}
+                    <div class="standalone-head">
+                      <div>
+                        <div class="standalone-name">${icon} ${esc(d.friendly_name || d.entity_id)}</div>
+                        <div class="standalone-sub">
+                          ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
+                          ${d.active_heating ? esc(this._t("heating")) : d.active_cooling ? esc(this._t("cooling")) : esc(this._t("standby"))}
+                        </div>
                       </div>
-                    </div>
-                    <div class="standalone-right">
                       ${d.manual_override_active ? `
                         <button type="button" class="ov-chip" data-clr-dev-ov="${esc(d.entity_id)}">
                           ${esc(this._t("manual_short"))} · ${d.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
                         </button>
                       ` : ""}
-                      <div class="stepper">
-                        <button type="button" class="step-btn" data-step-scope="device" data-step-id="${esc(d.entity_id)}" data-step-cur="${tgt}" data-step-delta="-0.5">−</button>
-                        <span class="step-val ${isPending ? "pending" : ""}">${fmtTemp(tgt)}</span>
-                        <button type="button" class="step-btn" data-step-scope="device" data-step-id="${esc(d.entity_id)}" data-step-cur="${tgt}" data-step-delta="0.5">+</button>
-                      </div>
                     </div>
+                    ${renderTempControl("device", d.entity_id, tgt, stateCls)}
                   </div>
                 `;
               }).join("")}
@@ -1072,24 +1307,90 @@
       );
       r.querySelectorAll("[data-clr-room-ov]").forEach((btn) =>
         btn.addEventListener("click", () => {
-          this._callAction("clear_room_override", { room_id: btn.dataset.clrRoomOv });
+          const rid = btn.dataset.clrRoomOv;
+          const key = `room:${rid}`;
+          if (this._debounceTimers[key]) {
+            clearTimeout(this._debounceTimers[key]);
+            delete this._debounceTimers[key];
+          }
+          delete this._pendingTargets[key];
+          this._callAction("clear_room_override", { room_id: rid });
         })
       );
       r.querySelectorAll("[data-clr-dev-ov]").forEach((btn) =>
         btn.addEventListener("click", () => {
-          this._callAction("clear_manual_override", { entity_id: btn.dataset.clrDevOv });
+          const eid = btn.dataset.clrDevOv;
+          const key = `device:${eid}`;
+          if (this._debounceTimers[key]) {
+            clearTimeout(this._debounceTimers[key]);
+            delete this._debounceTimers[key];
+          }
+          delete this._pendingTargets[key];
+          this._callAction("clear_manual_override", { entity_id: eid });
         })
       );
-      r.querySelectorAll("[data-step-scope]").forEach((btn) =>
+
+      // Tap target temperature value -> open native HA circular thermostat dial (more-info)
+      r.querySelectorAll("[data-dial-entity]").forEach((btn) =>
         btn.addEventListener("click", () => {
-          this._stepTarget(
-            btn.dataset.stepScope,
-            btn.dataset.stepId,
-            parseFloat(btn.dataset.stepCur),
-            parseFloat(btn.dataset.stepDelta)
-          );
+          this._openMoreInfo(btn.dataset.dialEntity);
         })
       );
+
+      // Fast, zero-DOM-rebuild -/+ buttons with press-and-hold auto-repeat
+      r.querySelectorAll("[data-step-scope]").forEach((btn) => {
+        const scope = btn.dataset.stepScope;
+        const id = btn.dataset.stepId;
+        const delta = parseFloat(btn.dataset.stepDelta);
+
+        const triggerStep = () => this._stepTarget(scope, id, delta);
+
+        btn.addEventListener("pointerdown", (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          e.preventDefault();
+          this._stopHold();
+          triggerStep();
+          this._holdTimeout = setTimeout(() => {
+            this._holdInterval = setInterval(triggerStep, 140);
+          }, 380);
+        });
+        btn.addEventListener("pointerup", () => this._stopHold());
+        btn.addEventListener("pointercancel", () => this._stopHold());
+        btn.addEventListener("pointerleave", () => this._stopHold());
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            triggerStep();
+          }
+        });
+      });
+
+      // Smooth temperature slider: live 0ms visual preview while dragging, immediate commit on release
+      r.querySelectorAll("[data-slider-scope]").forEach((slider) => {
+        const scope = slider.dataset.sliderScope;
+        const id = slider.dataset.sliderId;
+        const key = slider.dataset.sliderKey;
+
+        slider.addEventListener("pointerdown", () => {
+          this._draggingKey = key;
+        });
+        slider.addEventListener("input", (e) => {
+          const val = parseFloat(e.target.value);
+          if (Number.isNaN(val)) return;
+          this._draggingKey = key;
+          this._pendingTargets[key] = val;
+          this._updateTargetInPlace(scope, id, val, true);
+        });
+        slider.addEventListener("change", (e) => {
+          const val = parseFloat(e.target.value);
+          if (this._draggingKey === key) this._draggingKey = null;
+          if (Number.isNaN(val)) return;
+          this._scheduleCommit(scope, id, val, 0);
+        });
+        slider.addEventListener("pointercancel", () => {
+          if (this._draggingKey === key) this._draggingKey = null;
+        });
+      });
     }
   }
 
@@ -1114,6 +1415,7 @@
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
+        show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
         ...(config || {}),
@@ -1144,6 +1446,7 @@
         ["show_schedule_selector", true],
         ["show_telemetry", true],
         ["show_rooms", true],
+        ["show_sliders", true],
         ["show_standalone", true],
         ["show_panel_link", true],
       ];
@@ -1196,7 +1499,7 @@
     window.customCards.push({
       type: "hybrid-heating-card",
       name: "Hybrid Heating Controller",
-      description: "Live hybrid heating & cooling dashboard card with room steppers, buffer/PV/battery telemetry, mode pills & Boost.",
+      description: "Live hybrid heating & cooling dashboard card with smooth temperature sliders, fast steppers, schedule selector, telemetry & Boost.",
       preview: true,
     });
   }

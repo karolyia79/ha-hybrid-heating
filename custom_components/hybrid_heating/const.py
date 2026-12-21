@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.8.2"
+VERSION = "1.8.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -334,6 +334,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.8.3",
+            "title_hu": "Dashboard kártya: azonnali hőfok-csúszka, gyors −/+ léptetés és natív körtermosztát",
+            "title_en": "Dashboard Card: Instant Temperature Slider, Race-Free Fast −/+ Stepping & Native Dial",
+            "changes_hu": [
+                "Javítva a kártyás − / + léptetés gyors kattintásnál fellépő visszaugrási hibája: a léptetés mostantól DOM-újraépítés nélkül, helyben frissíti a kijelzőt, összevonja a gyors egymás utáni kattintásokat egyetlen parancsba, és nem engedi, hogy háttérfrissítés visszaugorjon az előző értékre.",
+                "Új, ujjal és egérrel is kényelmesen húzható hőmérséklet-csúszka minden szobakártyán és önálló hőleadón (azonnali küldéssel elengedéskor, a beállított kézi hőfoksávhoz igazítva).",
+                "Nyomva tartással folyamatosan léptető − / + gombok, valamint egykattintásos natív Home Assistant körtermosztát megnyitás a hőfok-kijelzőre koppintva.",
+                "A kártyaszerkesztőben külön ki-/bekapcsolható a csúszka megjelenítése (show_sliders)."
+            ],
+            "changes_en": [
+                "Fixed rapid − / + click snap-back bug on the dashboard card: stepping now updates DOM values in place without rebuilding innerHTML, coalesces rapid taps into a single backend command, and blocks stale background polls during active edits.",
+                "Added a smooth, touch-friendly temperature slider to every room card and standalone emitter (commits immediately on release, scaled to configured manual override bounds).",
+                "Added press-and-hold auto-repeat on − / + buttons and 1-tap native Home Assistant circular thermostat dial (more-info) by tapping the target temperature readout.",
+                "Added a show_sliders toggle in the Visual Card Editor."
+            ]
+        },
         {
             "version": "1.8.2",
             "title_hu": "Dashboard kártya: Aktív fűtési órarend (sablon) és szezonális profil választó",
