@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.8.4) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.8.4";
+    return this._data?.version || this._panel?.config?.version || "1.9.0";
   }
 
   _hasActiveInputFocus() {
@@ -509,6 +509,10 @@ class HybridHeatingPanel extends HTMLElement {
         this._showToast(this.t("toasts.room_boost_started"));
       } else if (action === "cancel_room_boost") {
         this._showToast(this.t("toasts.room_boost_cancelled"));
+      } else if (action === "set_pump_eco") {
+        this._showToast(this.t("toasts.pump_eco_updated"));
+      } else if (action === "reset_pump_eco_learning") {
+        this._showToast(this.t("toasts.pump_eco_learning_reset"));
       } else {
         this._showToast(this.t("toasts.action_done"));
       }
@@ -2345,6 +2349,26 @@ class HybridHeatingPanel extends HTMLElement {
         ${boolField("pump_auto_shutoff", false)}
         ${adv ? boolField("pump_antiseize_enabled", true) : ""}
       </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color, rgba(128,128,128,0.22))">
+        <div style="font-weight:700;margin-bottom:6px">${esc(this.t("settings.pump_eco_title"))}</div>
+        <div class="hint" style="margin-bottom:10px">${esc(this.t("settings.pump_eco_hint"))}</div>
+        <div class="row" style="margin-bottom:10px;justify-content:space-between">
+          ${boolField("pump_eco_enabled", false)}
+          <button type="button" class="btn btn-sm" id="btn-reset-eco-learn">${esc(this.t("buttons.reset_pump_eco_learning"))}</button>
+        </div>
+        <div class="grid-form">
+          <label>${esc(this.t("settings.pump_eco_mode"))}
+            <select data-cfg-key="pump_eco_mode">
+              <option value="auto" ${(c.pump_eco_mode || "auto") === "auto" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_auto"))}</option>
+              <option value="manual" ${(c.pump_eco_mode || "auto") === "manual" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_manual"))}</option>
+            </select>
+          </label>
+          ${numField("pump_eco_preheat_min", 10, 1, 60, 1)}
+          ${adv ? numField("pump_eco_min_run_min", 10, 2, 60, 1) : ""}
+          ${adv ? numField("pump_eco_min_off_min", 15, 2, 60, 1) : ""}
+          ${adv ? numField("pump_eco_overrun_min", 2, 0, 15, 1) : ""}
+        </div>
+      </div>
     `;
 
     const solarBody = `
@@ -2562,6 +2586,7 @@ class HybridHeatingPanel extends HTMLElement {
     on("#btn-clear-all-ov", "click", () => this._runAction("clear_manual_override"));
     on("#btn-clear-log", "click", () => this._runAction("clear_decision_log"));
     on("#btn-reset-dyn-calib", "click", () => this._runAction("reset_dynamic_calibration"));
+    on("#btn-reset-eco-learn", "click", () => this._runAction("reset_pump_eco_learning"));
     on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-live-dry-off", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty, false));

@@ -527,6 +527,9 @@
       },
       "auto_away_enabled": {
         "name": "Auto-Away"
+      },
+      "pump_eco_enabled": {
+        "name": "Pump Eco Mode"
       }
     },
     "select": {

@@ -6,7 +6,14 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import MATCH_ALL
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_PAUSE_BEHAVIOR, CONTROL_MODE_AUTO, DOMAIN, PAUSE_BEHAVIOR_ONLY
+from .const import (
+    CONF_PAUSE_BEHAVIOR,
+    CONF_PUMP_ECO_ENABLED,
+    CONTROL_MODE_AUTO,
+    DEFAULT_PUMP_ECO_ENABLED,
+    DOMAIN,
+    PAUSE_BEHAVIOR_ONLY,
+)
 from .coordinator import build_device_info
 
 
@@ -15,6 +22,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
         HybridHeatingMasterSwitch(coordinator, entry),
         HybridHeatingAutoAwaySwitch(coordinator, entry),
+        HybridHeatingPumpEcoSwitch(coordinator, entry),
     ])
 
 
@@ -69,4 +77,31 @@ class HybridHeatingAutoAwaySwitch(CoordinatorEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs):
         self.coordinator.auto_away_enabled = False
         self.coordinator.clear_away_for_today()
+        await self.coordinator.async_request_refresh()
+
+
+class HybridHeatingPumpEcoSwitch(CoordinatorEntity, SwitchEntity):
+    """Enable/disable demand-based Pump Eco Mode with lookahead pre-circulation."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "pump_eco_enabled"
+    _attr_icon = "mdi:leaf-circle-outline"
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_pump_eco"
+        self._attr_device_info = build_device_info(entry.entry_id)
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.cfg.get(CONF_PUMP_ECO_ENABLED, DEFAULT_PUMP_ECO_ENABLED))
+
+    async def async_turn_on(self, **kwargs):
+        await self.coordinator.async_set_pump_eco_config(enabled=True)
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_off(self, **kwargs):
+        await self.coordinator.async_set_pump_eco_config(enabled=False)
         await self.coordinator.async_request_refresh()

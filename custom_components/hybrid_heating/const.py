@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.8.4"
+VERSION = "1.9.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -139,6 +139,12 @@ CONF_AC_MIN_RUN_MIN = "ac_min_run_minutes"
 CONF_AC_MIN_OFF_MIN = "ac_min_off_minutes"
 CONF_SUMMER_CUTOFF = "summer_outdoor_cutoff"
 CONF_PUMP_ANTISEIZE = "pump_antiseize_enabled"
+CONF_PUMP_ECO_ENABLED = "pump_eco_enabled"
+CONF_PUMP_ECO_MODE = "pump_eco_mode"
+CONF_PUMP_ECO_PREHEAT_MIN = "pump_eco_preheat_min"
+CONF_PUMP_ECO_MIN_RUN_MIN = "pump_eco_min_run_min"
+CONF_PUMP_ECO_MIN_OFF_MIN = "pump_eco_min_off_min"
+CONF_PUMP_ECO_OVERRUN_MIN = "pump_eco_overrun_min"
 CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"
 CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"
 CONF_MANUAL_OVERRIDE_MIN = "manual_override_minutes"
@@ -180,6 +186,15 @@ DEFAULT_BUFFER_MIN = 40.0
 DEFAULT_BUFFER_MAX_SAFETY = 80.0
 DEFAULT_RETURN_MIN = 30.0
 DEFAULT_PUMP_AUTO_SHUTOFF = False
+PUMP_ECO_MODE_AUTO = "auto"
+PUMP_ECO_MODE_MANUAL = "manual"
+PUMP_ECO_MODES = [PUMP_ECO_MODE_AUTO, PUMP_ECO_MODE_MANUAL]
+DEFAULT_PUMP_ECO_ENABLED = False
+DEFAULT_PUMP_ECO_MODE = PUMP_ECO_MODE_AUTO
+DEFAULT_PUMP_ECO_PREHEAT_MIN = 10
+DEFAULT_PUMP_ECO_MIN_RUN_MIN = 10
+DEFAULT_PUMP_ECO_MIN_OFF_MIN = 15
+DEFAULT_PUMP_ECO_OVERRUN_MIN = 2
 DEFAULT_PV_COVERAGE_PCT = 100.0
 DEFAULT_AC_UNIT_WATTS = 700.0
 DEFAULT_PV_START_DELAY = 180
@@ -336,6 +351,25 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.0",
+            "title_hu": "Energiatakarékos szivattyú mód (öntanuló előforgatással), Eco Dashboard blokk és kártya-javítások",
+            "title_en": "Pump Eco Mode (Self-Learning Pre-Circulation), Eco Card Module & Mode Label Fixes",
+            "changes_hu": [
+                "Új Energiatakarékos szivattyú mód (Pump Eco): ha nincs valós szobai hőigény, utókeringetés után leállítja a pufferszivattyút (megőrizve a tartály rétegződését és csökkentve az üresjárati veszteséget), rángatásgátló min. futás-/állásidővel. Kikapcsolva a rendszer 100%-ban változatlanul a megszokott módon fut.",
+                "Előretekintő előforgatás (Automata öntanuló / Manuális 1–60 perc): az órarend következő fűtési igénye előtt időben megindítja a keringetést, hogy a visszatérő ág elérje a minimum hőfokot. Automata módban minden hideg induláskor leméri a csőfelfutást az aktuális pufferhőmérséklethez viszonyítva, és öntanulással pontosítja az előforgatási időt.",
+                "Új opcionális Eco szivattyú vezérlő és monitorozó modul a Dashboard kártyán (show_eco_pump) + fejléc Eco státuszjelvény (show_eco_badge) és elrejthető fejléc (show_header) a dedikált második kártyához.",
+                "Új natív Home Assistant kapcsoló entitás az Energiatakarékos szivattyú módhoz.",
+                "Javítva a Dashboard kártyán a modes.bivalent_comfort_heating és az összes többi üzemmód-felirat/szín téma illesztése."
+            ],
+            "changes_en": [
+                "New Pump Eco Mode: parks the circulation pump after overrun when no room actually demands heat (preserving buffer stratification and reducing idle pipe losses), protected by anti-short-cycle min run/off timers. When disabled, behavior is 100% identical to prior versions.",
+                "Lookahead Pre-Circulation (Auto Self-Learning / Manual 1–60 min): starts circulation ahead of the next scheduled heating transition so the return line reaches return_min_temp on time. Auto mode measures real cold-start warm-up times relative to buffer temperature and continuously refines its thermal constant.",
+                "Added optional Pump Eco control & monitoring section to custom:hybrid-heating-card (show_eco_pump), header Eco status badge (show_eco_badge), and optional show_header toggle for dedicated secondary monitoring cards.",
+                "Added native Home Assistant switch entity for Pump Eco Mode.",
+                "Fixed mismatched operating mode labels and accent colors (e.g. bivalent_comfort_heating) on the Dashboard Card."
+            ]
+        },
         {
             "version": "1.8.4",
             "title_hu": "Helyiségenkénti Boost, nyári hűtés-boost (-1 °C) és kártyás/paneles vezérlés",

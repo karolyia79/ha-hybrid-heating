@@ -55,7 +55,8 @@
     "reset_dynamic_calib": "Reset learned AC calibration",
     "boost_start_cool": "Boost (−{delta} °C)",
     "room_boost_start": "🚀 Boost ({delta})",
-    "room_boost_cancel": "🚀 Boost {delta} · {min}m ×"
+    "room_boost_cancel": "🚀 Boost {delta} · {min}m ×",
+    "reset_pump_eco_learning": "Reset Eco learning"
   },
   "tabs": {
     "live": "Live Status",
@@ -214,7 +215,9 @@
     "room_child_lock_badge": "Display Only (Child Lock)",
     "prot_hyst_satisfied": "Target Reached (Hysteresis)",
     "room_hybrid_mirror_badge": "Hybrid mirror (active source)",
-    "room_hybrid_following": "Active → {source}"
+    "room_hybrid_following": "Active → {source}",
+    "pump_eco_label": "Pump Eco",
+    "pump_eco_saved": "Saved today: {today} m · Total: {total} m · Samples: {samples}/3 · Computed lead: {lead} m"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -401,7 +404,9 @@
     "learning_applied": "Learned schedule applied ({slots} hourly slots)!",
     "learning_discarded": "Recorded learning data discarded.",
     "room_boost_started": "Room Boost started",
-    "room_boost_cancelled": "Room Boost cancelled"
+    "room_boost_cancelled": "Room Boost cancelled",
+    "pump_eco_updated": "Pump Eco Mode updated",
+    "pump_eco_learning_reset": "Pump Eco pre-circulation learning reset"
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -549,7 +554,17 @@
     "calib_mode_reset_on_start": "Recalibrate on every AC start (resets to 0 °C when AC turns off)",
     "dynamic_ac_calib_interval_min": "Calibration sampling interval (min)",
     "dynamic_ac_calib_hint": "Checks the room thermometer every N minutes while an AC is heating; if off by more than 0.6 °C, steps the dynamic offset by ±0.5 °C (max ±3.0 °C).",
-    "boost_cool_delta_temp": "Summer / cooling Boost drop (− °C)"
+    "boost_cool_delta_temp": "Summer / cooling Boost drop (− °C)",
+    "pump_eco_title": "🌿 Pump Eco Mode (Demand-Based & Pre-Circulation)",
+    "pump_eco_enabled": "Enable Pump Eco Mode",
+    "pump_eco_mode": "Pre-circulation mode",
+    "pump_eco_mode_auto": "Auto (self-learning)",
+    "pump_eco_mode_manual": "Manual (fixed minutes)",
+    "pump_eco_preheat_min": "Pre-circulation lead time before heating (min)",
+    "pump_eco_min_run_min": "Minimum pump run time (min)",
+    "pump_eco_min_off_min": "Minimum pump off time (min)",
+    "pump_eco_overrun_min": "Post-heating overrun time (min)",
+    "pump_eco_hint": "Parks the circulation pump after overrun when no room demands heat (preserving buffer stratification) and pre-circulates ahead of the next scheduled heating slot. When disabled, standard pump behavior runs unchanged."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -601,7 +616,12 @@
     "schedule_template_selected": "Active heating schedule changed to: {template}",
     "season_profile_changed": "Seasonal schedule changed to: {season}",
     "room_boost_started": "Room Boost started: {room} ({delta}, {min}m)",
-    "room_boost_ended": "Room Boost ended: {room}"
+    "room_boost_ended": "Room Boost ended: {room}",
+    "pump_eco_toggled": "Pump Eco Mode: {state}",
+    "pump_eco_standby": "Pump Eco: no room demand — pump parked in standby",
+    "pump_eco_preheat": "Pump Eco: pre-circulation started (heating in {in_min}m, lead {lead}m)",
+    "pump_eco_learned": "Pump Eco learned: pipe warm-up {min}m (k={k}, sample #{samples})",
+    "pump_eco_learning_reset": "Pump Eco learned warm-up data reset"
   },
   "release": {
     "title": "Version & Release Info",

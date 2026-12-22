@@ -55,7 +55,8 @@
     "reset_dynamic_calib": "Tanult klímakalibráció nullázása",
     "boost_start_cool": "Boost (−{delta} °C)",
     "room_boost_start": "🚀 Boost ({delta})",
-    "room_boost_cancel": "🚀 Boost {delta} · {min}p ×"
+    "room_boost_cancel": "🚀 Boost {delta} · {min}p ×",
+    "reset_pump_eco_learning": "Eco tanulás nullázása"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -214,7 +215,9 @@
     "room_child_lock_badge": "Csak kijelző (Gyerekzár)",
     "prot_hyst_satisfied": "Hőfok elérve (Hiszterézis)",
     "room_hybrid_mirror_badge": "Hibrid tükör (aktív forrás)",
-    "room_hybrid_following": "Aktív → {source}"
+    "room_hybrid_following": "Aktív → {source}",
+    "pump_eco_label": "Szivattyú Eco",
+    "pump_eco_saved": "Megtakarítva ma: {today} p · Összesen: {total} p · Minták: {samples}/3 · Számított előforgatás: {lead} p"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -401,7 +404,9 @@
     "learning_applied": "Tanult órarend alkalmazva ({slots} órasáv)!",
     "learning_discarded": "Rögzített tanuló adatok elvetve.",
     "room_boost_started": "Helyiség Boost elindítva",
-    "room_boost_cancelled": "Helyiség Boost leállítva"
+    "room_boost_cancelled": "Helyiség Boost leállítva",
+    "pump_eco_updated": "Energiatakarékos szivattyú mód frissítve",
+    "pump_eco_learning_reset": "Eco előforgatási tanulás nullázva"
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -549,7 +554,17 @@
     "calib_mode_reset_on_start": "Minden klímainduláskor újrakalibrál (leálláskor 0 °C-ra áll vissza)",
     "dynamic_ac_calib_interval_min": "Kalibráció mintavételezési sűrűsége (perc)",
     "dynamic_ac_calib_hint": "Klímafűtés közben N percenként összehasonlítja a szobahőmérőt a céllal; ha az eltérés nagyobb 0,6 °C-nál, ±0,5 °C-kal finomítja a dinamikus eltolást (max ±3,0 °C).",
-    "boost_cool_delta_temp": "Nyári / hűtési Boost eltolás (− °C)"
+    "boost_cool_delta_temp": "Nyári / hűtési Boost eltolás (− °C)",
+    "pump_eco_title": "🌿 Energiatakarékos szivattyú mód (Pump Eco)",
+    "pump_eco_enabled": "Energiatakarékos szivattyú mód engedélyezése",
+    "pump_eco_mode": "Előforgatás módja",
+    "pump_eco_mode_auto": "Automata (öntanuló)",
+    "pump_eco_mode_manual": "Manuális (fix perc)",
+    "pump_eco_preheat_min": "Előforgatási idő fűtés előtt (perc)",
+    "pump_eco_min_run_min": "Minimum szivattyú futásidő (perc)",
+    "pump_eco_min_off_min": "Minimum szivattyú állásidő (perc)",
+    "pump_eco_overrun_min": "Utókeringetés fűtés után (perc)",
+    "pump_eco_hint": "Ha nincs valós szobai hőigény, az utókeringetés után leállítja a szivattyút (megőrizve a puffer rétegződését), majd az órarendi fűtés előtt időben előforgat. Kikapcsolva a hagyományos működés marad aktív."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -601,7 +616,12 @@
     "schedule_template_selected": "Aktív fűtési órarend módosítva: {template}",
     "season_profile_changed": "Szezonális órarend módosítva: {season}",
     "room_boost_started": "Helyiség Boost indítva: {room} ({delta}, {min}p)",
-    "room_boost_ended": "Helyiség Boost leállítva: {room}"
+    "room_boost_ended": "Helyiség Boost leállítva: {room}",
+    "pump_eco_toggled": "Energiatakarékos szivattyú mód: {state}",
+    "pump_eco_standby": "Pump Eco: nincs hőigény — szivattyú készenlétbe állítva",
+    "pump_eco_preheat": "Pump Eco: előforgatás indítva ({in_min}p múlva fűtés, előfutás: {lead}p)",
+    "pump_eco_learned": "Pump Eco tanulás: csőfelfutás {min}p (k={k}, minta #{samples})",
+    "pump_eco_learning_reset": "Pump Eco tanult előforgatási adatok nullázva"
   },
   "release": {
     "title": "Verzió és kiadási információk",

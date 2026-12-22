@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.8.4) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.0) */
 
 (() => {
-  const CARD_VERSION = "1.8.4";
+  const CARD_VERSION = "1.9.0";
 
   const I18N = {
     hu: {
@@ -52,24 +52,33 @@
       open_dial_tip: "Koppints a körtermosztát megnyitásához",
       modes: {
         pure_pv: "Tiszta Napelem (PV)",
+        pure_pv_heating: "Tiszta Napelem (PV)",
         battery_ac: "Akkumulátoros klíma",
+        battery_heating: "Akkumulátoros klíma",
         fancoil_buffer: "Pufferes / Fás fűtés",
+        fancoil_heating: "Pufferes / Fás fűtés",
         a2w_heating: "Hőszivattyús fűtés",
         a2w_pv_buffer: "Hőszivattyú PV-töltés",
+        a2w_pv_buffer_heating: "Hőszivattyú PV-töltés",
         gas_heating: "Gázkazán fűtés",
         cooling_pv: "Napelemes hűtés",
         cooling_battery: "Akkus hűtés",
         cooling_ac: "Klímás hűtés",
         cooling_a2w: "Hőszivattyús hűtés",
         away_eco: "Távollét (Eco)",
+        away_eco_heating: "Távollét (Eco)",
         bivalent_comfort: "Bivalens komfort",
+        bivalent_comfort_heating: "Bivalens komfort",
         min_temp_fallback: "Minimum hőfok védelem",
+        min_temp_fallback_heating: "Minimum hőfok védelem",
         standby: "Készenlét",
         paused: "Szüneteltetve",
         summer_standby: "Nyári készenlét",
         frost_only: "Fagyvédelem",
+        frost_protection_only: "Fagyvédelem",
         sensor_fault: "Szenzorhiba",
         buffer_overheat: "Puffer túlmelegedés",
+        buffer_overheat_cooling: "Puffer túlmelegedés",
         boost: "Gyorsfűtés (Boost)",
         boost_heating: "Gyorsfűtés (Boost)",
       },
@@ -94,6 +103,44 @@
         sensor_fault: "Hiányzó hőmérséklet szenzor",
         buffer_overheat: "Vész-hőleadás aktív",
         boost_active: "Gyorsfűtés fut",
+        manual_comfort: "Komfort üzemmód aktív",
+        selected_schedule_template: "Egyedi 24 órás sablon fut",
+      },
+      eco: {
+        title: "Szivattyú Eco mód",
+        badge_on: "Eco BE",
+        badge_off: "Eco KI",
+        badge_standby: "Eco szünet",
+        badge_preheat: "Eco előforgat",
+        badge_overrun: "Eco utókering.",
+        mode_auto: "Automata",
+        mode_manual: "Manuális",
+        preheat_lbl: "Előforgatás",
+        computed_lbl: "Számított",
+        learning_lbl: "Tanulás",
+        learning_ready: "Kész ({samples} minta · k={k})",
+        learning_collecting: "Gyűjtés ({samples}/3 minta)",
+        learning_measuring: "Mérés folyamatban…",
+        last_warmup: "Utolsó felfutás",
+        next_heat: "Következő fűtés",
+        next_heat_none: "Nincs a köv. 60 percben",
+        saved_lbl: "Megtakarított futásidő",
+        saved_today: "Ma",
+        saved_total: "Össz.",
+        demand_rooms: "Aktív igény",
+        reset_btn: "Tanulás nullázása",
+        states: {
+          disabled: "Kikapcsolva",
+          eco_standby: "Eco készenlét (szivattyú áll)",
+          active_demand: "Aktív fűtési igény",
+          preheat: "Előforgatás fut",
+          overrun: "Utókeringetés ({min}p)",
+          min_off_hold: "Rángatásgátló ({min}p)",
+          buffer_cold: "Puffer hideg (< min)",
+          solar_paused: "Napelem / klíma előny",
+          bypass_safety: "Biztonsági felülbírálás",
+          inactive: "Inaktív",
+        },
       },
       active_schedule: "Aktív órarend",
       normal_schedule: "Normál órarend",
@@ -103,7 +150,10 @@
         title: "Kártya címe (opcionális)",
         title_placeholder: "Hibrid Fűtés",
         compact: "Kompakt elrendezés (telefon / családi nézet)",
+        show_header: "Fejléc (cím, üzemmód és gomb) megjelenítése",
+        show_eco_badge: "Szivattyú Eco jelvény a fejlécben",
         show_controls: "Üzemmódváltó és Boost sáv megjelenítése",
+        show_eco_pump: "Szivattyú Eco vezérlés, tanulás és monitorozás blokk",
         show_schedule_selector: "Aktív fűtési órarend (sablon) és évszak választó",
         show_telemetry: "Puffer, napelem, akku és hőmérséklet csempék",
         show_rooms: "Helyiségek élő hőfok-vezérlése",
@@ -160,24 +210,33 @@
       open_dial_tip: "Tap to open circular thermostat dial",
       modes: {
         pure_pv: "Pure Solar PV",
+        pure_pv_heating: "Pure Solar PV",
         battery_ac: "Battery AC Heating",
+        battery_heating: "Battery AC Heating",
         fancoil_buffer: "Wood / Buffer Heating",
+        fancoil_heating: "Wood / Buffer Heating",
         a2w_heating: "A2W Heat Pump",
         a2w_pv_buffer: "A2W PV Buffer Charge",
+        a2w_pv_buffer_heating: "A2W PV Buffer Charge",
         gas_heating: "Gas Boiler Heating",
         cooling_pv: "Solar PV Cooling",
         cooling_battery: "Battery Cooling",
         cooling_ac: "AC Cooling",
         cooling_a2w: "Hydronic Cooling",
         away_eco: "Away Eco",
+        away_eco_heating: "Away Eco",
         bivalent_comfort: "Bivalent Comfort",
+        bivalent_comfort_heating: "Bivalent Comfort",
         min_temp_fallback: "Min Temp Fallback",
+        min_temp_fallback_heating: "Min Temp Fallback",
         standby: "Standby",
         paused: "Paused",
         summer_standby: "Summer Standby",
         frost_only: "Frost Protection",
+        frost_protection_only: "Frost Protection",
         sensor_fault: "Sensor Fault",
         buffer_overheat: "Buffer Overheat",
+        buffer_overheat_cooling: "Buffer Overheat",
         boost: "Boost Heating",
         boost_heating: "Boost Heating",
       },
@@ -202,6 +261,44 @@
         sensor_fault: "Missing temperature sensor",
         buffer_overheat: "Emergency heat dump active",
         boost_active: "Boost heating active",
+        manual_comfort: "Comfort mode active",
+        selected_schedule_template: "Custom 24h template active",
+      },
+      eco: {
+        title: "Pump Eco Mode",
+        badge_on: "Eco ON",
+        badge_off: "Eco OFF",
+        badge_standby: "Eco standby",
+        badge_preheat: "Eco preheat",
+        badge_overrun: "Eco overrun",
+        mode_auto: "Auto",
+        mode_manual: "Manual",
+        preheat_lbl: "Pre-circulation",
+        computed_lbl: "Computed",
+        learning_lbl: "Learning",
+        learning_ready: "Ready ({samples} samples · k={k})",
+        learning_collecting: "Collecting ({samples}/3 samples)",
+        learning_measuring: "Measuring warm-up…",
+        last_warmup: "Last warm-up",
+        next_heat: "Next heating",
+        next_heat_none: "None in next 60m",
+        saved_lbl: "Saved pump runtime",
+        saved_today: "Today",
+        saved_total: "Total",
+        demand_rooms: "Active demand",
+        reset_btn: "Reset learning",
+        states: {
+          disabled: "Disabled",
+          eco_standby: "Eco standby (pump parked)",
+          active_demand: "Active heating demand",
+          preheat: "Pre-circulation running",
+          overrun: "Post-heating overrun ({min}m)",
+          min_off_hold: "Anti-short-cycle hold ({min}m)",
+          buffer_cold: "Buffer cold (< min)",
+          solar_paused: "Solar / AC priority",
+          bypass_safety: "Safety override",
+          inactive: "Inactive",
+        },
       },
       active_schedule: "Active schedule",
       normal_schedule: "Normal schedule",
@@ -211,7 +308,10 @@
         title: "Card title (optional)",
         title_placeholder: "Hybrid Heating",
         compact: "Compact layout (mobile / family view)",
+        show_header: "Show card header (title, mode & panel button)",
+        show_eco_badge: "Show Pump Eco status badge in header",
         show_controls: "Show mode selector & Boost bar",
+        show_eco_pump: "Show Pump Eco controls, learning & monitoring section",
         show_schedule_selector: "Show active heating schedule (template) & season selector",
         show_telemetry: "Show buffer, solar PV, battery & temp tiles",
         show_rooms: "Show interactive room cards",
@@ -250,16 +350,22 @@
   function modeTheme(mode) {
     switch (mode) {
       case "fancoil_buffer":
+      case "fancoil_heating":
         return { accent: "#ef6c00", bg: "rgba(239, 108, 0, 0.16)", icon: "🔥" };
       case "pure_pv":
+      case "pure_pv_heating":
       case "a2w_pv_buffer":
+      case "a2w_pv_buffer_heating":
       case "cooling_pv":
         return { accent: "#f9a825", bg: "rgba(249, 168, 37, 0.18)", icon: "☀" };
       case "battery_ac":
+      case "battery_heating":
       case "cooling_battery":
         return { accent: "#2e7d32", bg: "rgba(46, 125, 50, 0.18)", icon: "🔋" };
       case "bivalent_comfort":
+      case "bivalent_comfort_heating":
       case "min_temp_fallback":
+      case "min_temp_fallback_heating":
       case "a2w_heating":
         return { accent: "#0288d1", bg: "rgba(2, 136, 209, 0.16)", icon: "♨" };
       case "gas_heating":
@@ -271,10 +377,13 @@
       case "boost_heating":
         return { accent: "#e53935", bg: "rgba(229, 57, 53, 0.18)", icon: "🚀" };
       case "buffer_overheat":
+      case "buffer_overheat_cooling":
       case "frost_only":
+      case "frost_protection_only":
       case "sensor_fault":
         return { accent: "#c62828", bg: "rgba(198, 40, 40, 0.22)", icon: "⚠" };
       case "away_eco":
+      case "away_eco_heating":
         return { accent: "#6a1b9a", bg: "rgba(106, 27, 154, 0.18)", icon: "🏠" };
       case "paused":
         return { accent: "#757575", bg: "rgba(117, 117, 117, 0.16)", icon: "⏸" };
@@ -311,7 +420,10 @@
       return {
         title: "",
         compact: false,
+        show_header: true,
+        show_eco_badge: true,
         show_controls: true,
+        show_eco_pump: false,
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
@@ -325,7 +437,10 @@
       this._config = {
         title: "",
         compact: false,
+        show_header: true,
+        show_eco_badge: true,
         show_controls: true,
+        show_eco_pump: false,
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
@@ -687,6 +802,37 @@
       const boostDelta = this._payload.boost_delta_temp ?? 2.0;
       const boostCoolDelta = this._payload.boost_cool_delta_temp ?? 1.0;
       const isCoolingBoost = Boolean(st.cooling_mode_active || controlMode === "cooling" || (this._payload.active_season || st.season_profile) === "summer");
+      const eco = st.pump_eco || {};
+      const ecoEnabled = Boolean(eco.enabled);
+      const ecoState = eco.state || (ecoEnabled ? "active_demand" : "disabled");
+      const ecoMode = eco.mode || "auto";
+      const ecoPreheatManual = Number(eco.preheat_min ?? 10);
+      const ecoPreheatCalc = Number(eco.calculated_preheat_min ?? ecoPreheatManual);
+      const ecoSamples = Number(eco.learned_samples ?? 0);
+      const ecoProgressPct = Math.min(100, Math.round((ecoSamples / 3) * 100));
+      const ecoBadgeText = !ecoEnabled
+        ? this._t("eco.badge_off")
+        : ecoState === "eco_standby"
+        ? this._t("eco.badge_standby")
+        : ecoState === "preheat"
+        ? this._t("eco.badge_preheat")
+        : ecoState === "overrun"
+        ? this._t("eco.badge_overrun")
+        : this._t("eco.badge_on");
+      const ecoBadgeCls = !ecoEnabled ? "" : ecoState === "preheat" ? "preheat" : "on";
+      const ecoStatePillCls = ecoState === "eco_standby" ? "standby" : ecoState === "preheat" ? "preheat" : ecoState === "active_demand" ? "demand" : "";
+      const ecoStateText = this._t(`eco.states.${ecoState}`, {
+        min: ecoState === "overrun" ? (eco.overrun_rem_min || 0) : (eco.min_off_rem_min || 0),
+      });
+      const fmtDur = (m) => {
+        const mins = Math.max(0, Number(m || 0));
+        if (mins >= 60) {
+          const h = Math.floor(mins / 60);
+          const rem = mins % 60;
+          return `${h}h ${rem}${this._t("min_short")}`;
+        }
+        return `${mins}${this._t("min_short")}`;
+      };
       const scheduleTemplates = Array.isArray(this._payload.schedule_templates) && this._payload.schedule_templates.length
         ? this._payload.schedule_templates
         : ["__normal_schedule__"];
@@ -878,6 +1024,82 @@
             font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
             background: ${theme.accent}; color: #fff; white-space: nowrap;
           }
+          .eco-badge {
+            font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+            border: 1px solid rgba(128,128,128,0.3); background: rgba(128,128,128,0.16);
+            color: var(--secondary-text-color, #aaa); white-space: nowrap;
+            cursor: pointer; transition: filter 0.12s ease;
+          }
+          .eco-badge:hover { filter: brightness(1.18); }
+          .eco-badge.on { background: rgba(46, 125, 50, 0.24); border-color: rgba(76, 175, 80, 0.65); color: #81c784; }
+          .eco-badge.preheat { background: rgba(239, 108, 0, 0.25); border-color: rgba(255, 167, 38, 0.7); color: #ffb74d; }
+          .eco-panel {
+            padding: ${compact ? "10px 11px" : "12px 14px"};
+            border-radius: 12px;
+            background: var(--secondary-background-color, rgba(128,128,128,0.09));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.22));
+            margin-bottom: ${compact ? "10px" : "14px"};
+            display: flex; flex-direction: column; gap: 10px;
+          }
+          .eco-panel.active {
+            border-color: rgba(76, 175, 80, 0.55);
+            background: linear-gradient(135deg, rgba(46,125,50,0.11), rgba(128,128,128,0.05));
+          }
+          .eco-top {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+          }
+          .eco-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+          .eco-title { font-size: 14px; font-weight: 700; }
+          .eco-state-pill {
+            font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+            background: rgba(128,128,128,0.18); color: var(--secondary-text-color, #aaa);
+          }
+          .eco-state-pill.standby { background: rgba(46,125,50,0.24); color: #81c784; }
+          .eco-state-pill.preheat { background: rgba(239,108,0,0.25); color: #ffb74d; }
+          .eco-state-pill.demand { background: rgba(2,136,209,0.24); color: #4fc3f7; }
+          .eco-ctrls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+          .eco-toggle {
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.3));
+            background: rgba(128,128,128,0.14); color: var(--primary-text-color, #eee);
+            border-radius: 9px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+          }
+          .eco-toggle.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+          .eco-seg {
+            display: flex; background: var(--ha-card-background, rgba(0,0,0,0.18));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.22));
+            border-radius: 9px; padding: 2px; gap: 2px;
+          }
+          .eco-seg-btn {
+            border: none; background: transparent; color: var(--secondary-text-color, #aaa);
+            padding: 4px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+          }
+          .eco-seg-btn.active { background: var(--primary-color, #03a9f4); color: #fff; }
+          .eco-slider-box {
+            display: flex; flex-direction: column; gap: 4px;
+            padding: 7px 10px; border-radius: 9px;
+            background: var(--ha-card-background, rgba(0,0,0,0.15));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.18));
+          }
+          .eco-slider-head {
+            display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600;
+          }
+          .eco-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 7px;
+          }
+          .eco-stat {
+            padding: 7px 9px; border-radius: 9px;
+            background: var(--ha-card-background, rgba(0,0,0,0.15));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.16));
+          }
+          .eco-stat-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--secondary-text-color, #999); }
+          .eco-stat-val { font-size: 13px; font-weight: 700; margin-top: 2px; }
+          .eco-stat-sub { font-size: 11px; color: var(--secondary-text-color, #999); margin-top: 2px; }
+          .eco-prog-bar {
+            height: 5px; width: 100%; border-radius: 999px; overflow: hidden;
+            background: rgba(128,128,128,0.22); margin-top: 5px;
+          }
+          .eco-prog-fill { height: 100%; border-radius: 999px; background: #4caf50; transition: width 0.3s ease; }
+          .eco-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--secondary-text-color, #aaa); }
           .hdr-sub {
             font-size: 12px; color: var(--secondary-text-color, #999);
             margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1142,19 +1364,26 @@
         </style>
 
         <ha-card>
-          <div class="hdr">
-            <div class="hdr-left">
-              <div class="mode-orb">${theme.icon}</div>
-              <div class="hdr-text">
-                <div class="hdr-title">
-                  <span>${esc(title)}</span>
-                  <span class="mode-pill">${esc(this._t(`modes.${mode}`))}</span>
+          ${cfg.show_header !== false ? `
+            <div class="hdr">
+              <div class="hdr-left">
+                <div class="mode-orb">${theme.icon}</div>
+                <div class="hdr-text">
+                  <div class="hdr-title">
+                    <span>${esc(title)}</span>
+                    <span class="mode-pill">${esc(this._t(`modes.${mode}`))}</span>
+                    ${cfg.show_eco_badge !== false && st.pump_configured ? `
+                      <button type="button" class="eco-badge ${ecoBadgeCls}" id="btn-hdr-eco-toggle" title="${esc(ecoStateText)}">
+                        🌿 ${esc(ecoBadgeText)}
+                      </button>
+                    ` : ""}
+                  </div>
+                  <div class="hdr-sub">${esc(this._t(`reasons.${st.mode_reason || "no_heating_demand"}`))}${st.selected_template ? ` · 📅 ${esc(st.selected_template)}` : ""}${st.active_special ? ` · ★ ${esc(st.active_special)}` : ""}</div>
                 </div>
-                <div class="hdr-sub">${esc(this._t(`reasons.${st.mode_reason || "no_heating_demand"}`))}${st.selected_template ? ` · 📅 ${esc(st.selected_template)}` : ""}${st.active_special ? ` · ★ ${esc(st.active_special)}` : ""}</div>
               </div>
+              ${cfg.show_panel_link !== false ? `<button type="button" class="icon-btn" id="btn-open-panel">${esc(this._t("open_panel"))} ↗</button>` : ""}
             </div>
-            ${cfg.show_panel_link !== false ? `<button type="button" class="icon-btn" id="btn-open-panel">${esc(this._t("open_panel"))} ↗</button>` : ""}
-          </div>
+          ` : ""}
 
           ${(alerts.length || st.away_active) ? `
             <div class="alerts">
@@ -1202,6 +1431,89 @@
               <div class="season-seg">
                 <button type="button" class="season-btn ${activeSeason === "winter" ? "active-winter" : ""}" data-season-val="winter">❄ ${esc(this._t("season_winter"))}</button>
                 <button type="button" class="season-btn ${activeSeason === "summer" ? "active-summer" : ""}" data-season-val="summer">☀ ${esc(this._t("season_summer"))}</button>
+              </div>
+            </div>
+          ` : ""}
+
+          ${cfg.show_eco_pump === true ? `
+            <div class="eco-panel ${ecoEnabled ? "active" : ""}">
+              <div class="eco-top">
+                <div class="eco-title-wrap">
+                  <span class="eco-title">🌿 ${esc(this._t("eco.title"))}</span>
+                  <span class="eco-state-pill ${ecoStatePillCls}">${esc(ecoStateText)}</span>
+                </div>
+                <div class="eco-ctrls">
+                  <button type="button" class="eco-toggle ${ecoEnabled ? "on" : ""}" id="btn-eco-enable">
+                    ${ecoEnabled ? "● ON" : "○ OFF"}
+                  </button>
+                  <div class="eco-seg">
+                    <button type="button" class="eco-seg-btn ${ecoMode === "auto" ? "active" : ""}" data-eco-mode="auto">${esc(this._t("eco.mode_auto"))}</button>
+                    <button type="button" class="eco-seg-btn ${ecoMode === "manual" ? "active" : ""}" data-eco-mode="manual">${esc(this._t("eco.mode_manual"))}</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="eco-slider-box">
+                <div class="eco-slider-head">
+                  <span>⏱ ${esc(this._t("eco.preheat_lbl"))} (${ecoMode === "auto" ? esc(this._t("eco.mode_auto")) : esc(this._t("eco.mode_manual"))})</span>
+                  <span id="eco-preheat-val">${ecoMode === "auto" ? `${esc(this._t("eco.computed_lbl"))}: ${ecoPreheatCalc}${esc(this._t("min_short"))} · ` : ""}${ecoPreheatManual}${esc(this._t("min_short"))}</span>
+                </div>
+                <div class="slider-row">
+                  <span class="slider-bound">1${esc(this._t("min_short"))}</span>
+                  <input
+                    type="range"
+                    class="temp-slider"
+                    id="slider-eco-preheat"
+                    min="1"
+                    max="60"
+                    step="1"
+                    value="${ecoPreheatManual}"
+                    style="--pct:${Math.round(((ecoPreheatManual - 1) / 59) * 100)}%;--slider-accent:#4caf50"
+                  >
+                  <span class="slider-bound">60${esc(this._t("min_short"))}</span>
+                </div>
+              </div>
+
+              <div class="eco-grid">
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">🧠 ${esc(this._t("eco.learning_lbl"))}</div>
+                  <div class="eco-stat-val">
+                    ${eco.learning_active
+                      ? esc(this._t("eco.learning_measuring"))
+                      : eco.learning_ready
+                      ? esc(this._t("eco.learning_ready", { samples: ecoSamples, k: eco.k_factor ?? 12.0 }))
+                      : esc(this._t("eco.learning_collecting", { samples: ecoSamples }))}
+                  </div>
+                  <div class="eco-prog-bar"><div class="eco-prog-fill" style="width:${ecoProgressPct}%"></div></div>
+                  ${eco.last_warmup_min !== null && eco.last_warmup_min !== undefined ? `<div class="eco-stat-sub">${esc(this._t("eco.last_warmup"))}: ${eco.last_warmup_min}${esc(this._t("min_short"))}</div>` : ""}
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">⏰ ${esc(this._t("eco.next_heat"))}</div>
+                  <div class="eco-stat-val">
+                    ${eco.next_heat_in_min !== null && eco.next_heat_in_min !== undefined
+                      ? `${eco.next_heat_in_min}${esc(this._t("min_short"))}${eco.next_heat_label ? ` · ${esc(eco.next_heat_label)}` : ""}`
+                      : esc(this._t("eco.next_heat_none"))}
+                  </div>
+                  <div class="eco-stat-sub">${esc(this._t("eco.demand_rooms"))}: ${eco.real_demand_count ?? 0} · ${st.pump_running ? esc(this._t("pump_on")) : esc(this._t("pump_off"))}</div>
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">⚡ ${esc(this._t("eco.saved_lbl"))}</div>
+                  <div class="eco-stat-val">${esc(this._t("eco.saved_today"))}: ${esc(fmtDur(eco.saved_min_today))}</div>
+                  <div class="eco-stat-sub">${esc(this._t("eco.saved_total"))}: ${esc(fmtDur(eco.saved_min_total))}</div>
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">🌡 ${esc(this._t("buffer"))} / ${esc(this._t("return_short"))}</div>
+                  <div class="eco-stat-val">${fmtTemp(st.buffer_temp)} / ${fmtTemp(st.return_temp)}</div>
+                  <div class="eco-stat-sub">${st.buffer_rate_c_per_h ? `${st.buffer_rate_c_per_h > 0 ? "+" : ""}${st.buffer_rate_c_per_h}°/h · ` : ""}Min ${eco.min_run_min ?? 10}/${eco.min_off_min ?? 15}${esc(this._t("min_short"))}</div>
+                </div>
+              </div>
+
+              <div class="eco-foot">
+                <span>${esc(this._t("eco.computed_lbl"))}: <strong>${ecoPreheatCalc}${esc(this._t("min_short"))}</strong></span>
+                <button type="button" class="icon-btn" id="btn-eco-reset" style="padding:4px 9px;font-size:11px">↺ ${esc(this._t("eco.reset_btn"))}</button>
               </div>
             </div>
           ` : ""}
@@ -1307,6 +1619,42 @@
       };
 
       on("#btn-open-panel", "click", () => this._navigatePanel());
+      on("#btn-hdr-eco-toggle", "click", () => {
+        const curEn = Boolean(this._payload?.status?.pump_eco?.enabled);
+        this._callAction("set_pump_eco", { enabled: !curEn });
+      });
+      on("#btn-eco-enable", "click", () => {
+        const curEn = Boolean(this._payload?.status?.pump_eco?.enabled);
+        this._callAction("set_pump_eco", { enabled: !curEn });
+      });
+      r.querySelectorAll("[data-eco-mode]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          this._callAction("set_pump_eco", { eco_mode: btn.dataset.ecoMode });
+        })
+      );
+      on("#btn-eco-reset", "click", () => this._callAction("reset_pump_eco_learning"));
+      const ecoSlider = r.querySelector("#slider-eco-preheat");
+      if (ecoSlider) {
+        ecoSlider.addEventListener("pointerdown", () => { this._draggingKey = "eco:preheat"; });
+        ecoSlider.addEventListener("input", (e) => {
+          const v = parseInt(e.target.value, 10);
+          if (Number.isNaN(v)) return;
+          this._draggingKey = "eco:preheat";
+          ecoSlider.style.setProperty("--pct", `${Math.round(((v - 1) / 59) * 100)}%`);
+          const lbl = r.querySelector("#eco-preheat-val");
+          if (lbl) lbl.textContent = `${v}${this._t("min_short")}`;
+        });
+        ecoSlider.addEventListener("change", (e) => {
+          const v = parseInt(e.target.value, 10);
+          if (this._draggingKey === "eco:preheat") this._draggingKey = null;
+          if (!Number.isNaN(v)) {
+            this._callAction("set_pump_eco", { preheat_min: v });
+          }
+        });
+        ecoSlider.addEventListener("pointercancel", () => {
+          if (this._draggingKey === "eco:preheat") this._draggingKey = null;
+        });
+      }
       on("#btn-clear-away", "click", () => this._callAction("clear_away_today"));
       on("#btn-clear-all-ov", "click", () => this._callAction("clear_manual_override"));
       on("#btn-boost", "click", () => {
@@ -1440,7 +1788,10 @@
       this._config = {
         title: "",
         compact: false,
+        show_header: true,
+        show_eco_badge: true,
         show_controls: true,
+        show_eco_pump: false,
         show_schedule_selector: true,
         show_telemetry: true,
         show_rooms: true,
@@ -1471,7 +1822,10 @@
       const c = this._config || {};
       const checks = [
         ["compact", false],
+        ["show_header", true],
+        ["show_eco_badge", true],
         ["show_controls", true],
+        ["show_eco_pump", false],
         ["show_schedule_selector", true],
         ["show_telemetry", true],
         ["show_rooms", true],

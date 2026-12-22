@@ -185,7 +185,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
     bool_keys = [
         CONF_HAS_BUFFER, CONF_HAS_FANCOILS, CONF_HAS_ACS, CONF_HAS_PV, CONF_HAS_BATTERY,
         CONF_HAS_SOLAR_THERMAL, CONF_HAS_A2W, CONF_HAS_GAS,
-        CONF_PUMP_AUTO_SHUTOFF, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
+        CONF_PUMP_AUTO_SHUTOFF, CONF_PUMP_ECO_ENABLED, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
         CONF_AWAY_ONLY_BELOW_BIVALENT, CONF_PUMP_ANTISEIZE, CONF_ENABLE_DIAGNOSTICS,
         CONF_RESTORE_LEGACY_ON_PAUSE, CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION,
         CONF_NIGHT_FAN_ENABLED, CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED,
@@ -220,6 +220,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         out[CONF_PRIORITY_COLD] = raw[CONF_PRIORITY_COLD]
     if CONF_DYNAMIC_AC_CALIB_MODE in raw and raw[CONF_DYNAMIC_AC_CALIB_MODE] in CALIB_MODES:
         out[CONF_DYNAMIC_AC_CALIB_MODE] = raw[CONF_DYNAMIC_AC_CALIB_MODE]
+    if CONF_PUMP_ECO_MODE in raw and raw[CONF_PUMP_ECO_MODE] in PUMP_ECO_MODES:
+        out[CONF_PUMP_ECO_MODE] = raw[CONF_PUMP_ECO_MODE]
 
     for k in (CONF_FANCOILS, CONF_ACS, CONF_LEGACY_AUTOMATIONS):
         if k in raw:
@@ -285,6 +287,10 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_BOOST_MINUTES: (10, 240),
         CONF_FIRE_REMINDER_START_HOUR: (0, 23),
         CONF_FIRE_REMINDER_END_HOUR: (0, 23),
+        CONF_PUMP_ECO_PREHEAT_MIN: (1, 60),
+        CONF_PUMP_ECO_MIN_RUN_MIN: (2, 60),
+        CONF_PUMP_ECO_MIN_OFF_MIN: (2, 60),
+        CONF_PUMP_ECO_OVERRUN_MIN: (0, 15),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -354,6 +360,9 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("template_name"): str,
     vol.Optional("template_option"): str,
     vol.Optional("season"): vol.In(["winter", "summer"]),
+    vol.Optional("enabled"): bool,
+    vol.Optional("eco_mode"): vol.In(PUMP_ECO_MODES),
+    vol.Optional("preheat_min"): vol.Coerce(int),
     vol.Optional("merge_only_sampled"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
@@ -372,6 +381,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "cancel_boost",
         "start_room_boost",
         "cancel_room_boost",
+        "set_pump_eco",
+        "reset_pump_eco_learning",
         "clear_decision_log",
         "reset_dynamic_calibration",
         "learning_start",
@@ -493,6 +504,14 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     elif act == "reset_dynamic_calibration":
         coord.reset_dynamic_calibration()
         await coord._async_persist_runtime()
+    elif act == "set_pump_eco":
+        await coord.async_set_pump_eco_config(
+            enabled=msg.get("enabled"),
+            mode=msg.get("eco_mode"),
+            preheat_min=msg.get("preheat_min"),
+        )
+    elif act == "reset_pump_eco_learning":
+        await coord.async_reset_pump_eco_learning()
     elif act == "learning_start":
         from homeassistant.util import dt as dt_util
         await coord.learner.async_start(
