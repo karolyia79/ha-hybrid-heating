@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -351,6 +351,17 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.1",
+            "title_hu": "Gyorsjavítás: szobához nem rendelt fancoil indulási hiba javítása (kártya betöltése)",
+            "title_en": "Hotfix: Fix startup crash with standalone fancoils (restores custom card loading)",
+            "changes_hu": [
+                "Javítva az integráció indulási hibája (AttributeError: _friendly_name), amely akkor lépett fel, ha egy fancoil nem tartozott helyiséghez (önálló hőleadó) és a következő órában fűtési igénye volt — emiatt nem töltődött be a vezérlő és a custom:hybrid-heating-card sem."
+            ],
+            "changes_en": [
+                "Fixed a startup crash (AttributeError: _friendly_name) triggered when a standalone fancoil (not assigned to a room) had an upcoming heating slot, which prevented the integration and custom:hybrid-heating-card from loading."
+            ]
+        },
         {
             "version": "1.9.0",
             "title_hu": "Energiatakarékos szivattyú mód (öntanuló előforgatással), Eco Dashboard blokk és kártya-javítások",

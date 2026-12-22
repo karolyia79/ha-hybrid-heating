@@ -738,6 +738,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._log_decision("pump_eco_learning_reset")
         await self._async_persist_runtime()
 
+    def _friendly_name(self, entity_id: str) -> str:
+        st = self.hass.states.get(entity_id)
+        if st:
+            return str(st.attributes.get("friendly_name") or entity_id)
+        return entity_id
+
     def _get_fancoil_temp_for_eco(self, fc: str, frost_info: dict[str, dict[str, Any]]) -> float | None:
         t = frost_info.get(fc, {}).get("temp")
         if t is not None:

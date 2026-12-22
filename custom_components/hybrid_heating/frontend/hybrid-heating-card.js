@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.0) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.1) */
 
 (() => {
-  const CARD_VERSION = "1.9.0";
+  const CARD_VERSION = "1.9.1";
 
   const I18N = {
     hu: {
