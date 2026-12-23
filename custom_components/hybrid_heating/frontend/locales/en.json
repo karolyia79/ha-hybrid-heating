@@ -217,7 +217,19 @@
     "room_hybrid_mirror_badge": "Hybrid mirror (active source)",
     "room_hybrid_following": "Active → {source}",
     "pump_eco_label": "Pump Eco",
-    "pump_eco_saved": "Saved today: {today} m · Total: {total} m · Samples: {samples}/3 · Computed lead: {lead} m"
+    "pump_eco_saved": "Saved today: {today} m · Total: {total} m · Samples: {samples}/3 · Computed lead: {lead} m",
+    "pump_eco_card_title": "🌿 Pump Eco Mode (Demand-Based & Pre-Circulation)",
+    "pump_eco_state_lbl": "Eco status",
+    "pump_eco_lead_lbl": "Computed pre-circulation",
+    "pump_eco_learn_lbl": "Learned pipe constant",
+    "pump_eco_next_lbl": "Next scheduled heating",
+    "pump_eco_saved_lbl": "Saved pump runtime",
+    "pump_eco_next_none": "None in next 60m",
+    "pump_eco_toggle_on": "Enable Eco",
+    "pump_eco_toggle_off": "Disable Eco",
+    "kids_badge_on": "Kids card: Unlocked ({min}–{max}°C)",
+    "kids_badge_pin": "Kids card: PIN unlocked ({rem}m)",
+    "kids_badge_off": "Kids card: Locked"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -406,7 +418,8 @@
     "room_boost_started": "Room Boost started",
     "room_boost_cancelled": "Room Boost cancelled",
     "pump_eco_updated": "Pump Eco Mode updated",
-    "pump_eco_learning_reset": "Pump Eco pre-circulation learning reset"
+    "pump_eco_learning_reset": "Pump Eco pre-circulation learning reset",
+    "kids_control_updated": "Kids card parental permission updated"
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -564,7 +577,15 @@
     "pump_eco_min_run_min": "Minimum pump run time (min)",
     "pump_eco_min_off_min": "Minimum pump off time (min)",
     "pump_eco_overrun_min": "Post-heating overrun time (min)",
-    "pump_eco_hint": "Parks the circulation pump after overrun when no room demands heat (preserving buffer stratification) and pre-circulates ahead of the next scheduled heating slot. When disabled, standard pump behavior runs unchanged."
+    "pump_eco_hint": "Parks the circulation pump after overrun when no room demands heat (preserving buffer stratification) and pre-circulates ahead of the next scheduled heating slot. When disabled, standard pump behavior runs unchanged.",
+    "kids_control_title": "🧒 Kids Card Parental Lock & PIN (Kids Mode)",
+    "kids_control_hint": "A Kids-mode wall tablet card can only adjust room temperature when enabled here (or via its native Home Assistant switch), or temporarily unlocked on the tablet with your 4–8 digit parent PIN. Targets stay strictly clamped to the safe °C range.",
+    "kids_control_enabled": "Always allow Kids card adjustments (unlocked)",
+    "kids_min_temp": "Kids card minimum temp (°C)",
+    "kids_max_temp": "Kids card maximum temp (°C)",
+    "kids_pin": "Parent PIN code (4–8 digits, empty = disabled)",
+    "kids_pin_placeholder": "e.g. 1234",
+    "kids_pin_unlock_min": "PIN unlock duration (minutes)"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -621,7 +642,10 @@
     "pump_eco_standby": "Pump Eco: no room demand — pump parked in standby",
     "pump_eco_preheat": "Pump Eco: pre-circulation started (heating in {in_min}m, lead {lead}m)",
     "pump_eco_learned": "Pump Eco learned: pipe warm-up {min}m (k={k}, sample #{samples})",
-    "pump_eco_learning_reset": "Pump Eco learned warm-up data reset"
+    "pump_eco_learning_reset": "Pump Eco learned warm-up data reset",
+    "kids_control_toggled": "Kids card parental permission: {state}",
+    "kids_pin_unlocked": "Kids card unlocked via PIN ({minutes} min)",
+    "kids_pin_locked": "Kids card PIN unlock re-locked"
   },
   "release": {
     "title": "Version & Release Info",

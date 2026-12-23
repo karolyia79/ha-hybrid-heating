@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
@@ -185,7 +187,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
     bool_keys = [
         CONF_HAS_BUFFER, CONF_HAS_FANCOILS, CONF_HAS_ACS, CONF_HAS_PV, CONF_HAS_BATTERY,
         CONF_HAS_SOLAR_THERMAL, CONF_HAS_A2W, CONF_HAS_GAS,
-        CONF_PUMP_AUTO_SHUTOFF, CONF_PUMP_ECO_ENABLED, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
+        CONF_PUMP_AUTO_SHUTOFF, CONF_PUMP_ECO_ENABLED, CONF_KIDS_CONTROL_ENABLED, CONF_SOLAR_PAUSES_FANCOIL, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
         CONF_AWAY_ONLY_BELOW_BIVALENT, CONF_PUMP_ANTISEIZE, CONF_ENABLE_DIAGNOSTICS,
         CONF_RESTORE_LEGACY_ON_PAUSE, CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION,
         CONF_NIGHT_FAN_ENABLED, CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED,
@@ -245,6 +247,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_SUMMER_CUTOFF: (12.0, 28.0),
         CONF_BOOST_DELTA_TEMP: (0.5, 5.0),
         CONF_BOOST_COOL_DELTA_TEMP: (0.5, 5.0),
+        CONF_KIDS_MIN_TEMP: (16.0, 24.0),
+        CONF_KIDS_MAX_TEMP: (18.0, 26.0),
         CONF_FIRE_REMINDER_BUFFER_TEMP: (35.0, 65.0),
         CONF_SOLAR_THERMAL_START_DELTA: (2.0, 20.0),
         CONF_SOLAR_THERMAL_STOP_DELTA: (0.5, 10.0),
@@ -291,6 +295,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_PUMP_ECO_MIN_RUN_MIN: (2, 60),
         CONF_PUMP_ECO_MIN_OFF_MIN: (2, 60),
         CONF_PUMP_ECO_OVERRUN_MIN: (0, 15),
+        CONF_KIDS_PIN_UNLOCK_MIN: (1, 120),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -299,6 +304,21 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
             except (TypeError, ValueError):
                 return out, f"Invalid integer for {k}"
             out[k] = min(hi, max(lo, v))
+
+    if CONF_KIDS_PIN in raw:
+        raw_pin = str(raw[CONF_KIDS_PIN] or "").strip()
+        if not raw_pin:
+            out[CONF_KIDS_PIN] = ""
+        else:
+            digits = re.sub(r"\D", "", raw_pin)
+            if digits != raw_pin or not (4 <= len(digits) <= 8):
+                return out, "Kids PIN must be 4–8 digits (or leave empty to disable)"
+            out[CONF_KIDS_PIN] = digits
+
+    k_min = float(out.get(CONF_KIDS_MIN_TEMP, DEFAULT_KIDS_MIN_TEMP))
+    k_max = float(out.get(CONF_KIDS_MAX_TEMP, DEFAULT_KIDS_MAX_TEMP))
+    if k_max < k_min + 0.5:
+        out[CONF_KIDS_MAX_TEMP] = min(26.0, round((k_min + 0.5) * 2) / 2)
 
     subs = infer_subsystems(out)
     if subs[CONF_HAS_BATTERY]:
@@ -363,6 +383,10 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     vol.Optional("enabled"): bool,
     vol.Optional("eco_mode"): vol.In(PUMP_ECO_MODES),
     vol.Optional("preheat_min"): vol.Coerce(int),
+    vol.Optional("source"): str,
+    vol.Optional("pin"): str,
+    vol.Optional("min_temp"): vol.Coerce(float),
+    vol.Optional("max_temp"): vol.Coerce(float),
     vol.Optional("merge_only_sampled"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
@@ -383,6 +407,9 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         "cancel_room_boost",
         "set_pump_eco",
         "reset_pump_eco_learning",
+        "set_kids_control",
+        "unlock_kids_pin",
+        "lock_kids_pin",
         "clear_decision_log",
         "reset_dynamic_calibration",
         "learning_start",
@@ -444,14 +471,24 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         if not rid:
             connection.send_error(msg["id"], "invalid_format", "room_id is required")
             return
+        src = str(msg.get("source") or "dashboard_card")
         is_cool = bool((coord.data or {}).get("cooling_mode_active", False))
         mode_str = msg.get("hvac_mode") or ("cool" if is_cool else "heat")
         temp_val = msg.get("temp")
+        eff_temp = float(temp_val) if (temp_val is not None and mode_str != "off") else None
+        if src == "kids":
+            if not coord.is_kids_control_allowed():
+                connection.send_error(msg["id"], "kids_locked", "Kids card control is currently locked by parent")
+                return
+            if eff_temp is not None:
+                k_lo = float(coord.cfg.get(CONF_KIDS_MIN_TEMP, DEFAULT_KIDS_MIN_TEMP))
+                k_hi = float(coord.cfg.get(CONF_KIDS_MAX_TEMP, DEFAULT_KIDS_MAX_TEMP))
+                eff_temp = round(max(k_lo, min(k_hi, eff_temp)) * 2) / 2
         coord.set_room_manual_override(
             rid,
             mode=mode_str,
-            temp=float(temp_val) if (temp_val is not None and mode_str != "off") else None,
-            source="dashboard_card",
+            temp=eff_temp,
+            source="kids_card" if src == "kids" else "dashboard_card",
         )
         await coord._async_persist_runtime()
     elif act == "set_device_override":
@@ -512,6 +549,19 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         )
     elif act == "reset_pump_eco_learning":
         await coord.async_reset_pump_eco_learning()
+    elif act == "set_kids_control":
+        await coord.async_set_kids_control_config(
+            enabled=msg.get("enabled"),
+            min_temp=msg.get("min_temp"),
+            max_temp=msg.get("max_temp"),
+        )
+    elif act == "unlock_kids_pin":
+        ok, err_code = coord.try_unlock_kids_pin(str(msg.get("pin") or ""))
+        if not ok:
+            connection.send_error(msg["id"], err_code, "Invalid Kids PIN")
+            return
+    elif act == "lock_kids_pin":
+        coord.lock_kids_pin()
     elif act == "learning_start":
         from homeassistant.util import dt as dt_util
         await coord.learner.async_start(

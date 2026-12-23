@@ -530,6 +530,9 @@
       },
       "pump_eco_enabled": {
         "name": "Energiatakarékos szivattyú (Eco)"
+      },
+      "kids_control_enabled": {
+        "name": "Gyerek kártya vezérlés engedélyezése"
       }
     },
     "select": {

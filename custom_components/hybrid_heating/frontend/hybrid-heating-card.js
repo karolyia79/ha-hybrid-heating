@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.1) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.2) */
 
 (() => {
-  const CARD_VERSION = "1.9.1";
+  const CARD_VERSION = "1.9.2";
 
   const I18N = {
     hu: {
@@ -160,6 +160,57 @@
         show_sliders: "Hőmérséklet-csúszka megjelenítése a gombok alatt",
         show_standalone: "Szobához nem rendelt önálló eszközök",
         show_panel_link: "„Teljes vezérlő” ugrógomb a fejlécben",
+        card_mode: "Kártya megjelenítési mód",
+        card_mode_pro: "Pro (teljes vezérlő)",
+        card_mode_family: "Családi (kerek érintős termosztát, fali tabletre)",
+        card_mode_kids: "Gyerek (egyszerű, színes csúszka + szülői zár és PIN)",
+        room_filter: "Megjelenített helyiségek (üres = összes)",
+        room_filter_all: "Ha egyiket sem pipálod be, minden helyiség látszik.",
+        section_order_title: "Blokkok sorrendje (Pro mód)",
+        section_order_reset: "Alap sorrend",
+        sec_controls: "Üzemmódváltó és Boost",
+        sec_schedule: "Aktív órarend és évszak",
+        sec_eco_pump: "Szivattyú Eco modul",
+        sec_telemetry: "Telemetria csempék",
+        sec_rooms: "Helyiségek",
+        sec_standalone: "További hőleadók",
+      },
+      family: {
+        ok: "Pont jó",
+        heating_now: "Fűtés folyamatban",
+        cooling_now: "Hűtés folyamatban",
+        manual_until: "Kézi · {min}p múlva visszaáll",
+        target_lbl: "Célhőmérséklet",
+        simple_heat: "Fűtés",
+        simple_cool: "Hűtés",
+        simple_auto: "Auto",
+        simple_comfort: "Komfort",
+        friendly_pv: "Most a napelemről fűtenek a klímák",
+        friendly_battery: "Most az akkumulátorról fűtenek a klímák",
+        friendly_buffer: "A fás puffer melegíti a házat",
+        friendly_comfort: "Kényelmi fűtés aktív",
+        friendly_cooling: "Nyári hűtés aktív",
+        friendly_standby: "Minden szoba kellemes hőmérsékletű",
+        friendly_paused: "A fűtésvezérlés jelenleg szünetel",
+        friendly_boost: "Gyorsfűtés / Boost aktív",
+      },
+      kids: {
+        locked: "Szülői zár aktív",
+        unlocked: "Állítható ({min}° – {max}°)",
+        pin_unlocked: "PIN feloldva · {min}p",
+        pin_unlock_btn: "PIN feloldás",
+        pin_lock_btn: "Zárolás",
+        pin_title: "Add meg a szülői PIN kódot",
+        pin_wrong: "Hibás PIN kód!",
+        pin_cancel: "Mégse",
+        locked_hint: "Csak Anya vagy Apa tudja feloldani",
+        mood_heating: "Melegszik a szoba!",
+        mood_cooling: "Hűsöl a szoba!",
+        mood_chilly: "Kicsit hűvös van",
+        mood_warm: "Jó meleg van",
+        mood_comfy: "Szuper kellemes!",
+        target_lbl: "Kért hőfok",
+        no_rooms: "Nincs kiválasztott szoba",
       },
     },
     en: {
@@ -318,6 +369,57 @@
         show_sliders: "Show temperature slider under buttons",
         show_standalone: "Show unassigned standalone emitters",
         show_panel_link: "Show \"Full Panel\" button in header",
+        card_mode: "Card display mode",
+        card_mode_pro: "Pro (full engineering view)",
+        card_mode_family: "Family (circular touch thermostat, wall tablet)",
+        card_mode_kids: "Kids (simple colorful slider + parental lock & PIN)",
+        room_filter: "Visible rooms (none checked = all rooms)",
+        room_filter_all: "Leave all unchecked to show every room.",
+        section_order_title: "Section order (Pro mode)",
+        section_order_reset: "Reset order",
+        sec_controls: "Mode bar & Boost",
+        sec_schedule: "Active schedule & season",
+        sec_eco_pump: "Pump Eco module",
+        sec_telemetry: "Telemetry tiles",
+        sec_rooms: "Rooms",
+        sec_standalone: "Standalone emitters",
+      },
+      family: {
+        ok: "Just right",
+        heating_now: "Heating now",
+        cooling_now: "Cooling now",
+        manual_until: "Manual · resets in {min}m",
+        target_lbl: "Target",
+        simple_heat: "Heat",
+        simple_cool: "Cool",
+        simple_auto: "Auto",
+        simple_comfort: "Comfort",
+        friendly_pv: "Solar panels are heating the home",
+        friendly_battery: "Home battery is running the heating",
+        friendly_buffer: "Buffer tank is heating the rooms",
+        friendly_comfort: "Comfort heating is active",
+        friendly_cooling: "Summer cooling is active",
+        friendly_standby: "Every room is comfortable",
+        friendly_paused: "Heating control is paused",
+        friendly_boost: "Quick Boost is running",
+      },
+      kids: {
+        locked: "Parent lock active",
+        unlocked: "Adjustable ({min}° – {max}°)",
+        pin_unlocked: "PIN unlocked · {min}m",
+        pin_unlock_btn: "Unlock with PIN",
+        pin_lock_btn: "Lock",
+        pin_title: "Enter Parent PIN",
+        pin_wrong: "Incorrect PIN!",
+        pin_cancel: "Cancel",
+        locked_hint: "Only Mom or Dad can unlock this",
+        mood_heating: "Warming up!",
+        mood_cooling: "Cooling down!",
+        mood_chilly: "A bit chilly",
+        mood_warm: "Nice and warm",
+        mood_comfy: "Just right!",
+        target_lbl: "Wanted temp",
+        no_rooms: "No room selected",
       },
     },
   };
@@ -345,6 +447,57 @@
   function clampHalf(val, minV, maxV) {
     const snapped = Math.round(Number(val) * 2) / 2;
     return Math.min(maxV, Math.max(minV, snapped));
+  }
+
+  const DEFAULT_SECTION_ORDER = ["controls", "schedule", "eco_pump", "telemetry", "rooms", "standalone"];
+  const CARD_MODES = ["pro", "family", "kids"];
+
+  function normalizeSectionOrder(raw) {
+    const valid = Array.isArray(raw) ? raw.filter((s) => DEFAULT_SECTION_ORDER.includes(s)) : [];
+    const seen = [];
+    for (const s of valid) {
+      if (!seen.includes(s)) seen.push(s);
+    }
+    for (const s of DEFAULT_SECTION_ORDER) {
+      if (!seen.includes(s)) seen.push(s);
+    }
+    return seen;
+  }
+
+  function polarToCartesian(cx, cy, r, angleDeg) {
+    const rad = (angleDeg * Math.PI) / 180;
+    return {
+      x: cx + r * Math.cos(rad),
+      y: cy + r * Math.sin(rad),
+    };
+  }
+
+  function describeDialArc(cx, cy, r, startDeg, endDeg) {
+    const sweep = Math.max(0.5, endDeg - startDeg);
+    const start = polarToCartesian(cx, cy, r, startDeg);
+    const end = polarToCartesian(cx, cy, r, startDeg + sweep);
+    const largeArc = sweep > 180 ? 1 : 0;
+    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  }
+
+  function dialTempToAngle(temp, minT, maxT) {
+    const frac = maxT > minT ? Math.max(0, Math.min(1, (temp - minT) / (maxT - minT))) : 0.5;
+    return 135 + frac * 270;
+  }
+
+  function pointerToDialTemp(clientX, clientY, svgEl, minT, maxT) {
+    const rect = svgEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const ang = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+    let rel = (ang - 135 + 360) % 360;
+    if (rel > 270) {
+      rel = rel > 315 ? 0 : 270;
+    }
+    const frac = rel / 270;
+    return clampHalf(minT + frac * (maxT - minT), minT, maxT);
   }
 
   function modeTheme(mode) {
@@ -410,6 +563,9 @@
       this._holdTimeout = null;
       this._holdInterval = null;
       this._deferredFetch = false;
+      this._pinModalOpen = false;
+      this._pinBuffer = "";
+      this._pinError = "";
     }
 
     static getConfigElement() {
@@ -418,6 +574,7 @@
 
     static getStubConfig() {
       return {
+        card_mode: "pro",
         title: "",
         compact: false,
         show_header: true,
@@ -430,11 +587,14 @@
         show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
+        room_ids: [],
+        section_order: [...DEFAULT_SECTION_ORDER],
       };
     }
 
     setConfig(config) {
-      this._config = {
+      const merged = {
+        card_mode: "pro",
         title: "",
         compact: false,
         show_header: true,
@@ -447,8 +607,14 @@
         show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
+        room_ids: [],
+        section_order: [...DEFAULT_SECTION_ORDER],
         ...(config || {}),
       };
+      if (!CARD_MODES.includes(merged.card_mode)) merged.card_mode = "pro";
+      merged.room_ids = Array.isArray(merged.room_ids) ? merged.room_ids.filter(Boolean) : [];
+      merged.section_order = normalizeSectionOrder(merged.section_order);
+      this._config = merged;
       this._render();
     }
 
@@ -470,6 +636,7 @@
     _isInteracting() {
       return Boolean(
         this._draggingKey
+        || this._pinModalOpen
         || Object.keys(this._debounceTimers).length > 0
         || Object.keys(this._inFlightTargets).length > 0
       );
@@ -557,7 +724,46 @@
       return String(val).replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
     }
 
+    _isKidsMode() {
+      return (this._config?.card_mode || "pro") === "kids";
+    }
+
+    _isKidsLocked() {
+      if (!this._isKidsMode()) return false;
+      const kc = this._payload?.status?.kids_control || {};
+      return !Boolean(kc.unlocked ?? (kc.enabled || kc.pin_unlocked));
+    }
+
+    async _submitKidsPin() {
+      if (!this._hass || !this._pinBuffer) return;
+      try {
+        const res = await this._hass.callWS({
+          type: "hybrid_heating/action",
+          ...(this._payload?.entry_id ? { entry_id: this._payload.entry_id } : {}),
+          action: "unlock_kids_pin",
+          pin: this._pinBuffer,
+        });
+        if (this._payload && res?.status) {
+          this._payload = { ...this._payload, status: res.status };
+        }
+        this._pinModalOpen = false;
+        this._pinBuffer = "";
+        this._pinError = "";
+        this._render();
+      } catch (err) {
+        this._pinBuffer = "";
+        this._pinError = this._t("kids.pin_wrong");
+        this._render();
+      }
+    }
+
     _getTempBounds(currentVal) {
+      if (this._isKidsMode()) {
+        const kc = this._payload?.status?.kids_control || {};
+        const lo = Number(kc.min_temp ?? 19.5);
+        const hi = Number(kc.max_temp ?? 23.0);
+        return { minT: lo, maxT: Math.max(lo + 0.5, hi) };
+      }
       const cfgMin = Number(this._payload?.override_min_temp);
       const cfgMax = Number(this._payload?.override_max_temp);
       let minT = Number.isFinite(cfgMin) ? cfgMin : 16.0;
@@ -699,14 +905,31 @@
       if (sliderEl) {
         const minV = parseFloat(sliderEl.min) || 16.0;
         const maxV = parseFloat(sliderEl.max) || 28.0;
-        if (val < minV) sliderEl.min = String(Math.floor(val));
-        if (val > maxV) sliderEl.max = String(Math.ceil(val));
+        if (!this._isKidsMode()) {
+          if (val < minV) sliderEl.min = String(Math.floor(val));
+          if (val > maxV) sliderEl.max = String(Math.ceil(val));
+        }
         sliderEl.value = String(val);
         const effMin = parseFloat(sliderEl.min);
         const effMax = parseFloat(sliderEl.max);
         const pct = effMax > effMin ? Math.max(0, Math.min(100, ((val - effMin) / (effMax - effMin)) * 100)) : 50;
         sliderEl.style.setProperty("--pct", `${pct}%`);
         sliderEl.classList.toggle("pending", Boolean(isPending));
+      }
+      // Family mode: update 270° circular SVG touch dial in-place (60fps, zero DOM rebuild!)
+      const dialEl = r.querySelector(`[data-dial-key="${CSS.escape(key)}"]`);
+      if (dialEl) {
+        const minV = parseFloat(dialEl.dataset.dialMin) || 18.0;
+        const maxV = parseFloat(dialEl.dataset.dialMax) || 26.0;
+        const endDeg = dialTempToAngle(val, minV, maxV);
+        const arcEl = dialEl.querySelector("[data-dial-arc]");
+        if (arcEl) arcEl.setAttribute("d", describeDialArc(110, 110, 84, 135, endDeg));
+        const thumbEl = dialEl.querySelector("[data-dial-thumb]");
+        if (thumbEl) {
+          const pt = polarToCartesian(110, 110, 84, endDeg);
+          thumbEl.setAttribute("cx", pt.x.toFixed(2));
+          thumbEl.setAttribute("cy", pt.y.toFixed(2));
+        }
       }
     }
 
@@ -715,7 +938,9 @@
       this._inFlightTargets[key] = seq;
       try {
         if (scope === "room") {
-          await this._callAction("set_room_override", { room_id: id, temp: commitVal }, { silentRender: true });
+          const extra = { room_id: id, temp: commitVal };
+          if (this._isKidsMode()) extra.source = "kids";
+          await this._callAction("set_room_override", extra, { silentRender: true });
         } else {
           await this._callAction("set_device_override", { entity_id: id, temp: commitVal }, { silentRender: true });
         }
@@ -763,6 +988,7 @@
     }
 
     _stepTarget(scope, id, delta) {
+      if (this._isKidsLocked()) return;
       const cur = this._getCurrentTarget(scope, id);
       const { minT, maxT } = this._getTempBounds(cur);
       const next = clampHalf(cur + delta, minT, maxT);
@@ -840,8 +1066,11 @@
       const isCustomTemplate = selectedTemplateOpt !== "__normal_schedule__";
       const activeSeason = this._payload.active_season || st.season_profile || "winter";
 
+      const cardMode = CARD_MODES.includes(cfg.card_mode) ? cfg.card_mode : "pro";
       const roomsObj = st.rooms || {};
-      const rooms = Object.values(roomsObj);
+      const allRooms = Object.values(roomsObj);
+      const roomFilter = Array.isArray(cfg.room_ids) && cfg.room_ids.length ? cfg.room_ids : null;
+      const rooms = roomFilter ? allRooms.filter((rm) => roomFilter.includes(rm.id)) : allRooms;
       const devicesObj = st.devices || {};
       const roomDevIds = new Set(rooms.flatMap((r) => r.devices || []));
       const standaloneDevs = Object.entries(devicesObj)
@@ -992,6 +1221,660 @@
         `;
       };
 
+      const friendlyStatus = (() => {
+        if (mode === "paused") return this._t("family.friendly_paused");
+        if (mode === "boost" || mode === "boost_heating") return this._t("family.friendly_boost");
+        if (mode.startsWith("cooling_")) return this._t("family.friendly_cooling");
+        if (mode === "pure_pv" || mode === "pure_pv_heating" || mode === "a2w_pv_buffer" || mode === "a2w_pv_buffer_heating") return this._t("family.friendly_pv");
+        if (mode === "battery_ac" || mode === "battery_heating") return this._t("family.friendly_battery");
+        if (mode === "fancoil_buffer" || mode === "fancoil_heating") return this._t("family.friendly_buffer");
+        if (mode === "bivalent_comfort" || mode === "bivalent_comfort_heating" || mode === "a2w_heating" || mode === "gas_heating") return this._t("family.friendly_comfort");
+        return this._t("family.friendly_standby");
+      })();
+
+      if (cardMode === "family") {
+        root.innerHTML = `
+          <style>
+            :host { display: block; }
+            * { box-sizing: border-box; }
+            ha-card {
+              padding: ${compact ? "12px" : "16px"};
+              color: var(--primary-text-color, #e5e7eb);
+              font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+            }
+            .fam-hdr {
+              display: flex; align-items: center; justify-content: space-between; gap: 10px;
+              margin-bottom: 14px; flex-wrap: wrap;
+            }
+            .fam-hdr-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+            .fam-orb {
+              width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+              display: flex; align-items: center; justify-content: center; font-size: 20px;
+              background: ${theme.bg}; border: 1.5px solid ${theme.accent};
+            }
+            .fam-title { font-size: 17px; font-weight: 700; line-height: 1.2; }
+            .fam-sub { font-size: 13px; color: var(--secondary-text-color, #aaa); margin-top: 2px; }
+            .fam-modes {
+              display: flex; gap: 4px; padding: 3px; border-radius: 12px;
+              background: var(--secondary-background-color, rgba(128,128,128,0.12));
+              border: 1px solid var(--divider-color, rgba(128,128,128,0.22));
+            }
+            .fam-mode-btn {
+              border: none; background: transparent; color: var(--secondary-text-color, #aaa);
+              padding: 7px 13px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;
+            }
+            .fam-mode-btn.active { background: var(--primary-color, #03a9f4); color: #fff; }
+            .fam-mode-btn.active-cool { background: #00acc1; color: #fff; }
+            .fam-grid {
+              display: grid;
+              grid-template-columns: repeat(auto-fit, minmax(${compact ? "210px" : "245px"}, 1fr));
+              gap: 14px;
+            }
+            .fam-room {
+              padding: 14px; border-radius: 18px;
+              background: var(--secondary-background-color, rgba(128,128,128,0.09));
+              border: 1.5px solid var(--divider-color, rgba(128,128,128,0.22));
+              display: flex; flex-direction: column; align-items: center; gap: 8px;
+              transition: border-color 0.2s ease, background 0.2s ease;
+            }
+            .fam-room.heating {
+              border-color: rgba(239, 108, 0, 0.65);
+              background: linear-gradient(180deg, rgba(239,108,0,0.11), rgba(128,128,128,0.06));
+            }
+            .fam-room.cooling {
+              border-color: rgba(0, 172, 193, 0.65);
+              background: linear-gradient(180deg, rgba(0,172,193,0.11), rgba(128,128,128,0.06));
+            }
+            .fam-room-head {
+              width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            }
+            .fam-room-name { font-size: 16px; font-weight: 700; }
+            .fam-pill {
+              font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+              background: rgba(76, 175, 80, 0.18); color: #81c784; white-space: nowrap;
+            }
+            .fam-pill.heat { background: rgba(239, 108, 0, 0.22); color: #ffb74d; }
+            .fam-pill.cool { background: rgba(0, 172, 193, 0.22); color: #4dd0e1; }
+            .dial-wrap {
+              position: relative; width: ${compact ? "190px" : "216px"}; height: ${compact ? "190px" : "216px"};
+              user-select: none; -webkit-user-select: none; touch-action: none;
+            }
+            .dial-svg { width: 100%; height: 100%; overflow: visible; cursor: pointer; touch-action: none; }
+            .dial-track { fill: none; stroke: rgba(128,128,128,0.22); stroke-width: 14; stroke-linecap: round; }
+            .dial-arc { fill: none; stroke-width: 14; stroke-linecap: round; transition: stroke 0.2s ease; }
+            .dial-thumb {
+              fill: #fff; stroke-width: 4; cursor: grab;
+              filter: drop-shadow(0 2px 5px rgba(0,0,0,0.45));
+            }
+            .dial-cur-dot { fill: var(--primary-text-color, #fff); opacity: 0.72; }
+            .dial-center {
+              position: absolute; inset: 0; pointer-events: none;
+              display: flex; flex-direction: column; align-items: center; justify-content: center;
+              padding-bottom: 8px;
+            }
+            .dial-cur-temp { font-size: ${compact ? "30px" : "34px"}; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; }
+            .dial-hum { font-size: 12px; color: var(--secondary-text-color, #aaa); margin-top: 2px; }
+            .dial-tgt-box { margin-top: 6px; display: flex; flex-direction: column; align-items: center; }
+            .dial-tgt-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--secondary-text-color, #999); }
+            .dial-tgt-val {
+              font-size: 19px; font-weight: 800; color: var(--primary-color, #03a9f4);
+              font-variant-numeric: tabular-nums; transition: color 0.12s ease;
+            }
+            .dial-tgt-val.pending { color: #ff9800; }
+            .dial-step-row {
+              position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+              display: flex; gap: 22px; pointer-events: auto;
+            }
+            .dial-step-btn {
+              width: 40px; height: 40px; border-radius: 50%;
+              border: 1.5px solid var(--divider-color, rgba(128,128,128,0.35));
+              background: var(--ha-card-background, rgba(30,30,30,0.85));
+              color: var(--primary-text-color, #fff);
+              font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer;
+              display: flex; align-items: center; justify-content: center;
+              touch-action: manipulation; user-select: none;
+            }
+            .dial-step-btn:active { transform: scale(0.92); background: rgba(128,128,128,0.3); }
+            .fam-actions {
+              width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 2px;
+            }
+            .fam-boost-btn {
+              border: 1px solid var(--divider-color, rgba(128,128,128,0.32));
+              background: var(--ha-card-background, rgba(0,0,0,0.16));
+              color: var(--primary-text-color, #eee);
+              border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+            }
+            .fam-boost-btn.on { background: #e53935; border-color: #e53935; color: #fff; }
+            .fam-boost-btn.on.cool { background: #00acc1; border-color: #00acc1; color: #fff; }
+            .fam-ov-btn {
+              border: none; border-radius: 999px; padding: 5px 12px;
+              font-size: 11px; font-weight: 700; cursor: pointer;
+              background: rgba(239, 108, 0, 0.22); color: #ffb74d;
+            }
+          </style>
+
+          <ha-card>
+            ${cfg.show_header !== false ? `
+              <div class="fam-hdr">
+                <div class="fam-hdr-left">
+                  <div class="fam-orb">${theme.icon}</div>
+                  <div>
+                    <div class="fam-title">${esc(title)}</div>
+                    <div class="fam-sub">${esc(friendlyStatus)}</div>
+                  </div>
+                </div>
+                ${cfg.show_controls !== false ? `
+                  <div class="fam-modes">
+                    <button type="button" class="fam-mode-btn ${controlMode === "automatic" ? "active" : ""}" data-ctrl-mode="automatic">${esc(this._t("family.simple_auto"))}</button>
+                    <button type="button" class="fam-mode-btn ${controlMode === "comfort" ? "active" : ""}" data-ctrl-mode="comfort">${esc(this._t("family.simple_comfort"))}</button>
+                    <button type="button" class="fam-mode-btn ${controlMode === "cooling" ? "active-cool" : ""}" data-ctrl-mode="cooling">❄ ${esc(this._t("family.simple_cool"))}</button>
+                  </div>
+                ` : ""}
+              </div>
+            ` : ""}
+
+            <div class="fam-grid">
+              ${rooms.map((rm) => {
+                const key = `room:${rm.id}`;
+                const tgt = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
+                const isPending = this._pendingTargets[key] !== undefined;
+                const { minT, maxT } = this._getTempBounds(tgt);
+                const stateCls = rm.active_heating ? "heating" : rm.active_cooling ? "cooling" : "";
+                const arcColor = rm.active_heating ? "#ef6c00" : rm.active_cooling ? "#00acc1" : "#26a69a";
+                const endDeg = dialTempToAngle(tgt, minT, maxT);
+                const thumbPt = polarToCartesian(110, 110, 84, endDeg);
+                const trackPath = describeDialArc(110, 110, 84, 135, 405);
+                const activePath = describeDialArc(110, 110, 84, 135, endDeg);
+                const curDotPt = rm.room_temp !== null && rm.room_temp !== undefined
+                  ? polarToCartesian(110, 110, 84, dialTempToAngle(rm.room_temp, minT, maxT))
+                  : null;
+                const statusPill = rm.active_heating
+                  ? `<span class="fam-pill heat">🔥 ${esc(this._t("family.heating_now"))}</span>`
+                  : rm.active_cooling
+                  ? `<span class="fam-pill cool">❄ ${esc(this._t("family.cooling_now"))}</span>`
+                  : `<span class="fam-pill">✓ ${esc(this._t("family.ok"))}</span>`;
+                return `
+                  <div class="fam-room ${stateCls}">
+                    <div class="fam-room-head">
+                      <span class="fam-room-name">${esc(rm.name)}</span>
+                      ${statusPill}
+                    </div>
+                    <div class="dial-wrap">
+                      <svg class="dial-svg" viewBox="0 0 220 220" data-dial-key="${esc(key)}" data-dial-room="${esc(rm.id)}" data-dial-min="${minT}" data-dial-max="${maxT}">
+                        <path class="dial-track" d="${trackPath}" />
+                        <path class="dial-arc" data-dial-arc d="${activePath}" stroke="${arcColor}" />
+                        ${curDotPt ? `<circle class="dial-cur-dot" cx="${curDotPt.x.toFixed(2)}" cy="${curDotPt.y.toFixed(2)}" r="4.5" />` : ""}
+                        <circle class="dial-thumb" data-dial-thumb cx="${thumbPt.x.toFixed(2)}" cy="${thumbPt.y.toFixed(2)}" r="11" stroke="${arcColor}" />
+                      </svg>
+                      <div class="dial-center">
+                        <div class="dial-cur-temp">${fmtTemp(rm.room_temp)}</div>
+                        ${rm.room_humidity !== null && rm.room_humidity !== undefined ? `<div class="dial-hum">💧 ${Math.round(rm.room_humidity)}%</div>` : ""}
+                        <div class="dial-tgt-box">
+                          <span class="dial-tgt-lbl">${esc(this._t("family.target_lbl"))}</span>
+                          <span class="dial-tgt-val ${isPending ? "pending" : ""}" data-val-key="${esc(key)}">${fmtTemp(tgt)}</span>
+                        </div>
+                      </div>
+                      <div class="dial-step-row">
+                        <button type="button" class="dial-step-btn" data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-delta="-0.5" aria-label="-0.5">−</button>
+                        <button type="button" class="dial-step-btn" data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-delta="0.5" aria-label="+0.5">+</button>
+                      </div>
+                    </div>
+                    <div class="fam-actions">
+                      <button type="button" class="fam-boost-btn ${rm.room_boost_active ? `on ${(rm.boost_delta ?? 0) < 0 || isCoolingBoost ? "cool" : ""}` : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
+                        🚀 ${rm.room_boost_active
+                          ? `${(rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)) > 0 ? "+" : ""}${rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)}° · ${rm.boost_remaining_min || 0}${esc(this._t("min_short"))} ×`
+                          : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
+                      </button>
+                      ${rm.manual_override_active ? `
+                        <button type="button" class="fam-ov-btn" data-clr-room-ov="${esc(rm.id)}">
+                          ${esc(this._t("family.manual_until", { min: rm.manual_override_remaining_min || 0 }))} ×
+                        </button>
+                      ` : ""}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </ha-card>
+        `;
+        this._bindEvents();
+        return;
+      }
+
+      if (cardMode === "kids") {
+        const kc = st.kids_control || {};
+        const kidsSwitchOn = Boolean(kc.enabled);
+        const kidsPinConfigured = Boolean(kc.pin_configured);
+        const kidsPinUnlocked = Boolean(kc.pin_unlocked);
+        const kidsUnlocked = Boolean(kc.unlocked ?? (kidsSwitchOn || kidsPinUnlocked));
+        const kMin = Number(kc.min_temp ?? 19.5);
+        const kMax = Math.max(kMin + 0.5, Number(kc.max_temp ?? 23.0));
+        const pinDots = "•".repeat(this._pinBuffer.length) || "— — — —";
+
+        root.innerHTML = `
+          <style>
+            :host { display: block; }
+            * { box-sizing: border-box; }
+            ha-card {
+              padding: ${compact ? "14px" : "18px"};
+              color: var(--primary-text-color, #e5e7eb);
+              font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+            }
+            .kids-grid { display: flex; flex-direction: column; gap: 14px; }
+            .kids-card {
+              padding: 18px; border-radius: 22px;
+              border: 2px solid var(--divider-color, rgba(128,128,128,0.28));
+              background: linear-gradient(145deg, rgba(46,125,50,0.16), rgba(3,169,244,0.08));
+              display: flex; flex-direction: column; gap: 14px;
+            }
+            .kids-card.heating {
+              border-color: rgba(255, 152, 0, 0.72);
+              background: linear-gradient(145deg, rgba(255,152,0,0.22), rgba(239,108,0,0.08));
+            }
+            .kids-card.cooling {
+              border-color: rgba(0, 188, 212, 0.72);
+              background: linear-gradient(145deg, rgba(0,188,212,0.22), rgba(3,169,244,0.08));
+            }
+            .kids-card.chilly {
+              border-color: rgba(66, 165, 245, 0.7);
+              background: linear-gradient(145deg, rgba(66,165,245,0.20), rgba(30,136,229,0.07));
+            }
+            .kids-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+            .kids-left { display: flex; align-items: center; gap: 14px; }
+            .kids-emoji {
+              width: 64px; height: 64px; border-radius: 20px; flex-shrink: 0;
+              display: flex; align-items: center; justify-content: center; font-size: 36px;
+              background: rgba(255,255,255,0.12); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
+            }
+            .kids-name { font-size: 20px; font-weight: 800; }
+            .kids-mood { font-size: 14px; font-weight: 600; color: var(--secondary-text-color, #ccc); margin-top: 2px; }
+            .kids-temp-big { font-size: 40px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+            .kids-lock-bar {
+              display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+              padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 700;
+              background: rgba(128,128,128,0.18); color: var(--secondary-text-color, #ccc);
+            }
+            .kids-lock-bar.unlocked { background: rgba(76, 175, 80, 0.22); color: #a5d6a7; }
+            .kids-pin-btn {
+              border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12);
+              color: var(--primary-text-color, #fff); border-radius: 999px;
+              padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+            }
+            .kids-pin-btn:active { transform: scale(0.95); }
+            .pin-pad-box {
+              padding: 14px; border-radius: 16px;
+              background: var(--ha-card-background, rgba(15,15,20,0.88));
+              border: 1.5px solid var(--primary-color, #03a9f4);
+              display: flex; flex-direction: column; align-items: center; gap: 10px;
+            }
+            .pin-title { font-size: 14px; font-weight: 700; }
+            .pin-dots {
+              font-size: 26px; letter-spacing: 8px; font-weight: 800; min-height: 34px;
+              padding: 4px 16px; border-radius: 10px; background: rgba(128,128,128,0.18);
+            }
+            .pin-err { font-size: 12px; font-weight: 700; color: #ef5350; min-height: 16px; }
+            .pin-keys {
+              display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; justify-content: center;
+            }
+            .pin-key {
+              height: 50px; border-radius: 12px; border: 1px solid var(--divider-color, rgba(128,128,128,0.32));
+              background: var(--secondary-background-color, rgba(128,128,128,0.18));
+              color: var(--primary-text-color, #fff); font-size: 20px; font-weight: 800; cursor: pointer;
+              touch-action: manipulation; user-select: none;
+            }
+            .pin-key:active { transform: scale(0.94); background: rgba(128,128,128,0.35); }
+            .pin-key.ok { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+            .pin-key.bk { background: rgba(239, 108, 0, 0.28); border-color: rgba(239,108,0,0.5); }
+            .kids-ctrl {
+              display: flex; flex-direction: column; gap: 12px;
+              padding: 14px; border-radius: 16px;
+              background: var(--ha-card-background, rgba(0,0,0,0.18));
+              border: 1px solid var(--divider-color, rgba(128,128,128,0.2));
+              transition: opacity 0.2s ease;
+            }
+            .kids-ctrl.locked { opacity: 0.52; pointer-events: none; }
+            .kids-step-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+            .kids-btn {
+              width: 56px; height: 56px; border-radius: 50%; border: none;
+              font-size: 28px; font-weight: 900; cursor: pointer; color: #fff;
+              display: flex; align-items: center; justify-content: center;
+              touch-action: manipulation; user-select: none;
+              box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+            }
+            .kids-btn.minus { background: linear-gradient(135deg, #29b6f6, #0288d1); }
+            .kids-btn.plus { background: linear-gradient(135deg, #ffa726, #ef6c00); }
+            .kids-btn:active { transform: scale(0.93); }
+            .kids-tgt-wrap { display: flex; flex-direction: column; align-items: center; }
+            .kids-tgt-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--secondary-text-color, #aaa); }
+            .kids-tgt-val { font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
+            .kids-tgt-val.pending { color: #ff9800; }
+            .kids-slider-row { display: flex; align-items: center; gap: 10px; }
+            .kids-bound { font-size: 13px; font-weight: 800; color: var(--secondary-text-color, #bbb); min-width: 36px; text-align: center; }
+            .kids-slider {
+              -webkit-appearance: none; appearance: none; flex: 1; height: 16px; border-radius: 999px;
+              outline: none; cursor: pointer; touch-action: pan-y;
+              background: linear-gradient(to right, #29b6f6 0%, #66bb6a 50%, #ff9800 100%);
+            }
+            .kids-slider::-webkit-slider-thumb {
+              -webkit-appearance: none; appearance: none; width: 32px; height: 32px; border-radius: 50%;
+              background: #fff; border: 4px solid #ff9800; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+            }
+            .kids-slider::-moz-range-thumb {
+              width: 32px; height: 32px; border-radius: 50%;
+              background: #fff; border: 4px solid #ff9800; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+            }
+          </style>
+
+          <ha-card>
+            ${rooms.length ? `
+              <div class="kids-grid">
+                ${this._pinModalOpen && !kidsUnlocked ? `
+                  <div class="pin-pad-box">
+                    <div class="pin-title">🔑 ${esc(this._t("kids.pin_title"))}</div>
+                    <div class="pin-dots" id="pin-dots">${esc(pinDots)}</div>
+                    <div class="pin-err">${esc(this._pinError || "")}</div>
+                    <div class="pin-keys">
+                      ${["1","2","3","4","5","6","7","8","9"].map((d) => `<button type="button" class="pin-key" data-pin-digit="${d}">${d}</button>`).join("")}
+                      <button type="button" class="pin-key bk" id="btn-pin-bk">⌫</button>
+                      <button type="button" class="pin-key" data-pin-digit="0">0</button>
+                      <button type="button" class="pin-key ok" id="btn-pin-ok">✓</button>
+                    </div>
+                    <button type="button" class="kids-pin-btn" id="btn-pin-cancel">${esc(this._t("kids.pin_cancel"))}</button>
+                  </div>
+                ` : ""}
+                ${rooms.map((rm) => {
+                  const key = `room:${rm.id}`;
+                  const rawTgt = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
+                  const tgt = clampHalf(rawTgt, kMin, kMax);
+                  const isPending = this._pendingTargets[key] !== undefined;
+                  const rt = rm.room_temp;
+                  let moodCls = "";
+                  let emoji = "😊";
+                  let moodText = this._t("kids.mood_comfy");
+                  if (rm.active_heating) {
+                    moodCls = "heating"; emoji = "🔥"; moodText = this._t("kids.mood_heating");
+                  } else if (rm.active_cooling) {
+                    moodCls = "cooling"; emoji = "❄️"; moodText = this._t("kids.mood_cooling");
+                  } else if (rt !== null && rt !== undefined && rt < 19.5) {
+                    moodCls = "chilly"; emoji = "🧣"; moodText = this._t("kids.mood_chilly");
+                  } else if (rt !== null && rt !== undefined && rt >= 23.5) {
+                    moodCls = "heating"; emoji = "☀️"; moodText = this._t("kids.mood_warm");
+                  }
+                  const pct = Math.max(0, Math.min(100, ((tgt - kMin) / (kMax - kMin)) * 100));
+                  const lockLabel = kidsSwitchOn
+                    ? `🔓 ${this._t("kids.unlocked", { min: kMin.toFixed(1), max: kMax.toFixed(1) })}`
+                    : kidsPinUnlocked
+                    ? `🔓 ${this._t("kids.pin_unlocked", { min: kc.pin_unlock_remaining_min || 1 })}`
+                    : `🔒 ${this._t("kids.locked")}`;
+                  return `
+                    <div class="kids-card ${moodCls}">
+                      <div class="kids-top">
+                        <div class="kids-left">
+                          <div class="kids-emoji">${emoji}</div>
+                          <div>
+                            <div class="kids-name">${esc(rm.name)}</div>
+                            <div class="kids-mood">${esc(moodText)}</div>
+                          </div>
+                        </div>
+                        <div class="kids-temp-big">${fmtTemp(rt)}</div>
+                      </div>
+
+                      <div class="kids-lock-bar ${kidsUnlocked ? "unlocked" : ""}">
+                        <span>${esc(lockLabel)}</span>
+                        ${!kidsUnlocked && kidsPinConfigured ? `
+                          <button type="button" class="kids-pin-btn" data-open-pin="1">🔑 ${esc(this._t("kids.pin_unlock_btn"))}</button>
+                        ` : kidsPinUnlocked && !kidsSwitchOn ? `
+                          <button type="button" class="kids-pin-btn" data-lock-pin="1">🔒 ${esc(this._t("kids.pin_lock_btn"))}</button>
+                        ` : !kidsUnlocked ? `
+                          <span style="font-weight:500;opacity:0.85">${esc(this._t("kids.locked_hint"))}</span>
+                        ` : ""}
+                      </div>
+
+                      <div class="kids-ctrl ${kidsUnlocked ? "" : "locked"}">
+                        <div class="kids-step-row">
+                          <button type="button" class="kids-btn minus" ${kidsUnlocked ? "" : "disabled"} data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-delta="-0.5" aria-label="-0.5">−</button>
+                          <div class="kids-tgt-wrap">
+                            <span class="kids-tgt-lbl">${esc(this._t("kids.target_lbl"))}</span>
+                            <span class="kids-tgt-val ${isPending ? "pending" : ""}" data-val-key="${esc(key)}">${fmtTemp(tgt)}</span>
+                          </div>
+                          <button type="button" class="kids-btn plus" ${kidsUnlocked ? "" : "disabled"} data-step-scope="room" data-step-id="${esc(rm.id)}" data-step-delta="0.5" aria-label="+0.5">+</button>
+                        </div>
+                        <div class="kids-slider-row">
+                          <span class="kids-bound">${kMin.toFixed(1)}°</span>
+                          <input
+                            type="range"
+                            class="kids-slider ${isPending ? "pending" : ""}"
+                            min="${kMin}"
+                            max="${kMax}"
+                            step="0.5"
+                            value="${tgt}"
+                            ${kidsUnlocked ? "" : "disabled"}
+                            style="--pct:${pct}%"
+                            data-slider-scope="room"
+                            data-slider-id="${esc(rm.id)}"
+                            data-slider-key="${esc(key)}"
+                          >
+                          <span class="kids-bound">${kMax.toFixed(1)}°</span>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            ` : `<div style="padding:16px;text-align:center;opacity:0.75">${esc(this._t("kids.no_rooms"))}</div>`}
+          </ha-card>
+        `;
+        this._bindEvents();
+        return;
+      }
+
+      // PRO mode: assemble configurable section map so cfg.section_order controls exact block order!
+      const sectionOrder = normalizeSectionOrder(cfg.section_order);
+      const proSections = {
+        controls: cfg.show_controls !== false ? `
+            <div class="controls-row">
+              <div class="seg-group">
+                <button type="button" class="seg-btn ${controlMode === "automatic" ? "active" : ""}" data-ctrl-mode="automatic">${esc(this._t("mode_auto"))}</button>
+                <button type="button" class="seg-btn ${controlMode === "comfort" ? "active" : ""}" data-ctrl-mode="comfort">${esc(this._t("mode_comfort"))}</button>
+                <button type="button" class="seg-btn ${controlMode === "cooling" ? "active cool" : ""}" data-ctrl-mode="cooling">❄ ${esc(this._t("mode_cooling"))}</button>
+                <button type="button" class="seg-btn ${controlMode === "paused" ? "active pause" : ""}" data-ctrl-mode="paused">${esc(this._t("mode_paused"))}</button>
+              </div>
+              <button type="button" class="act-pill ${st.boost_active ? `boost-on ${isCoolingBoost ? "cool" : ""}` : ""}" id="btn-boost">
+                🚀 ${st.boost_active ? esc(this._t("boost_active", { min: st.boost_remaining_min || 0 })) : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
+              </button>
+              ${(st.manual_override_count || 0) > 0 ? `
+                <button type="button" class="act-pill ov-clear" id="btn-clear-all-ov">
+                  ↺ ${esc(this._t("clear_overrides", { count: st.manual_override_count }))}
+                </button>
+              ` : ""}
+            </div>
+          ` : "",
+        schedule: cfg.show_schedule_selector !== false ? `
+            <div class="schedule-row">
+              <div class="sched-select-wrap ${isCustomTemplate ? "custom-active" : ""}">
+                <span class="sched-lbl">📅 ${esc(this._t("active_schedule"))}:</span>
+                <select class="sched-select" id="sel-schedule-template">
+                  ${scheduleTemplates.map((opt) => `
+                    <option value="${esc(opt)}" ${opt === selectedTemplateOpt ? "selected" : ""}>
+                      ${esc(opt === "__normal_schedule__" ? this._t("normal_schedule") : opt)}
+                    </option>
+                  `).join("")}
+                </select>
+              </div>
+              <div class="season-seg">
+                <button type="button" class="season-btn ${activeSeason === "winter" ? "active-winter" : ""}" data-season-val="winter">❄ ${esc(this._t("season_winter"))}</button>
+                <button type="button" class="season-btn ${activeSeason === "summer" ? "active-summer" : ""}" data-season-val="summer">☀ ${esc(this._t("season_summer"))}</button>
+              </div>
+            </div>
+          ` : "",
+        eco_pump: cfg.show_eco_pump === true ? `
+            <div class="eco-panel ${ecoEnabled ? "active" : ""}">
+              <div class="eco-top">
+                <div class="eco-title-wrap">
+                  <span class="eco-title">🌿 ${esc(this._t("eco.title"))}</span>
+                  <span class="eco-state-pill ${ecoStatePillCls}">${esc(ecoStateText)}</span>
+                </div>
+                <div class="eco-ctrls">
+                  <button type="button" class="eco-toggle ${ecoEnabled ? "on" : ""}" id="btn-eco-enable">
+                    ${ecoEnabled ? "● ON" : "○ OFF"}
+                  </button>
+                  <div class="eco-seg">
+                    <button type="button" class="eco-seg-btn ${ecoMode === "auto" ? "active" : ""}" data-eco-mode="auto">${esc(this._t("eco.mode_auto"))}</button>
+                    <button type="button" class="eco-seg-btn ${ecoMode === "manual" ? "active" : ""}" data-eco-mode="manual">${esc(this._t("eco.mode_manual"))}</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="eco-slider-box">
+                <div class="eco-slider-head">
+                  <span>⏱ ${esc(this._t("eco.preheat_lbl"))} (${ecoMode === "auto" ? esc(this._t("eco.mode_auto")) : esc(this._t("eco.mode_manual"))})</span>
+                  <span id="eco-preheat-val">${ecoMode === "auto" ? `${esc(this._t("eco.computed_lbl"))}: ${ecoPreheatCalc}${esc(this._t("min_short"))} · ` : ""}${ecoPreheatManual}${esc(this._t("min_short"))}</span>
+                </div>
+                <div class="slider-row">
+                  <span class="slider-bound">1${esc(this._t("min_short"))}</span>
+                  <input
+                    type="range"
+                    class="temp-slider"
+                    id="slider-eco-preheat"
+                    min="1"
+                    max="60"
+                    step="1"
+                    value="${ecoPreheatManual}"
+                    style="--pct:${Math.round(((ecoPreheatManual - 1) / 59) * 100)}%;--slider-accent:#4caf50"
+                  >
+                  <span class="slider-bound">60${esc(this._t("min_short"))}</span>
+                </div>
+              </div>
+
+              <div class="eco-grid">
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">🧠 ${esc(this._t("eco.learning_lbl"))}</div>
+                  <div class="eco-stat-val">
+                    ${eco.learning_active
+                      ? esc(this._t("eco.learning_measuring"))
+                      : eco.learning_ready
+                      ? esc(this._t("eco.learning_ready", { samples: ecoSamples, k: eco.k_factor ?? 12.0 }))
+                      : esc(this._t("eco.learning_collecting", { samples: ecoSamples }))}
+                  </div>
+                  <div class="eco-prog-bar"><div class="eco-prog-fill" style="width:${ecoProgressPct}%"></div></div>
+                  ${eco.last_warmup_min !== null && eco.last_warmup_min !== undefined ? `<div class="eco-stat-sub">${esc(this._t("eco.last_warmup"))}: ${eco.last_warmup_min}${esc(this._t("min_short"))}</div>` : ""}
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">⏰ ${esc(this._t("eco.next_heat"))}</div>
+                  <div class="eco-stat-val">
+                    ${eco.next_heat_in_min !== null && eco.next_heat_in_min !== undefined
+                      ? `${eco.next_heat_in_min}${esc(this._t("min_short"))}${eco.next_heat_label ? ` · ${esc(eco.next_heat_label)}` : ""}`
+                      : esc(this._t("eco.next_heat_none"))}
+                  </div>
+                  <div class="eco-stat-sub">${esc(this._t("eco.demand_rooms"))}: ${eco.real_demand_count ?? 0} · ${st.pump_running ? esc(this._t("pump_on")) : esc(this._t("pump_off"))}</div>
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">⚡ ${esc(this._t("eco.saved_lbl"))}</div>
+                  <div class="eco-stat-val">${esc(this._t("eco.saved_today"))}: ${esc(fmtDur(eco.saved_min_today))}</div>
+                  <div class="eco-stat-sub">${esc(this._t("eco.saved_total"))}: ${esc(fmtDur(eco.saved_min_total))}</div>
+                </div>
+
+                <div class="eco-stat">
+                  <div class="eco-stat-lbl">🌡 ${esc(this._t("buffer"))} / ${esc(this._t("return_short"))}</div>
+                  <div class="eco-stat-val">${fmtTemp(st.buffer_temp)} / ${fmtTemp(st.return_temp)}</div>
+                  <div class="eco-stat-sub">${st.buffer_rate_c_per_h ? `${st.buffer_rate_c_per_h > 0 ? "+" : ""}${st.buffer_rate_c_per_h}°/h · ` : ""}Min ${eco.min_run_min ?? 10}/${eco.min_off_min ?? 15}${esc(this._t("min_short"))}</div>
+                </div>
+              </div>
+
+              <div class="eco-foot">
+                <span>${esc(this._t("eco.computed_lbl"))}: <strong>${ecoPreheatCalc}${esc(this._t("min_short"))}</strong></span>
+                <button type="button" class="icon-btn" id="btn-eco-reset" style="padding:4px 9px;font-size:11px">↺ ${esc(this._t("eco.reset_btn"))}</button>
+              </div>
+            </div>
+          ` : "",
+        telemetry: cfg.show_telemetry !== false && tiles.length ? `
+            <div class="telemetry-grid">
+              ${tiles.map((tl) => `
+                <div class="tele-tile" style="${tl.active ? `border-color:${tl.accent}` : ""}">
+                  <div class="tele-lbl"><span>${tl.icon}</span><span>${esc(tl.label)}</span></div>
+                  <div class="tele-val">${tl.value}</div>
+                  ${tl.subHtml ? tl.subHtml : (tl.sub ? `<div class="tele-sub">${esc(tl.sub)}</div>` : "")}
+                </div>
+              `).join("")}
+            </div>
+          ` : "",
+        rooms: cfg.show_rooms !== false && rooms.length ? `
+            <div class="sec-title">${esc(this._t("rooms_title"))}</div>
+            <div class="rooms-grid">
+              ${rooms.map((rm) => {
+                const key = `room:${rm.id}`;
+                const tgt = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
+                const stateCls = rm.active_heating ? "heating" : rm.active_cooling ? "cooling" : "";
+                const srcNames = (rm.active_heat_source_names || []).join(", ");
+                const srcChip = rm.active_heating
+                  ? `<span class="src-chip heat">🔥 ${esc(srcNames || this._t("heating"))}</span>`
+                  : rm.active_cooling
+                  ? `<span class="src-chip cool">❄ ${esc(srcNames || this._t("cooling"))}</span>`
+                  : `<span class="src-chip">${esc(this._t("standby"))}</span>`;
+                return `
+                  <div class="room-tile ${stateCls}">
+                    <div class="room-top">
+                      <div class="room-name">${esc(rm.name)}</div>
+                      <div class="room-temp">
+                        ${fmtTemp(rm.room_temp)}
+                        ${rm.room_humidity !== null && rm.room_humidity !== undefined ? `<span class="room-hum">${Math.round(rm.room_humidity)}%</span>` : ""}
+                      </div>
+                    </div>
+                    <div class="room-meta">
+                      ${srcChip}
+                      ${rm.mirror_mode === "follow_active" && (rm.hybrid_mirror_thermostats || []).length ? `<span class="src-chip hybrid">⇄ ${esc(this._t("hybrid_short"))}</span>` : ""}
+                      <button type="button" class="room-boost-btn ${rm.room_boost_active ? `on ${(rm.boost_delta ?? 0) < 0 || isCoolingBoost ? "cool" : ""}` : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
+                        🚀 ${rm.room_boost_active
+                          ? `${(rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)) > 0 ? "+" : ""}${rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)}° · ${rm.boost_remaining_min || 0}${esc(this._t("min_short"))} ×`
+                          : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
+                      </button>
+                      ${rm.manual_override_active ? `
+                        <button type="button" class="ov-chip" data-clr-room-ov="${esc(rm.id)}">
+                          ${esc(this._t("manual_short"))} · ${rm.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
+                        </button>
+                      ` : ""}
+                    </div>
+                    ${renderTempControl("room", rm.id, tgt, stateCls)}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          ` : "",
+        standalone: cfg.show_standalone !== false && standaloneDevs.length ? `
+            <div class="sec-title" style="margin-top:12px">${esc(this._t("standalone_title"))}</div>
+            <div class="standalone-list">
+              ${standaloneDevs.map((d) => {
+                const key = `device:${d.entity_id}`;
+                const tgt = this._pendingTargets[key] !== undefined
+                  ? this._pendingTargets[key]
+                  : (d.manual_override_temp ?? d.target_temp ?? d.schedule_temp ?? 21.0);
+                const stateCls = d.active_heating ? "heating" : d.active_cooling ? "cooling" : "";
+                const icon = d.type === "ac" ? "❄" : "🔥";
+                return `
+                  <div class="standalone-row ${stateCls}">
+                    <div class="standalone-head">
+                      <div>
+                        <div class="standalone-name">${icon} ${esc(d.friendly_name || d.entity_id)}</div>
+                        <div class="standalone-sub">
+                          ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
+                          ${d.active_heating ? esc(this._t("heating")) : d.active_cooling ? esc(this._t("cooling")) : esc(this._t("standby"))}
+                        </div>
+                      </div>
+                      ${d.manual_override_active ? `
+                        <button type="button" class="ov-chip" data-clr-dev-ov="${esc(d.entity_id)}">
+                          ${esc(this._t("manual_short"))} · ${d.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
+                        </button>
+                      ` : ""}
+                    </div>
+                    ${renderTempControl("device", d.entity_id, tgt, stateCls)}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          ` : "",
+      };
       root.innerHTML = `
         <style>
           :host { display: block; }
@@ -1397,214 +2280,7 @@
             </div>
           ` : ""}
 
-          ${cfg.show_controls !== false ? `
-            <div class="controls-row">
-              <div class="seg-group">
-                <button type="button" class="seg-btn ${controlMode === "automatic" ? "active" : ""}" data-ctrl-mode="automatic">${esc(this._t("mode_auto"))}</button>
-                <button type="button" class="seg-btn ${controlMode === "comfort" ? "active" : ""}" data-ctrl-mode="comfort">${esc(this._t("mode_comfort"))}</button>
-                <button type="button" class="seg-btn ${controlMode === "cooling" ? "active cool" : ""}" data-ctrl-mode="cooling">❄ ${esc(this._t("mode_cooling"))}</button>
-                <button type="button" class="seg-btn ${controlMode === "paused" ? "active pause" : ""}" data-ctrl-mode="paused">${esc(this._t("mode_paused"))}</button>
-              </div>
-              <button type="button" class="act-pill ${st.boost_active ? `boost-on ${isCoolingBoost ? "cool" : ""}` : ""}" id="btn-boost">
-                🚀 ${st.boost_active ? esc(this._t("boost_active", { min: st.boost_remaining_min || 0 })) : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
-              </button>
-              ${(st.manual_override_count || 0) > 0 ? `
-                <button type="button" class="act-pill ov-clear" id="btn-clear-all-ov">
-                  ↺ ${esc(this._t("clear_overrides", { count: st.manual_override_count }))}
-                </button>
-              ` : ""}
-            </div>
-          ` : ""}
-
-          ${cfg.show_schedule_selector !== false ? `
-            <div class="schedule-row">
-              <div class="sched-select-wrap ${isCustomTemplate ? "custom-active" : ""}">
-                <span class="sched-lbl">📅 ${esc(this._t("active_schedule"))}:</span>
-                <select class="sched-select" id="sel-schedule-template">
-                  ${scheduleTemplates.map((opt) => `
-                    <option value="${esc(opt)}" ${opt === selectedTemplateOpt ? "selected" : ""}>
-                      ${esc(opt === "__normal_schedule__" ? this._t("normal_schedule") : opt)}
-                    </option>
-                  `).join("")}
-                </select>
-              </div>
-              <div class="season-seg">
-                <button type="button" class="season-btn ${activeSeason === "winter" ? "active-winter" : ""}" data-season-val="winter">❄ ${esc(this._t("season_winter"))}</button>
-                <button type="button" class="season-btn ${activeSeason === "summer" ? "active-summer" : ""}" data-season-val="summer">☀ ${esc(this._t("season_summer"))}</button>
-              </div>
-            </div>
-          ` : ""}
-
-          ${cfg.show_eco_pump === true ? `
-            <div class="eco-panel ${ecoEnabled ? "active" : ""}">
-              <div class="eco-top">
-                <div class="eco-title-wrap">
-                  <span class="eco-title">🌿 ${esc(this._t("eco.title"))}</span>
-                  <span class="eco-state-pill ${ecoStatePillCls}">${esc(ecoStateText)}</span>
-                </div>
-                <div class="eco-ctrls">
-                  <button type="button" class="eco-toggle ${ecoEnabled ? "on" : ""}" id="btn-eco-enable">
-                    ${ecoEnabled ? "● ON" : "○ OFF"}
-                  </button>
-                  <div class="eco-seg">
-                    <button type="button" class="eco-seg-btn ${ecoMode === "auto" ? "active" : ""}" data-eco-mode="auto">${esc(this._t("eco.mode_auto"))}</button>
-                    <button type="button" class="eco-seg-btn ${ecoMode === "manual" ? "active" : ""}" data-eco-mode="manual">${esc(this._t("eco.mode_manual"))}</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="eco-slider-box">
-                <div class="eco-slider-head">
-                  <span>⏱ ${esc(this._t("eco.preheat_lbl"))} (${ecoMode === "auto" ? esc(this._t("eco.mode_auto")) : esc(this._t("eco.mode_manual"))})</span>
-                  <span id="eco-preheat-val">${ecoMode === "auto" ? `${esc(this._t("eco.computed_lbl"))}: ${ecoPreheatCalc}${esc(this._t("min_short"))} · ` : ""}${ecoPreheatManual}${esc(this._t("min_short"))}</span>
-                </div>
-                <div class="slider-row">
-                  <span class="slider-bound">1${esc(this._t("min_short"))}</span>
-                  <input
-                    type="range"
-                    class="temp-slider"
-                    id="slider-eco-preheat"
-                    min="1"
-                    max="60"
-                    step="1"
-                    value="${ecoPreheatManual}"
-                    style="--pct:${Math.round(((ecoPreheatManual - 1) / 59) * 100)}%;--slider-accent:#4caf50"
-                  >
-                  <span class="slider-bound">60${esc(this._t("min_short"))}</span>
-                </div>
-              </div>
-
-              <div class="eco-grid">
-                <div class="eco-stat">
-                  <div class="eco-stat-lbl">🧠 ${esc(this._t("eco.learning_lbl"))}</div>
-                  <div class="eco-stat-val">
-                    ${eco.learning_active
-                      ? esc(this._t("eco.learning_measuring"))
-                      : eco.learning_ready
-                      ? esc(this._t("eco.learning_ready", { samples: ecoSamples, k: eco.k_factor ?? 12.0 }))
-                      : esc(this._t("eco.learning_collecting", { samples: ecoSamples }))}
-                  </div>
-                  <div class="eco-prog-bar"><div class="eco-prog-fill" style="width:${ecoProgressPct}%"></div></div>
-                  ${eco.last_warmup_min !== null && eco.last_warmup_min !== undefined ? `<div class="eco-stat-sub">${esc(this._t("eco.last_warmup"))}: ${eco.last_warmup_min}${esc(this._t("min_short"))}</div>` : ""}
-                </div>
-
-                <div class="eco-stat">
-                  <div class="eco-stat-lbl">⏰ ${esc(this._t("eco.next_heat"))}</div>
-                  <div class="eco-stat-val">
-                    ${eco.next_heat_in_min !== null && eco.next_heat_in_min !== undefined
-                      ? `${eco.next_heat_in_min}${esc(this._t("min_short"))}${eco.next_heat_label ? ` · ${esc(eco.next_heat_label)}` : ""}`
-                      : esc(this._t("eco.next_heat_none"))}
-                  </div>
-                  <div class="eco-stat-sub">${esc(this._t("eco.demand_rooms"))}: ${eco.real_demand_count ?? 0} · ${st.pump_running ? esc(this._t("pump_on")) : esc(this._t("pump_off"))}</div>
-                </div>
-
-                <div class="eco-stat">
-                  <div class="eco-stat-lbl">⚡ ${esc(this._t("eco.saved_lbl"))}</div>
-                  <div class="eco-stat-val">${esc(this._t("eco.saved_today"))}: ${esc(fmtDur(eco.saved_min_today))}</div>
-                  <div class="eco-stat-sub">${esc(this._t("eco.saved_total"))}: ${esc(fmtDur(eco.saved_min_total))}</div>
-                </div>
-
-                <div class="eco-stat">
-                  <div class="eco-stat-lbl">🌡 ${esc(this._t("buffer"))} / ${esc(this._t("return_short"))}</div>
-                  <div class="eco-stat-val">${fmtTemp(st.buffer_temp)} / ${fmtTemp(st.return_temp)}</div>
-                  <div class="eco-stat-sub">${st.buffer_rate_c_per_h ? `${st.buffer_rate_c_per_h > 0 ? "+" : ""}${st.buffer_rate_c_per_h}°/h · ` : ""}Min ${eco.min_run_min ?? 10}/${eco.min_off_min ?? 15}${esc(this._t("min_short"))}</div>
-                </div>
-              </div>
-
-              <div class="eco-foot">
-                <span>${esc(this._t("eco.computed_lbl"))}: <strong>${ecoPreheatCalc}${esc(this._t("min_short"))}</strong></span>
-                <button type="button" class="icon-btn" id="btn-eco-reset" style="padding:4px 9px;font-size:11px">↺ ${esc(this._t("eco.reset_btn"))}</button>
-              </div>
-            </div>
-          ` : ""}
-
-          ${cfg.show_telemetry !== false && tiles.length ? `
-            <div class="telemetry-grid">
-              ${tiles.map((tl) => `
-                <div class="tele-tile" style="${tl.active ? `border-color:${tl.accent}` : ""}">
-                  <div class="tele-lbl"><span>${tl.icon}</span><span>${esc(tl.label)}</span></div>
-                  <div class="tele-val">${tl.value}</div>
-                  ${tl.subHtml ? tl.subHtml : (tl.sub ? `<div class="tele-sub">${esc(tl.sub)}</div>` : "")}
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-
-          ${cfg.show_rooms !== false && rooms.length ? `
-            <div class="sec-title">${esc(this._t("rooms_title"))}</div>
-            <div class="rooms-grid">
-              ${rooms.map((rm) => {
-                const key = `room:${rm.id}`;
-                const tgt = this._pendingTargets[key] !== undefined ? this._pendingTargets[key] : (rm.effective_target ?? 21.0);
-                const stateCls = rm.active_heating ? "heating" : rm.active_cooling ? "cooling" : "";
-                const srcNames = (rm.active_heat_source_names || []).join(", ");
-                const srcChip = rm.active_heating
-                  ? `<span class="src-chip heat">🔥 ${esc(srcNames || this._t("heating"))}</span>`
-                  : rm.active_cooling
-                  ? `<span class="src-chip cool">❄ ${esc(srcNames || this._t("cooling"))}</span>`
-                  : `<span class="src-chip">${esc(this._t("standby"))}</span>`;
-                return `
-                  <div class="room-tile ${stateCls}">
-                    <div class="room-top">
-                      <div class="room-name">${esc(rm.name)}</div>
-                      <div class="room-temp">
-                        ${fmtTemp(rm.room_temp)}
-                        ${rm.room_humidity !== null && rm.room_humidity !== undefined ? `<span class="room-hum">${Math.round(rm.room_humidity)}%</span>` : ""}
-                      </div>
-                    </div>
-                    <div class="room-meta">
-                      ${srcChip}
-                      ${rm.mirror_mode === "follow_active" && (rm.hybrid_mirror_thermostats || []).length ? `<span class="src-chip hybrid">⇄ ${esc(this._t("hybrid_short"))}</span>` : ""}
-                      <button type="button" class="room-boost-btn ${rm.room_boost_active ? `on ${(rm.boost_delta ?? 0) < 0 || isCoolingBoost ? "cool" : ""}` : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
-                        🚀 ${rm.room_boost_active
-                          ? `${(rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)) > 0 ? "+" : ""}${rm.boost_delta ?? (isCoolingBoost ? -boostCoolDelta : boostDelta)}° · ${rm.boost_remaining_min || 0}${esc(this._t("min_short"))} ×`
-                          : `${esc(this._t("boost_btn"))} ${isCoolingBoost ? `−${boostCoolDelta}°` : `+${boostDelta}°`}`}
-                      </button>
-                      ${rm.manual_override_active ? `
-                        <button type="button" class="ov-chip" data-clr-room-ov="${esc(rm.id)}">
-                          ${esc(this._t("manual_short"))} · ${rm.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
-                        </button>
-                      ` : ""}
-                    </div>
-                    ${renderTempControl("room", rm.id, tgt, stateCls)}
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          ` : ""}
-
-          ${cfg.show_standalone !== false && standaloneDevs.length ? `
-            <div class="sec-title" style="margin-top:12px">${esc(this._t("standalone_title"))}</div>
-            <div class="standalone-list">
-              ${standaloneDevs.map((d) => {
-                const key = `device:${d.entity_id}`;
-                const tgt = this._pendingTargets[key] !== undefined
-                  ? this._pendingTargets[key]
-                  : (d.manual_override_temp ?? d.target_temp ?? d.schedule_temp ?? 21.0);
-                const stateCls = d.active_heating ? "heating" : d.active_cooling ? "cooling" : "";
-                const icon = d.type === "ac" ? "❄" : "🔥";
-                return `
-                  <div class="standalone-row ${stateCls}">
-                    <div class="standalone-head">
-                      <div>
-                        <div class="standalone-name">${icon} ${esc(d.friendly_name || d.entity_id)}</div>
-                        <div class="standalone-sub">
-                          ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
-                          ${d.active_heating ? esc(this._t("heating")) : d.active_cooling ? esc(this._t("cooling")) : esc(this._t("standby"))}
-                        </div>
-                      </div>
-                      ${d.manual_override_active ? `
-                        <button type="button" class="ov-chip" data-clr-dev-ov="${esc(d.entity_id)}">
-                          ${esc(this._t("manual_short"))} · ${d.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
-                        </button>
-                      ` : ""}
-                    </div>
-                    ${renderTempControl("device", d.entity_id, tgt, stateCls)}
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          ` : ""}
+          ${sectionOrder.map((secKey) => proSections[secKey] || "").join("")}
         </ha-card>
       `;
 
@@ -1768,6 +2444,88 @@
           if (this._draggingKey === key) this._draggingKey = null;
         });
       });
+
+      // Kids mode PIN keypad bindings
+      r.querySelectorAll("[data-open-pin]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          this._pinModalOpen = true;
+          this._pinBuffer = "";
+          this._pinError = "";
+          this._render();
+        })
+      );
+      r.querySelectorAll("[data-lock-pin]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          this._pinModalOpen = false;
+          this._pinBuffer = "";
+          this._pinError = "";
+          this._callAction("lock_kids_pin");
+        })
+      );
+      r.querySelectorAll("[data-pin-digit]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          if (this._pinBuffer.length >= 8) return;
+          this._pinBuffer += btn.dataset.pinDigit;
+          this._pinError = "";
+          const dotsEl = r.querySelector("#pin-dots");
+          if (dotsEl) dotsEl.textContent = "•".repeat(this._pinBuffer.length);
+        })
+      );
+      on("#btn-pin-bk", "click", () => {
+        this._pinBuffer = this._pinBuffer.slice(0, -1);
+        const dotsEl = r.querySelector("#pin-dots");
+        if (dotsEl) dotsEl.textContent = "•".repeat(this._pinBuffer.length) || "— — — —";
+      });
+      on("#btn-pin-ok", "click", () => this._submitKidsPin());
+      on("#btn-pin-cancel", "click", () => {
+        this._pinModalOpen = false;
+        this._pinBuffer = "";
+        this._pinError = "";
+        this._render();
+      });
+
+      // Family mode: direct 270° circular touch thermostat dragging (with pointer capture!)
+      r.querySelectorAll("[data-dial-room]").forEach((svg) => {
+        const rid = svg.dataset.dialRoom;
+        const key = svg.dataset.dialKey;
+        const minT = parseFloat(svg.dataset.dialMin) || 18.0;
+        const maxT = parseFloat(svg.dataset.dialMax) || 26.0;
+        let activePtr = null;
+        let lastVal = null;
+
+        const updateFromEvent = (e) => {
+          const val = pointerToDialTemp(e.clientX, e.clientY, svg, minT, maxT);
+          lastVal = val;
+          this._draggingKey = key;
+          this._pendingTargets[key] = val;
+          this._updateTargetInPlace("room", rid, val, true);
+        };
+
+        svg.addEventListener("pointerdown", (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          e.preventDefault();
+          activePtr = e.pointerId;
+          try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+          updateFromEvent(e);
+        });
+        svg.addEventListener("pointermove", (e) => {
+          if (activePtr === null || e.pointerId !== activePtr) return;
+          e.preventDefault();
+          updateFromEvent(e);
+        });
+        const finishDrag = (e) => {
+          if (activePtr === null || e.pointerId !== activePtr) return;
+          activePtr = null;
+          try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+          if (this._draggingKey === key) this._draggingKey = null;
+          if (lastVal !== null) {
+            this._scheduleCommit("room", rid, lastVal, 0);
+            lastVal = null;
+          }
+        };
+        svg.addEventListener("pointerup", finishDrag);
+        svg.addEventListener("pointercancel", finishDrag);
+      });
     }
   }
 
@@ -1777,15 +2535,56 @@
       this.attachShadow({ mode: "open" });
       this._hass = null;
       this._config = {};
+      this._roomsCache = [];
+      this._roomsLoaded = false;
     }
 
     set hass(hass) {
+      const first = !this._hass;
       this._hass = hass;
+      if (hass) {
+        this._collectRoomsFromHass();
+        if (first || !this._roomsLoaded) {
+          this._fetchRoomsFromWs();
+        }
+      }
       this._render();
     }
 
+    _collectRoomsFromHass() {
+      if (!this._hass) return;
+      const found = [];
+      for (const [eid, st] of Object.entries(this._hass.states || {})) {
+        if (eid.startsWith("climate.") && st.attributes?.room_id) {
+          const rid = String(st.attributes.room_id);
+          if (!found.some((x) => x.id === rid)) {
+            found.push({ id: rid, name: String(st.attributes.room_name || st.attributes.friendly_name || rid) });
+          }
+        }
+      }
+      if (found.length) {
+        this._roomsCache = found;
+        this._roomsLoaded = true;
+      }
+    }
+
+    async _fetchRoomsFromWs() {
+      if (!this._hass?.callWS) return;
+      try {
+        const res = await this._hass.callWS({ type: "hybrid_heating/get_card_state" });
+        const roomsObj = res?.status?.rooms || {};
+        const list = Object.values(roomsObj).map((rm) => ({ id: rm.id, name: rm.name }));
+        if (list.length) {
+          this._roomsCache = list;
+          this._roomsLoaded = true;
+          this._render();
+        }
+      } catch (_) {}
+    }
+
     setConfig(config) {
-      this._config = {
+      const merged = {
+        card_mode: "pro",
         title: "",
         compact: false,
         show_header: true,
@@ -1798,8 +2597,14 @@
         show_sliders: true,
         show_standalone: true,
         show_panel_link: true,
+        room_ids: [],
+        section_order: [...DEFAULT_SECTION_ORDER],
         ...(config || {}),
       };
+      if (!CARD_MODES.includes(merged.card_mode)) merged.card_mode = "pro";
+      merged.room_ids = Array.isArray(merged.room_ids) ? merged.room_ids.filter(Boolean) : [];
+      merged.section_order = normalizeSectionOrder(merged.section_order);
+      this._config = merged;
       this._render();
     }
 
@@ -1816,28 +2621,44 @@
         bubbles: true,
         composed: true,
       }));
+      this._render();
     }
 
     _render() {
       const c = this._config || {};
-      const checks = [
-        ["compact", false],
-        ["show_header", true],
-        ["show_eco_badge", true],
-        ["show_controls", true],
-        ["show_eco_pump", false],
-        ["show_schedule_selector", true],
-        ["show_telemetry", true],
-        ["show_rooms", true],
-        ["show_sliders", true],
-        ["show_standalone", true],
-        ["show_panel_link", true],
-      ];
+      const cm = CARD_MODES.includes(c.card_mode) ? c.card_mode : "pro";
+      const order = normalizeSectionOrder(c.section_order);
+      const selectedRooms = Array.isArray(c.room_ids) ? c.room_ids : [];
+
+      const checks = cm === "pro"
+        ? [
+            ["compact", false],
+            ["show_header", true],
+            ["show_eco_badge", true],
+            ["show_controls", true],
+            ["show_eco_pump", false],
+            ["show_schedule_selector", true],
+            ["show_telemetry", true],
+            ["show_rooms", true],
+            ["show_sliders", true],
+            ["show_standalone", true],
+            ["show_panel_link", true],
+          ]
+        : cm === "family"
+        ? [
+            ["compact", false],
+            ["show_header", true],
+            ["show_controls", true],
+          ]
+        : [
+            ["compact", false],
+          ];
+
       this.shadowRoot.innerHTML = `
         <style>
           .ed { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
           label.txt { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color, #999); }
-          input[type="text"] {
+          input[type="text"], select {
             padding: 8px 10px; border-radius: 8px;
             border: 1px solid var(--divider-color, #555);
             background: var(--card-background-color, #1e1e1e);
@@ -1845,27 +2666,121 @@
           }
           label.chk { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; color: var(--primary-text-color, #eee); }
           input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; }
+          .ed-box {
+            padding: 10px 12px; border-radius: 10px;
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.3));
+            background: var(--secondary-background-color, rgba(128,128,128,0.08));
+            display: flex; flex-direction: column; gap: 8px;
+          }
+          .ed-box-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; color: var(--primary-text-color, #eee); }
+          .ed-hint { font-size: 12px; color: var(--secondary-text-color, #999); }
+          .ord-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 6px 9px; border-radius: 8px;
+            background: var(--card-background-color, rgba(0,0,0,0.18));
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.2));
+            font-size: 13px; color: var(--primary-text-color, #eee);
+          }
+          .ord-btns { display: flex; gap: 4px; }
+          .ord-btn {
+            border: 1px solid var(--divider-color, #555); background: transparent;
+            color: var(--primary-text-color, #eee); border-radius: 6px;
+            padding: 2px 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+          }
+          .ord-btn:disabled { opacity: 0.3; cursor: default; }
+          .rooms-chk-grid { display: flex; flex-wrap: wrap; gap: 10px; }
         </style>
         <div class="ed">
           <label class="txt">
-            <span>${esc(this._t("title"))}</span>
-            <input type="text" id="ed-title" value="${esc(c.title || "")}" placeholder="${esc(this._t("title_placeholder"))}">
+            <span>${esc(this._t("card_mode"))}</span>
+            <select id="ed-card-mode">
+              <option value="pro" ${cm === "pro" ? "selected" : ""}>${esc(this._t("card_mode_pro"))}</option>
+              <option value="family" ${cm === "family" ? "selected" : ""}>${esc(this._t("card_mode_family"))}</option>
+              <option value="kids" ${cm === "kids" ? "selected" : ""}>${esc(this._t("card_mode_kids"))}</option>
+            </select>
           </label>
+
+          ${cm !== "kids" ? `
+            <label class="txt">
+              <span>${esc(this._t("title"))}</span>
+              <input type="text" id="ed-title" value="${esc(c.title || "")}" placeholder="${esc(this._t("title_placeholder"))}">
+            </label>
+          ` : ""}
+
+          ${this._roomsCache.length ? `
+            <div class="ed-box">
+              <div class="ed-box-head">${esc(this._t("room_filter"))}</div>
+              <div class="ed-hint">${esc(this._t("room_filter_all"))}</div>
+              <div class="rooms-chk-grid">
+                ${this._roomsCache.map((rm) => `
+                  <label class="chk">
+                    <input type="checkbox" data-ed-room="${esc(rm.id)}" ${selectedRooms.includes(rm.id) ? "checked" : ""}>
+                    <span>${esc(rm.name)}</span>
+                  </label>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
           ${checks.map(([k, def]) => `
             <label class="chk">
               <input type="checkbox" data-ed-chk="${k}" ${(c[k] ?? def) ? "checked" : ""}>
               <span>${esc(this._t(k))}</span>
             </label>
           `).join("")}
+
+          ${cm === "pro" ? `
+            <div class="ed-box">
+              <div class="ed-box-head">
+                <span>${esc(this._t("section_order_title"))}</span>
+                <button type="button" class="ord-btn" id="ed-ord-reset">${esc(this._t("section_order_reset"))}</button>
+              </div>
+              ${order.map((sec, idx) => `
+                <div class="ord-row">
+                  <span>${idx + 1}. ${esc(this._t(`sec_${sec}`))}</span>
+                  <div class="ord-btns">
+                    <button type="button" class="ord-btn" data-ord-move="${idx}" data-ord-dir="-1" ${idx === 0 ? "disabled" : ""}>↑</button>
+                    <button type="button" class="ord-btn" data-ord-move="${idx}" data-ord-dir="1" ${idx === order.length - 1 ? "disabled" : ""}>↓</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
         </div>
       `;
 
+      const modeSel = this.shadowRoot.querySelector("#ed-card-mode");
+      if (modeSel) {
+        modeSel.addEventListener("change", (e) => this._emit({ card_mode: e.target.value }));
+      }
       const inp = this.shadowRoot.querySelector("#ed-title");
       if (inp) {
         inp.addEventListener("change", (e) => this._emit({ title: e.target.value }));
       }
       this.shadowRoot.querySelectorAll("[data-ed-chk]").forEach((el) =>
         el.addEventListener("change", (e) => this._emit({ [el.dataset.edChk]: e.target.checked }))
+      );
+      this.shadowRoot.querySelectorAll("[data-ed-room]").forEach((el) =>
+        el.addEventListener("change", () => {
+          const picked = [...this.shadowRoot.querySelectorAll("[data-ed-room]:checked")].map((x) => x.dataset.edRoom);
+          this._emit({ room_ids: picked });
+        })
+      );
+      const resetOrd = this.shadowRoot.querySelector("#ed-ord-reset");
+      if (resetOrd) {
+        resetOrd.addEventListener("click", () => this._emit({ section_order: [...DEFAULT_SECTION_ORDER] }));
+      }
+      this.shadowRoot.querySelectorAll("[data-ord-move]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.ordMove, 10);
+          const dir = parseInt(btn.dataset.ordDir, 10);
+          const next = [...order];
+          const swap = idx + dir;
+          if (swap >= 0 && swap < next.length) {
+            [next[idx], next[swap]] = [next[swap], next[idx]];
+            this._emit({ section_order: next });
+          }
+        })
       );
     }
   }

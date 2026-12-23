@@ -6,7 +6,9 @@ import asyncio
 from collections import deque
 from datetime import timedelta
 import logging
+import hmac
 import math
+import re
 import time
 from typing import Any
 
@@ -130,6 +132,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._eco_overrun_rem_min: int = 0
         self._eco_min_off_rem_min: int = 0
         self._eco_real_demand_count: int = 0
+        self._kids_pin_unlock_until: float = 0.0
         self._away_applied_at: float | None = None
         self._fire_reminder_active: bool = False
         self._fire_reminder_sent_ts: float = 0.0
@@ -737,6 +740,87 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._eco_warmup_session = None
         self._log_decision("pump_eco_learning_reset")
         await self._async_persist_runtime()
+
+    def is_kids_pin_unlocked(self, now_ts: float | None = None) -> bool:
+        ts = time.time() if now_ts is None else now_ts
+        if self._kids_pin_unlock_until > ts:
+            return True
+        if self._kids_pin_unlock_until > 0.0:
+            self._kids_pin_unlock_until = 0.0
+        return False
+
+    def is_kids_control_allowed(self, now_ts: float | None = None) -> bool:
+        return bool(self.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED)) or self.is_kids_pin_unlocked(now_ts)
+
+    def try_unlock_kids_pin(self, entered_pin: str) -> tuple[bool, str]:
+        """Verifies Kids PIN on the backend using constant-time comparison."""
+        stored = re.sub(r"\D", "", str(self.cfg.get(CONF_KIDS_PIN, DEFAULT_KIDS_PIN) or ""))
+        if not stored:
+            return False, "pin_not_configured"
+        candidate = re.sub(r"\D", "", str(entered_pin or ""))
+        if not candidate or not hmac.compare_digest(candidate, stored):
+            return False, "invalid_pin"
+        mins = max(1, min(120, int(self.cfg.get(CONF_KIDS_PIN_UNLOCK_MIN, DEFAULT_KIDS_PIN_UNLOCK_MIN))))
+        self._kids_pin_unlock_until = time.time() + (mins * 60.0)
+        self._log_decision("kids_pin_unlocked", {"minutes": mins})
+        return True, "ok"
+
+    def lock_kids_pin(self) -> None:
+        """Immediately revokes temporary PIN unlock."""
+        if self._kids_pin_unlock_until > 0.0:
+            self._kids_pin_unlock_until = 0.0
+            self._log_decision("kids_pin_locked")
+
+    async def async_set_kids_control_config(
+        self,
+        enabled: bool | None = None,
+        min_temp: float | None = None,
+        max_temp: float | None = None,
+    ) -> None:
+        """Updates Kids card parental permission lock & safe bounds and persists into options."""
+        changed = False
+        if enabled is not None:
+            new_en = bool(enabled)
+            if bool(self.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED)) != new_en:
+                self.cfg[CONF_KIDS_CONTROL_ENABLED] = new_en
+                if not new_en:
+                    self._kids_pin_unlock_until = 0.0
+                self._log_decision("kids_control_toggled", {"state": "ON" if new_en else "OFF"})
+                changed = True
+        cur_min = float(self.cfg.get(CONF_KIDS_MIN_TEMP, DEFAULT_KIDS_MIN_TEMP))
+        cur_max = float(self.cfg.get(CONF_KIDS_MAX_TEMP, DEFAULT_KIDS_MAX_TEMP))
+        if min_temp is not None:
+            new_min = round(max(16.0, min(24.0, float(min_temp))) * 2) / 2
+            if new_min != cur_min:
+                cur_min = new_min
+                self.cfg[CONF_KIDS_MIN_TEMP] = cur_min
+                changed = True
+        if max_temp is not None:
+            new_max = round(max(18.0, min(26.0, float(max_temp))) * 2) / 2
+            if new_max != cur_max:
+                cur_max = new_max
+                self.cfg[CONF_KIDS_MAX_TEMP] = cur_max
+                changed = True
+        if cur_max < cur_min + 0.5:
+            cur_max = min(26.0, round((cur_min + 0.5) * 2) / 2)
+            self.cfg[CONF_KIDS_MAX_TEMP] = cur_max
+            changed = True
+
+        if changed:
+            entry = (
+                self.hass.config_entries.async_get_entry(self.entry_id)
+                if hasattr(self.hass, "config_entries")
+                else None
+            )
+            if entry is not None:
+                merged = {
+                    **entry.data,
+                    **entry.options,
+                    CONF_KIDS_CONTROL_ENABLED: bool(self.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED)),
+                    CONF_KIDS_MIN_TEMP: float(self.cfg.get(CONF_KIDS_MIN_TEMP, DEFAULT_KIDS_MIN_TEMP)),
+                    CONF_KIDS_MAX_TEMP: float(self.cfg.get(CONF_KIDS_MAX_TEMP, DEFAULT_KIDS_MAX_TEMP)),
+                }
+                self.hass.config_entries.async_update_entry(entry, options=merged)
 
     def _friendly_name(self, entity_id: str) -> str:
         st = self.hass.states.get(entity_id)
@@ -4258,6 +4342,20 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "min_run_min": int(self.cfg.get(CONF_PUMP_ECO_MIN_RUN_MIN, DEFAULT_PUMP_ECO_MIN_RUN_MIN)),
                 "min_off_min": int(self.cfg.get(CONF_PUMP_ECO_MIN_OFF_MIN, DEFAULT_PUMP_ECO_MIN_OFF_MIN)),
                 "overrun_min": int(self.cfg.get(CONF_PUMP_ECO_OVERRUN_MIN, DEFAULT_PUMP_ECO_OVERRUN_MIN)),
+            },
+            "kids_control": {
+                "enabled": bool(self.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED)),
+                "pin_configured": bool(re.sub(r"\D", "", str(self.cfg.get(CONF_KIDS_PIN, DEFAULT_KIDS_PIN) or ""))),
+                "pin_unlocked": self.is_kids_pin_unlocked(now_ts),
+                "pin_unlock_remaining_min": (
+                    max(1, int(math.ceil((self._kids_pin_unlock_until - now_ts) / 60.0)))
+                    if self.is_kids_pin_unlocked(now_ts)
+                    else 0
+                ),
+                "pin_unlock_min": int(self.cfg.get(CONF_KIDS_PIN_UNLOCK_MIN, DEFAULT_KIDS_PIN_UNLOCK_MIN)),
+                "unlocked": self.is_kids_control_allowed(now_ts),
+                "min_temp": float(self.cfg.get(CONF_KIDS_MIN_TEMP, DEFAULT_KIDS_MIN_TEMP)),
+                "max_temp": float(self.cfg.get(CONF_KIDS_MAX_TEMP, DEFAULT_KIDS_MAX_TEMP)),
             },
             "fancoil_active": fancoil_active,
             "frost_any_active": any(v.get("frost") for v in frost_info.values()),

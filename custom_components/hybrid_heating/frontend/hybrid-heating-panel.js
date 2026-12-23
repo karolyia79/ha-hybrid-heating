@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.1) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.2) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.1";
+    return this._data?.version || this._panel?.config?.version || "1.9.2";
   }
 
   _hasActiveInputFocus() {
@@ -513,6 +513,8 @@ class HybridHeatingPanel extends HTMLElement {
         this._showToast(this.t("toasts.pump_eco_updated"));
       } else if (action === "reset_pump_eco_learning") {
         this._showToast(this.t("toasts.pump_eco_learning_reset"));
+      } else if (action === "set_kids_control") {
+        this._showToast(this.t("toasts.kids_control_updated"));
       } else {
         this._showToast(this.t("toasts.action_done"));
       }
@@ -1149,8 +1151,54 @@ class HybridHeatingPanel extends HTMLElement {
           ${s.buffer_overheat ? `<span class="badge badge-err">${esc(this.t("live.overheat_badge"))}</span>` : ""}
           ${s.frost_any_active ? `<span class="badge badge-err">${esc(this.t("live.frost_badge"))}</span>` : ""}
           ${s.sensor_fault ? `<span class="badge badge-err">${esc(this.t("live.fault_badge"))}</span>` : ""}
+          ${s.kids_control ? `<span class="badge ${s.kids_control.unlocked ? "badge-ok" : "badge-muted"}">${esc(
+            s.kids_control.enabled
+              ? this.t("live.kids_badge_on", { min: s.kids_control.min_temp, max: s.kids_control.max_temp })
+              : s.kids_control.pin_unlocked
+              ? this.t("live.kids_badge_pin", { rem: s.kids_control.pin_unlock_remaining_min || 1 })
+              : this.t("live.kids_badge_off")
+          )}</span>` : ""}
         </div>
       </div>
+
+      ${s.pump_configured && s.pump_eco ? `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h2 style="margin:0">${esc(this.t("live.pump_eco_card_title"))}</h2>
+            <div class="row">
+              <button type="button" class="btn btn-sm ${s.pump_eco.enabled ? "btn-primary" : ""}" id="btn-live-eco-toggle" data-eco-en="${s.pump_eco.enabled ? "1" : "0"}">
+                ${esc(s.pump_eco.enabled ? this.t("live.pump_eco_toggle_off") : this.t("live.pump_eco_toggle_on"))}
+              </button>
+              <button type="button" class="btn btn-sm" id="btn-live-eco-reset">${esc(this.t("buttons.reset_pump_eco_learning"))}</button>
+            </div>
+          </div>
+          <div class="grid-stats">
+            <div class="stat">
+              <div class="lbl">${esc(this.t("live.pump_eco_state_lbl"))}</div>
+              <div class="val" style="font-size:15px">${esc(s.pump_eco.enabled ? s.pump_eco.state : this.t("off"))}</div>
+            </div>
+            <div class="stat">
+              <div class="lbl">${esc(this.t("live.pump_eco_lead_lbl"))}</div>
+              <div class="val">${s.pump_eco.calculated_preheat_min ?? s.pump_eco.preheat_min ?? 10} min</div>
+              <div style="font-size:11px;opacity:.8;margin-top:2px">${esc(s.pump_eco.mode === "manual" ? this.t("settings.pump_eco_mode_manual") : this.t("settings.pump_eco_mode_auto"))} (${s.pump_eco.preheat_min ?? 10} min)</div>
+            </div>
+            <div class="stat">
+              <div class="lbl">${esc(this.t("live.pump_eco_learn_lbl"))}</div>
+              <div class="val">${s.pump_eco.learned_samples ?? 0}/3 · k=${s.pump_eco.k_factor ?? 12.0}</div>
+              <div style="font-size:11px;opacity:.8;margin-top:2px">${s.pump_eco.last_warmup_min != null ? `${s.pump_eco.last_warmup_min} min` : (s.pump_eco.learning_active ? "…" : "—")}</div>
+            </div>
+            <div class="stat">
+              <div class="lbl">${esc(this.t("live.pump_eco_next_lbl"))}</div>
+              <div class="val" style="font-size:15px">${s.pump_eco.next_heat_in_min != null ? `${s.pump_eco.next_heat_in_min} min` : esc(this.t("live.pump_eco_next_none"))}</div>
+              ${s.pump_eco.next_heat_label ? `<div style="font-size:11px;opacity:.8;margin-top:2px">${esc(s.pump_eco.next_heat_label)}</div>` : ""}
+            </div>
+            <div class="stat">
+              <div class="lbl">${esc(this.t("live.pump_eco_saved_lbl"))}</div>
+              <div class="val">${s.pump_eco.saved_min_today ?? 0} / ${s.pump_eco.saved_min_total ?? 0} min</div>
+            </div>
+          </div>
+        </div>
+      ` : ""}
 
       ${(s.solar_thermal?.enabled || s.a2w?.enabled || s.gas?.enabled) ? `
         <div class="card">
@@ -2358,7 +2406,7 @@ class HybridHeatingPanel extends HTMLElement {
         </div>
         <div class="grid-form">
           <label>${esc(this.t("settings.pump_eco_mode"))}
-            <select data-cfg-key="pump_eco_mode">
+            <select data-cfg-str="pump_eco_mode">
               <option value="auto" ${(c.pump_eco_mode || "auto") === "auto" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_auto"))}</option>
               <option value="manual" ${(c.pump_eco_mode || "auto") === "manual" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_manual"))}</option>
             </select>
@@ -2449,6 +2497,21 @@ class HybridHeatingPanel extends HTMLElement {
           <button type="button" class="btn btn-sm" id="btn-reset-dyn-calib">${esc(this.t("buttons.reset_dynamic_calib"))}</button>
         </div>
       ` : ""}
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color, rgba(128,128,128,0.22))">
+        <div style="font-weight:700;margin-bottom:6px">${esc(this.t("settings.kids_control_title"))}</div>
+        <div class="hint" style="margin-bottom:10px">${esc(this.t("settings.kids_control_hint"))}</div>
+        <div class="row" style="margin-bottom:10px">
+          ${boolField("kids_control_enabled", false)}
+        </div>
+        <div class="grid-form">
+          <label>${esc(this.t("settings.kids_pin"))}
+            <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" data-cfg-text="kids_pin" value="${esc(c.kids_pin ?? "")}" placeholder="${esc(this.t("settings.kids_pin_placeholder"))}">
+          </label>
+          ${numField("kids_pin_unlock_min", 15, 1, 120, 1)}
+          ${numField("kids_min_temp", 19.5, 16.0, 24.0, 0.5)}
+          ${numField("kids_max_temp", 23.0, 18.0, 26.0, 0.5)}
+        </div>
+      </div>
     `;
 
     const sourcesBody = `
@@ -2501,7 +2564,7 @@ class HybridHeatingPanel extends HTMLElement {
       ${(hasBuffer || hasFancoils) ? this._renderCollapsibleCard("cfg_hydronic", this.t("settings.params_hydronic_title"), hydronicBody, { defaultOpen: true }) : ""}
       ${(hasPv || hasBattery) ? this._renderCollapsibleCard("cfg_solar", this.t("settings.params_solar_title"), solarBody, { defaultOpen: true }) : ""}
       ${hasAcs ? this._renderCollapsibleCard("cfg_ac_away", this.t("settings.params_ac_away_title"), acAwayBody, { defaultOpen: adv }) : ""}
-      ${this._renderCollapsibleCard("cfg_comfort", this.t("settings.params_comfort_title"), comfortBody, { defaultOpen: adv })}
+      ${this._renderCollapsibleCard("cfg_comfort", this.t("settings.params_comfort_title"), comfortBody, { defaultOpen: true })}
       ${(hasSolarThermal || hasA2W || hasGas || heatSourceCount >= 2) ? this._renderCollapsibleCard("cfg_sources", this.t("settings.params_sources_title"), sourcesBody, { defaultOpen: adv }) : ""}
       ${(hasAcs || hasA2W) ? this._renderCollapsibleCard("cfg_cooling", this.t("settings.params_cooling_title"), coolingBody, { defaultOpen: adv }) : ""}
     `;
@@ -2587,6 +2650,11 @@ class HybridHeatingPanel extends HTMLElement {
     on("#btn-clear-log", "click", () => this._runAction("clear_decision_log"));
     on("#btn-reset-dyn-calib", "click", () => this._runAction("reset_dynamic_calibration"));
     on("#btn-reset-eco-learn", "click", () => this._runAction("reset_pump_eco_learning"));
+    on("#btn-live-eco-reset", "click", () => this._runAction("reset_pump_eco_learning"));
+    on("#btn-live-eco-toggle", "click", (e) => {
+      const isOn = e.currentTarget.dataset.ecoEn === "1";
+      this._runAction("set_pump_eco", { enabled: !isOn });
+    });
     on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-live-dry-off", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty, false));

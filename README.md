@@ -45,7 +45,11 @@ A **Hybrid Heating Controller** egyetlen helyi (felhőmentes) rendszerben hangol
 
 #### 5. Beépített vezérlőpanel és Lovelace Dashboard kártya
 * **Oldalsávos vezérlőpanel (*Hibrid Fűtés*):** **Egyszerű / Haladó nézet** kapcsoló, összecsukható beállításkártyák, **Élő Konfiguráció-ellenőrző** (kiszűri a duplikált eszközöket, ütköző termosztátokat, hiányzó szenzorokat és dupla hiszterézist), valamint Recorder-kímélő 50 soros döntési napló.
-* **Beépített Dashboard kártya (`custom:hybrid-heating-card`):** Vizuális szerkesztővel hozzáadható kártya — élő üzemmód-jelzés, gyors üzemmódváltó (*Auto / Komfort / Hűtés / Szünet*), **Aktív fűtési órarend (sablon) és Téli/Nyári profilválasztó**, adaptív telemetria (puffer trend `°C/h`, PV, akku, hőmérsékletek), **globális és helyiségenkénti Boost** (télen `+2 °C`, nyáron/hűtésnél `−1 °C`), valamint **csúszkás, gyors `−` / `+` gombos és natív körtermosztátos** szobavezérlés.
+* **Beépített Dashboard kártya (`custom:hybrid-heating-card`) 3 megjelenítési móddal (`Pro / Családi / Gyerek`):**
+  * **Pro mód:** Teljes vezérlés átrendezhető blokksorrenddel (`section_order`), élő üzemmód-jelzéssel, **Aktív fűtési órarend és Téli/Nyári profilválasztóval**, opcionális **Pump Eco** vezérlő- és monitorblokkal, adaptív telemetriával, globális és szobai Boosttal, valamint csúszkás / gyors `−` `+` szobavezérléssel.
+  * **Családi mód (`family`):** Központi fali tabletekre optimalizált, sallangmentes felület — szobánként **beépített, közvetlenül ujjal tekerhető 270°-os kerek touch-termosztáttal**, közérthető állapotjelzéssel és szobai Boosttal.
+  * **Gyerek mód (`kids`):** Gyerekszobai tabletre tervezett nagy, színes, emojival ellátott csúszkás kártya szobaszűrővel (`room_ids`), **központi szülői engedélyező zárral** (natív `switch` entitással), **beállítható 4–8 számjegyű PIN-kódos ideiglenes feloldással** és biztonságos hőmérsékleti korláttal.
+* **Energiatakarékos szivattyú mód (Pump Eco Gate):** Igényvezérelt pufferszivattyú-leállítás utókeringetéssel és rángatásgátlóval (`min_run` / `min_off`), valamint előretekintő **öntanuló vagy manuális (`1–60 perc`) előforgatással**, amely megőrzi a puffer rétegződését és méri a megtakarított szivattyú-futásidőt.
 
 #### 6. Biztonság, kényelem és hibabiztos üzem
 * **Védelmek:** Puffer minimum hiszterézissel (`+1,5 °C`), puffer túlmelegedés elleni vész-hőleadás (`80 °C`), okos begyújtás-emlékeztető (éjszakai csendes sávval és napkollektor-némítással), heti szivattyú-megjáratás (*anti-seize*), `16 °C` fagyvédelem, ablaknyitás/-csukás késleltetés, éjszakai halk ventilátor-mód, automatikus távollét (*Auto-Away*).
@@ -126,15 +130,33 @@ show_panel_link: true
 ```
 
 ```yaml
-# Kompakt családi / mobilos kártya (csak szobák és gyors módváltás)
+# Családi fali tablet kártya (beépített kerek érintős termosztátokkal)
 type: custom:hybrid-heating-card
-title: Szobák hőmérséklete
-compact: true
+card_mode: family
+title: Otthon hőmérséklete
+show_header: true
 show_controls: true
+```
+
+```yaml
+# Gyerekszobai tablet kártya (szobaszűréssel, szülői zárral és PIN-nel)
+type: custom:hybrid-heating-card
+card_mode: kids
+room_ids:
+  - gyerekszoba
+```
+
+```yaml
+# Külön szivattyú Eco vezérlő- és monitorozó kártya
+type: custom:hybrid-heating-card
+card_mode: pro
+show_header: false
+show_eco_badge: false
+show_controls: false
+show_eco_pump: true
 show_schedule_selector: false
 show_telemetry: false
-show_rooms: true
-show_sliders: true
+show_rooms: false
 show_standalone: false
 show_panel_link: false
 ```
@@ -149,7 +171,7 @@ show_panel_link: false
 | `select` | Fűtési vezérlési mód (`automatic` / `comfort` / `cooling` / `paused`) | Gyors üzemmódváltás automatizmusból vagy dashboardról |
 | `select` | Szezonális órarend (`winter` / `summer`) | Téli és nyári profil váltása |
 | `select` | Aktív fűtési órarend (Normál órarend vagy egyedi 24 órás sablon) | Pl. *Home Office* vagy *Vendégek* sablon aktiválása |
-| `switch` | Automatika engedélyezése & Automatikus távollét | Főkapcsoló és Auto-Away kapcsoló |
+| `switch` | Automatika, Automatikus távollét, Szivattyú Eco & Gyerek kártya engedély | Főkapcsoló, Auto-Away, Pump Eco és szülői zár automatizmusokhoz |
 | `sensor` | Aktív üzemmód, rendszer-összefoglaló, PV/akku üzemidő és energia, PV fedezet, puffer ΔT, PV klíma fokozat | Energia-követés, értesítések, statisztikák |
 | `binary_sensor` | Távollét aktív, Fagyvédelem aktív, Puffer túlmelegedés | Riasztások és állapotjelzők |
 
@@ -184,7 +206,11 @@ show_panel_link: false
 
 #### 5. Built-In Control Panel & Lovelace Dashboard Card
 * **Sidebar Control Panel (*Hybrid Heating*):** **Simple / Advanced UI view toggle**, collapsible section cards, real-time **Configuration Health Checker** (detects duplicate devices, conflicting mirror thermostats, missing sensors, and `generic_thermostat` double hysteresis), and a Recorder-free 50-event decision log.
-* **Built-In Dashboard Card (`custom:hybrid-heating-card`):** Visual Editor support, live mode banner, quick mode selector (*Auto / Comfort / Cooling / Pause*), **Active Heating Schedule (template) & Winter/Summer selector**, adaptive telemetry tiles (buffer trend `°C/h`, PV, battery, temps), **global & per-room Boost** (`+2 °C` heating / `−1 °C` cooling by default), plus **smooth temperature sliders, race-free fast `−` / `+` buttons (with hold-to-repeat), and 1-tap native circular thermostat dials**.
+* **Built-In Dashboard Card (`custom:hybrid-heating-card`) with 3 Display Modes (`Pro / Family / Kids`):**
+  * **Pro mode:** Full control view with customizable `section_order`, live mode banner, **Active Heating Schedule & Winter/Summer selector**, optional **Pump Eco** monitoring/control section, adaptive telemetry, global & per-room Boost, smooth sliders, and fast `−` `+` steppers.
+  * **Family mode (`family`):** Clean wall-tablet interface with **built-in draggable 270° circular touch thermostat dials** per room, plain-language status labels, and per-room Boost.
+  * **Kids mode (`kids`):** Kid-friendly large colorful emoji & slider card with per-card room filtering (`room_ids`), a **central backend-enforced Parental Permission Lock** (native `switch` entity), optional **4–8 digit parent PIN temporary unlock**, and safe min/max °C bounds.
+* **Pump Eco Mode (Demand-Based Parking & Pre-Circulation):** Parks the circulation pump after overrun when no room demands heat (preserving buffer stratification) with anti-short-cycle timers (`min_run` / `min_off`), lookahead **self-learning or manual (`1–60 min`) pre-circulation**, and saved runtime tracking.
 
 #### 6. Protections, Comfort & Safe Rollout
 * **Safety & comfort:** Buffer minimum with `+1.5 °C` start hysteresis, `80 °C` overheat dump, smart fire-lighting reminder (with night quiet window & solar mute), weekly pump anti-seize, `16 °C` frost protection, window open/close delays, night quiet fan mode, and Auto-Away setback.
@@ -265,15 +291,33 @@ show_panel_link: true
 ```
 
 ```yaml
-# Compact mobile / family card (rooms & quick modes only)
+# Family wall-tablet card (built-in circular touch thermostat dials)
 type: custom:hybrid-heating-card
-title: Room Temperatures
-compact: true
+card_mode: family
+title: Home Temperatures
+show_header: true
 show_controls: true
+```
+
+```yaml
+# Kids room wall-tablet card (filtered to one room + parental lock & PIN)
+type: custom:hybrid-heating-card
+card_mode: kids
+room_ids:
+  - kids_room
+```
+
+```yaml
+# Dedicated Pump Eco control & monitoring card
+type: custom:hybrid-heating-card
+card_mode: pro
+show_header: false
+show_eco_badge: false
+show_controls: false
+show_eco_pump: true
 show_schedule_selector: false
 show_telemetry: false
-show_rooms: true
-show_sliders: true
+show_rooms: false
 show_standalone: false
 show_panel_link: false
 ```
@@ -288,7 +332,7 @@ show_panel_link: false
 | `select` | Heating Control Mode (`automatic` / `comfort` / `cooling` / `paused`) | Quick mode switching via dashboards or automations |
 | `select` | Seasonal Schedule (`winter` / `summer`) | Switch between Winter and Summer schedule profiles |
 | `select` | Active Heating Schedule (Normal schedule or custom 24h template) | Activate templates such as *Home Office* or *Guests* |
-| `switch` | Automation Enabled & Auto-Away Enabled | Master enable switch and Auto-Away toggle |
+| `switch` | Automation, Auto-Away, Pump Eco Mode & Kids Card Control | Master enable, Auto-Away, Pump Eco & parental lock switches |
 | `sensor` | Operating mode, system summary, PV/battery runtime & energy estimates, PV coverage, buffer ΔT, PV AC stage | Energy dashboards, notifications, statistics |
 | `binary_sensor` | Auto-Away Active, Frost Protection Active, Buffer Overheat | Alerts and safety indicators |
 

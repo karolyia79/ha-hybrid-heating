@@ -217,7 +217,19 @@
     "room_hybrid_mirror_badge": "Hibrid tükör (aktív forrás)",
     "room_hybrid_following": "Aktív → {source}",
     "pump_eco_label": "Szivattyú Eco",
-    "pump_eco_saved": "Megtakarítva ma: {today} p · Összesen: {total} p · Minták: {samples}/3 · Számított előforgatás: {lead} p"
+    "pump_eco_saved": "Megtakarítva ma: {today} p · Összesen: {total} p · Minták: {samples}/3 · Számított előforgatás: {lead} p",
+    "pump_eco_card_title": "🌿 Energiatakarékos szivattyú mód (Pump Eco)",
+    "pump_eco_state_lbl": "Eco állapot",
+    "pump_eco_lead_lbl": "Számított előforgatás",
+    "pump_eco_learn_lbl": "Öntanuló csőállandó",
+    "pump_eco_next_lbl": "Következő órarendi fűtés",
+    "pump_eco_saved_lbl": "Megtakarított futásidő",
+    "pump_eco_next_none": "Nincs a köv. 60 percben",
+    "pump_eco_toggle_on": "Eco bekapcsolása",
+    "pump_eco_toggle_off": "Eco kikapcsolása",
+    "kids_badge_on": "Gyerek kártya: Engedélyezve ({min}–{max}°C)",
+    "kids_badge_pin": "Gyerek kártya: PIN feloldva ({rem}p)",
+    "kids_badge_off": "Gyerek kártya: Zárolva"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -406,7 +418,8 @@
     "room_boost_started": "Helyiség Boost elindítva",
     "room_boost_cancelled": "Helyiség Boost leállítva",
     "pump_eco_updated": "Energiatakarékos szivattyú mód frissítve",
-    "pump_eco_learning_reset": "Eco előforgatási tanulás nullázva"
+    "pump_eco_learning_reset": "Eco előforgatási tanulás nullázva",
+    "kids_control_updated": "Gyerek kártya szülői engedély frissítve"
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -564,7 +577,15 @@
     "pump_eco_min_run_min": "Minimum szivattyú futásidő (perc)",
     "pump_eco_min_off_min": "Minimum szivattyú állásidő (perc)",
     "pump_eco_overrun_min": "Utókeringetés fűtés után (perc)",
-    "pump_eco_hint": "Ha nincs valós szobai hőigény, az utókeringetés után leállítja a szivattyút (megőrizve a puffer rétegződését), majd az órarendi fűtés előtt időben előforgat. Kikapcsolva a hagyományos működés marad aktív."
+    "pump_eco_hint": "Ha nincs valós szobai hőigény, az utókeringetés után leállítja a szivattyút (megőrizve a puffer rétegződését), majd az órarendi fűtés előtt időben előforgat. Kikapcsolva a hagyományos működés marad aktív.",
+    "kids_control_title": "🧒 Gyerek kártya szülői zár és PIN (Kids mód)",
+    "kids_control_hint": "A Gyerek módú fali tablet kártya csak akkor módosítható, ha itt (vagy a natív Home Assistant kapcsolóval) engedélyezed, vagy a tableten megadják a 4–8 számjegyű szülői PIN kódot. A hőfok mindig a megadott biztonságos sávon belül marad.",
+    "kids_control_enabled": "Gyerek kártya állandó engedélyezése (zár feloldva)",
+    "kids_min_temp": "Gyerek kártya minimum hőfok (°C)",
+    "kids_max_temp": "Gyerek kártya maximum hőfok (°C)",
+    "kids_pin": "Szülői PIN kód (4–8 számjegy, üres = nincs PIN)",
+    "kids_pin_placeholder": "pl. 1234",
+    "kids_pin_unlock_min": "PIN feloldás időtartama (perc)"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -621,7 +642,10 @@
     "pump_eco_standby": "Pump Eco: nincs hőigény — szivattyú készenlétbe állítva",
     "pump_eco_preheat": "Pump Eco: előforgatás indítva ({in_min}p múlva fűtés, előfutás: {lead}p)",
     "pump_eco_learned": "Pump Eco tanulás: csőfelfutás {min}p (k={k}, minta #{samples})",
-    "pump_eco_learning_reset": "Pump Eco tanult előforgatási adatok nullázva"
+    "pump_eco_learning_reset": "Pump Eco tanult előforgatási adatok nullázva",
+    "kids_control_toggled": "Gyerek kártya szülői engedély: {state}",
+    "kids_pin_unlocked": "Gyerek kártya PIN-kóddal feloldva ({minutes} percre)",
+    "kids_pin_locked": "Gyerek kártya PIN-feloldás lezárva"
   },
   "release": {
     "title": "Verzió és kiadási információk",

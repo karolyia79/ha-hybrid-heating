@@ -8,8 +8,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     CONF_PAUSE_BEHAVIOR,
+    CONF_KIDS_CONTROL_ENABLED,
     CONF_PUMP_ECO_ENABLED,
     CONTROL_MODE_AUTO,
+    DEFAULT_KIDS_CONTROL_ENABLED,
     DEFAULT_PUMP_ECO_ENABLED,
     DOMAIN,
     PAUSE_BEHAVIOR_ONLY,
@@ -23,6 +25,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         HybridHeatingMasterSwitch(coordinator, entry),
         HybridHeatingAutoAwaySwitch(coordinator, entry),
         HybridHeatingPumpEcoSwitch(coordinator, entry),
+        HybridHeatingKidsControlSwitch(coordinator, entry),
     ])
 
 
@@ -104,4 +107,31 @@ class HybridHeatingPumpEcoSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs):
         await self.coordinator.async_set_pump_eco_config(enabled=False)
+        await self.coordinator.async_request_refresh()
+
+
+class HybridHeatingKidsControlSwitch(CoordinatorEntity, SwitchEntity):
+    """Parental permission lock switch for Kids mode dashboard cards."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "kids_control_enabled"
+    _attr_icon = "mdi:account-child-outline"
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_kids_control"
+        self._attr_device_info = build_device_info(entry.entry_id)
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED))
+
+    async def async_turn_on(self, **kwargs):
+        await self.coordinator.async_set_kids_control_config(enabled=True)
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_off(self, **kwargs):
+        await self.coordinator.async_set_kids_control_config(enabled=False)
         await self.coordinator.async_request_refresh()

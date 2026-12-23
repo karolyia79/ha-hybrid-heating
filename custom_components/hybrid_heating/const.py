@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.1"
+VERSION = "1.9.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -145,6 +145,11 @@ CONF_PUMP_ECO_PREHEAT_MIN = "pump_eco_preheat_min"
 CONF_PUMP_ECO_MIN_RUN_MIN = "pump_eco_min_run_min"
 CONF_PUMP_ECO_MIN_OFF_MIN = "pump_eco_min_off_min"
 CONF_PUMP_ECO_OVERRUN_MIN = "pump_eco_overrun_min"
+CONF_KIDS_CONTROL_ENABLED = "kids_control_enabled"
+CONF_KIDS_MIN_TEMP = "kids_min_temp"
+CONF_KIDS_MAX_TEMP = "kids_max_temp"
+CONF_KIDS_PIN = "kids_pin"
+CONF_KIDS_PIN_UNLOCK_MIN = "kids_pin_unlock_min"
 CONF_WINDOW_DELAY_SEC = "window_open_delay_sec"
 CONF_WINDOW_CLOSE_DELAY_SEC = "window_close_delay_sec"
 CONF_MANUAL_OVERRIDE_MIN = "manual_override_minutes"
@@ -195,6 +200,11 @@ DEFAULT_PUMP_ECO_PREHEAT_MIN = 10
 DEFAULT_PUMP_ECO_MIN_RUN_MIN = 10
 DEFAULT_PUMP_ECO_MIN_OFF_MIN = 15
 DEFAULT_PUMP_ECO_OVERRUN_MIN = 2
+DEFAULT_KIDS_CONTROL_ENABLED = False
+DEFAULT_KIDS_MIN_TEMP = 19.5
+DEFAULT_KIDS_MAX_TEMP = 23.0
+DEFAULT_KIDS_PIN = ""
+DEFAULT_KIDS_PIN_UNLOCK_MIN = 15
 DEFAULT_PV_COVERAGE_PCT = 100.0
 DEFAULT_AC_UNIT_WATTS = 700.0
 DEFAULT_PV_START_DELAY = 180
@@ -351,6 +361,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.2",
+            "title_hu": "Pro / Családi (kerek touch-termosztát) / Gyerek (szülői zár + PIN) kártyamódok, blokksorrend és Panel Eco státusz",
+            "title_en": "Pro / Family (Circular Touch Dial) / Kids (Parental Lock & PIN) Card Modes, Section Order & Panel Eco Status",
+            "changes_hu": [
+                "Három választható Dashboard kártyamód (card_mode): Pro (teljes vezérlés), Családi (beépített, közvetlenül ujjal tekerhető 270°-os kerek touch-termosztát szobánként, központi fali tabletre) és Gyerek (nagy, színes, emojival és ujjbarát csúszkával ellátott kártya szobaszűrővel).",
+                "Központi szülői engedélyező zár és beállítható PIN kód Gyerek módhoz: a Hibrid Fűtés oldalsávos panel Beállítások fülén megadható egy 4–8 számjegyű PIN kód, a PIN-feloldás időtartama (alapból 15 perc) és a biztonságos hőmérsékleti korlát (19,5–23,0 °C), emellett natív Home Assistant kapcsoló (switch) is tartozik hozzá. A PIN-ellenőrzés és a hőfok-korlát backend oldalon történik (a PIN nem kerül ki a kártya adataiba).",
+                "Kártyán belüli blokksorrend (section_order) ↑/↓ gombokkal és szobaszűrő (room_ids) a vizuális szerkesztőben.",
+                "Élő Pump Eco státuszkártya és gyors KI/BE gomb a Hibrid Fűtés panel Élő állapot fülén is + javítva a Beállítások fül pump_eco_mode mentése."
+            ],
+            "changes_en": [
+                "Three Dashboard Card modes (card_mode): Pro (full engineering view), Family (built-in interactive 270° circular touch thermostat dial per room for wall tablets), and Kids (large color-coded emoji & slider card with room filter).",
+                "Central Parental Lock & configurable PIN for Kids mode: set a 4–8 digit PIN, temporary unlock duration (default 15 min), and safe min/max °C bounds (default 19.5–23.0 °C) in the Hybrid Heating sidebar Settings tab, plus a native Home Assistant switch entity. PIN verification and temperature clamping are enforced on the backend without exposing the PIN to the card payload.",
+                "Customizable Pro card section order (section_order) with ↑/↓ buttons and per-card room filter (room_ids) in the Visual Editor.",
+                "Added live Pump Eco status card & quick toggle to the sidebar panel's Live Status tab and fixed saving pump_eco_mode from Settings."
+            ]
+        },
         {
             "version": "1.9.1",
             "title_hu": "Gyorsjavítás: szobához nem rendelt fancoil indulási hiba javítása (kártya betöltése)",
