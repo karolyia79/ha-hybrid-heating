@@ -229,7 +229,8 @@
     "pump_eco_toggle_off": "Disable Eco",
     "kids_badge_on": "Kids card: Unlocked ({min}–{max}°C)",
     "kids_badge_pin": "Kids card: PIN unlocked ({rem}m)",
-    "kids_badge_off": "Kids card: Locked"
+    "kids_badge_off": "Kids card: Locked",
+    "battery_recharging": "Recharging ({soc}% → {start}%)"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -588,7 +589,8 @@
     "kids_pin_unlock_min": "PIN unlock duration (minutes)",
     "buffer_priority_over_battery": "Warm buffer priority over battery AC heating",
     "pv_allow_partial_staging": "Allow partial PV staging (strict 100% PV per AC)",
-    "solar_buffer_return_hint": "With warm buffer priority enabled, dropping below PV coverage returns cleanly to the warm buffer instead of draining the home battery with ACs. Partial staging only switches an AC to PV when solar output covers it 100%."
+    "solar_buffer_return_hint": "With warm buffer priority enabled, dropping below PV coverage returns cleanly to the warm buffer instead of draining the home battery with ACs. Partial staging only switches an AC to PV when solar output covers it 100%.",
+    "pv_wait_battery_recharge": "Hold Direct PV until battery recharges to start SOC"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -648,7 +650,9 @@
     "pump_eco_learning_reset": "Pump Eco learned warm-up data reset",
     "kids_control_toggled": "Kids card parental permission: {state}",
     "kids_pin_unlocked": "Kids card unlocked via PIN ({minutes} min)",
-    "kids_pin_locked": "Kids card PIN unlock re-locked"
+    "kids_pin_locked": "Kids card PIN unlock re-locked",
+    "battery_depleted_locked": "Battery reached stop threshold ({soc}% ≤ {stop}%) → locked out until {start}%",
+    "battery_recharged_ready": "Battery recharged ({soc}% ≥ {start}%) → discharge unlocked"
   },
   "release": {
     "title": "Version & Release Info",

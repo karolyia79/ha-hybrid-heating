@@ -37,7 +37,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         domain_data = hass.data.get(DOMAIN, {})
-        domain_data.pop(entry.entry_id, None)
+        coord = domain_data.pop(entry.entry_id, None)
+        if coord is not None and hasattr(coord, "async_shutdown"):
+            coord.async_shutdown()
         coordinators = domain_data.get("coordinators", {})
         coordinators.pop(entry.entry_id, None)
         if not coordinators:

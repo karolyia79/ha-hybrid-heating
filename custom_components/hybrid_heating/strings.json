@@ -195,7 +195,8 @@
           "dynamic_ac_calib_mode": "Dynamic AC calibration retention mode",
           "dynamic_ac_calib_interval_min": "Dynamic AC calibration sampling interval (min)",
           "buffer_priority_over_battery": "Warm buffer priority over battery AC heating",
-          "pv_allow_partial_staging": "Allow partial solar PV staging (100% PV per AC)"
+          "pv_allow_partial_staging": "Allow partial solar PV staging (100% PV per AC)",
+          "pv_wait_battery_recharge": "Hold Direct PV until battery reaches start SOC after depletion"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -260,7 +261,8 @@
           "dynamic_ac_calib_mode": "Save permanently across HA restarts, keep in RAM for the current session only, or reset to 0 °C on every AC start.",
           "dynamic_ac_calib_interval_min": "How often (in minutes) to sample the external room thermometer and step the dynamic AC offset by ±0.5 °C.",
           "buffer_priority_over_battery": "When enabled and the buffer holds usable heat, battery AC heating will not take over when direct PV drops — returning cleanly to the warm buffer instead.",
-          "pv_allow_partial_staging": "When enabled, runs as many scheduled ACs on PV as can be 100% covered while remaining rooms stay on the warm buffer. When disabled on a warm buffer, PV only takes over when all scheduled ACs are covered."
+          "pv_allow_partial_staging": "When enabled, runs as many scheduled ACs on PV as can be 100% covered while remaining rooms stay on the warm buffer. When disabled on a warm buffer, PV only takes over when all scheduled ACs are covered.",
+          "pv_wait_battery_recharge": "Once the battery hits its stop threshold (soc_stop), Direct PV AC mode also waits until the battery recharges back to soc_start — preventing micro-cycling after +1% charge."
         }
       }
     }
@@ -458,7 +460,8 @@
           "dynamic_ac_calib_mode": "Dynamic AC calibration retention mode",
           "dynamic_ac_calib_interval_min": "Dynamic AC calibration sampling interval (min)",
           "buffer_priority_over_battery": "Warm buffer priority over battery AC heating",
-          "pv_allow_partial_staging": "Allow partial solar PV staging (100% PV per AC)"
+          "pv_allow_partial_staging": "Allow partial solar PV staging (100% PV per AC)",
+          "pv_wait_battery_recharge": "Hold Direct PV until battery reaches start SOC after depletion"
         },
         "data_description": {
           "buffer_min_temp": "Below this temperature fancoils stop (and pump stops if auto-shutoff is enabled). Restarts at +1.5 °C.",
@@ -523,7 +526,8 @@
           "dynamic_ac_calib_mode": "Save permanently across HA restarts, keep in RAM for the current session only, or reset to 0 °C on every AC start.",
           "dynamic_ac_calib_interval_min": "How often (in minutes) to sample the external room thermometer and step the dynamic AC offset by ±0.5 °C.",
           "buffer_priority_over_battery": "When enabled and the buffer holds usable heat, battery AC heating will not take over when direct PV drops — returning cleanly to the warm buffer instead.",
-          "pv_allow_partial_staging": "When enabled, runs as many scheduled ACs on PV as can be 100% covered while remaining rooms stay on the warm buffer. When disabled on a warm buffer, PV only takes over when all scheduled ACs are covered."
+          "pv_allow_partial_staging": "When enabled, runs as many scheduled ACs on PV as can be 100% covered while remaining rooms stay on the warm buffer. When disabled on a warm buffer, PV only takes over when all scheduled ACs are covered.",
+          "pv_wait_battery_recharge": "Once the battery hits its stop threshold (soc_stop), Direct PV AC mode also waits until the battery recharges back to soc_start — preventing micro-cycling after +1% charge."
         }
       }
     }

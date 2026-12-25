@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.4) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.3";
+    return this._data?.version || this._panel?.config?.version || "1.9.4";
   }
 
   _hasActiveInputFocus() {
@@ -1091,7 +1091,11 @@ class HybridHeatingPanel extends HTMLElement {
     const dayLabel = s.cycle_day ? this.t(`days.${s.cycle_day}`) : "";
     const battState = s.battery_heating_active
       ? this.t("active")
-      : (s.battery_can_discharge ? this.t("ready") : this.t("off"));
+      : (s.battery_can_discharge
+        ? this.t("ready")
+        : (s.soc_start_percent != null
+          ? this.t("live.battery_recharging", { soc: Math.round(s.soc ?? 0), start: Math.round(s.soc_start_percent) })
+          : this.t("off")));
 
     return `
       ${s.dry_run ? `
@@ -2433,6 +2437,7 @@ class HybridHeatingPanel extends HTMLElement {
           ${boolField("solar_pauses_fancoil", true, true)}
           ${hasBattery ? boolField("buffer_priority_over_battery", true) : ""}
           ${hasPv ? boolField("pv_allow_partial_staging", true) : ""}
+          ${hasPv && hasBattery ? boolField("pv_wait_battery_recharge", true) : ""}
           ${adv && (c.solar_pauses_fancoil ?? true) ? boolField("solar_pause_min_outdoor_enabled", true, true) : ""}
         </div>
         <p style="font-size:12px;opacity:.78;margin:6px 0 0 0">${esc(this.t("settings.solar_buffer_return_hint"))}</p>

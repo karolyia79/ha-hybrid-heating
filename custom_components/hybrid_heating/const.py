@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.3"
+VERSION = "1.9.4"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -124,6 +124,7 @@ CONF_SOC_STOP = "soc_stop_percent"
 CONF_SOLAR_PAUSES_FANCOIL = "solar_pauses_fancoil"
 CONF_BUFFER_PRIORITY_OVER_BATTERY = "buffer_priority_over_battery"
 CONF_PV_ALLOW_PARTIAL_STAGING = "pv_allow_partial_staging"
+CONF_PV_WAIT_BATTERY_RECHARGE = "pv_wait_battery_recharge"
 CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = "solar_pause_min_outdoor_enabled"
 CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = "solar_pause_min_outdoor_temp"
 
@@ -217,6 +218,7 @@ DEFAULT_SOC_STOP = 30.0
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
 DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
 DEFAULT_PV_ALLOW_PARTIAL_STAGING = True
+DEFAULT_PV_WAIT_BATTERY_RECHARGE = True
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = -5.0
 DEFAULT_OUTDOOR_BIVALENT = 0.0
 DEFAULT_INDOOR_MIN_TEMP = 20.0
@@ -365,6 +367,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.4",
+            "title_hu": "Valós idejű akku-lemerülés retesz (nincs 1%-os rángatás), Direkt PV akkuvédelem és részletes töltés-jelvény",
+            "title_en": "Real-Time Battery Depletion Latch (No 1% Cycling), Direct PV Low-SOC Guard & Recharge Status Badge",
+            "changes_hu": [
+                "Valós idejű akkumulátor SOC eseményfigyelő (async_track_state_change_event): ha a töltöttség akár egy pillanatra is eléri a leállási küszöböt (soc_stop) két 30 mp-es ciklus között, a rendszer azonnal és perzisztensen lezárja az akkus merítést, és kizárólag a minimum indulási küszöb (soc_start) újbóli elérésekor engedélyezi ismét.",
+                "Új opcionális beállítás: Lemerült akkunál a Direkt PV is várja meg az indulási SOC küszöböt (alapból BE) — így lemerülés után +1% töltésre sem indít klímát és nem rángatja az akkut, amíg az vissza nem töltődik a beállított indulási szintre (soc_start). Kikapcsolva is gyors (≤30 mp / azonnali) PV-leállás védi a lemerült akkut felhőátvonuláskor.",
+                "Átlátható akku állapotjelvény és naplózás: lemerült reteszelt állapotban az Élő állapot fül pontosan kiírja a célküszöböt (pl. „Töltésre vár (21% → 35%)”), a döntésnapló pedig rögzíti a lezárást és az újbóli feloldást."
+            ],
+            "changes_en": [
+                "Real-time battery SOC state-change latch (async_track_state_change_event): even a brief dip to <= soc_stop between 30s update cycles immediately latches and persists battery discharge lockout until SOC climbs back to >= soc_start.",
+                "New optional setting: Hold Direct PV until battery reaches start SOC after depletion (default ON) — prevents +1% micro-charging from re-triggering ACs and yanking a depleted battery. Even when disabled, depleted batteries use a fast cloud exit (<=30s / immediate at <= soc_stop) instead of waiting the full pv_stop_delay_sec.",
+                "Clear live badge & decision logs: displays exact recharge progress (e.g. 'Recharging (21% → 35%)') while locked out and logs both depletion lockout and recharge unlock events."
+            ]
+        },
         {
             "version": "1.9.3",
             "title_hu": "Napelemes/akkus visszaállás javítása meleg pufferre, pontos 100%-os PV-fedezet és Pump Eco klíma-védelem",

@@ -72,6 +72,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self.control_mode: str = CONTROL_MODE_AUTO
         self.auto_away_enabled: bool = True
         self._battery_can_discharge: bool = False
+        self._soc_unsub: Any = None
         self._away_active: bool = False
         self._away_suppressed_date: str | None = None
         self._buffer_min_since_stop: float | None = None
@@ -321,6 +322,72 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             continue
 
             self._last_saved_snapshot = dict(saved)
+
+        self._setup_soc_listener()
+
+    def async_shutdown(self) -> None:
+        """Cleans up real-time event listeners on integration unload/reload."""
+        if callable(self._soc_unsub):
+            try:
+                self._soc_unsub()
+            except Exception:
+                pass
+            self._soc_unsub = None
+
+    def _setup_soc_listener(self) -> None:
+        """Tracks real-time battery SOC dips so even a brief touch of <= soc_stop latches immediately."""
+        self.async_shutdown()
+        subs = infer_subsystems(self.cfg)
+        soc_entity = self.cfg.get(CONF_BATTERY_SOC) if subs[CONF_HAS_BATTERY] else None
+        if not soc_entity:
+            return
+        try:
+            from homeassistant.helpers.event import async_track_state_change_event
+        except Exception:
+            return
+
+        def _on_soc_event(event: Any) -> None:
+            new_state = event.data.get("new_state") if hasattr(event, "data") and isinstance(event.data, dict) else None
+            if new_state is None or new_state.state in ("unknown", "unavailable", "none", ""):
+                return
+            try:
+                val = float(new_state.state)
+            except (TypeError, ValueError):
+                return
+            soc_start = float(self.cfg.get(CONF_SOC_START, DEFAULT_SOC_START))
+            soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
+            changed = self._update_battery_discharge_latch(val, soc_start, soc_stop)
+            if changed:
+                self.hass.async_create_task(self._async_persist_runtime())
+
+        try:
+            self._soc_unsub = async_track_state_change_event(self.hass, [soc_entity], _on_soc_event)
+        except Exception:
+            self._soc_unsub = None
+
+    def _update_battery_discharge_latch(self, soc_val: float | None, soc_start: float, soc_stop: float) -> bool:
+        """Strict hysteresis latch: once <= soc_stop, stays locked OFF until >= soc_start."""
+        if soc_val is None:
+            return False
+        prev = self._battery_can_discharge
+        if soc_val <= soc_stop:
+            if prev:
+                self._battery_can_discharge = False
+                self._log_decision("battery_depleted_locked", {
+                    "soc": round(soc_val, 1),
+                    "stop": round(soc_stop, 1),
+                    "start": round(soc_start, 1),
+                })
+                return True
+        elif soc_val >= soc_start:
+            if not prev:
+                self._battery_can_discharge = True
+                self._log_decision("battery_recharged_ready", {
+                    "soc": round(soc_val, 1),
+                    "start": round(soc_start, 1),
+                })
+                return True
+        return False
 
     async def _async_persist_runtime(self) -> None:
         snapshot = {
@@ -2455,7 +2522,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         outdoor_temp, outdoor_temp_source = self._get_outdoor_temp()
         pv_watts = (self._get_float(pv_entity) or 0.0) if pv_entity else 0.0
         load_watts = (self._get_float(load_entity) or 0.0) if load_entity else 0.0
-        soc = (self._get_float(soc_entity) or 0.0) if soc_entity else 0.0
+        raw_soc = self._get_float(soc_entity) if soc_entity else None
+        soc = raw_soc if raw_soc is not None else 0.0
 
         frost_temp = max(16.0, float(self.cfg.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP)))
         window_open_delay = min(600.0, max(0.0, float(self.cfg.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_OPEN_DELAY_SEC))))
@@ -2642,12 +2710,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         else:
             self._buffer_overheat = False
 
-        # 1. Battery discharge hysteresis
+        # 1. Battery discharge hysteresis (strict latch: once <= soc_stop, locked OFF until >= soc_start)
         if has_battery and soc_entity:
-            if soc >= soc_start:
-                self._battery_can_discharge = True
-            elif soc <= soc_stop:
-                self._battery_can_discharge = False
+            self._update_battery_discharge_latch(raw_soc, soc_start, soc_stop)
         else:
             self._battery_can_discharge = False
 
@@ -2732,6 +2797,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             else:
                 supported_ac_count, current_pv_pct = 0, 0.0
 
+            pv_wait_batt = bool(self.cfg.get(CONF_PV_WAIT_BATTERY_RECHARGE, DEFAULT_PV_WAIT_BATTERY_RECHARGE))
+            batt_locked_for_recharge = bool(has_battery and soc_entity and (not self._battery_can_discharge))
+            if pv_wait_batt and batt_locked_for_recharge:
+                supported_ac_count = 0
+            eff_pv_stop_delay = (
+                0.0
+                if (batt_locked_for_recharge and raw_soc is not None and raw_soc <= soc_stop)
+                else (min(pv_stop_delay, 30.0) if batt_locked_for_recharge else pv_stop_delay)
+            )
+
             if has_pv and pv_entity and has_acs and self.control_mode != CONTROL_MODE_COMFORT:
                 if not self._pure_pv_active:
                     if supported_ac_count > 0:
@@ -2750,7 +2825,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         if self._pv_off_since is None:
                             self._pv_off_since = now
-                        elif (now - self._pv_off_since) >= pv_stop_delay:
+                        if (now - self._pv_off_since) >= eff_pv_stop_delay:
                             self._pure_pv_active = False
                             self._pure_pv_stage = 0
                             self._pv_on_since = None
@@ -2764,7 +2839,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and has_acs
                 and (not self._pure_pv_active)
                 and self._battery_can_discharge
-                and (soc > soc_stop)
+                and (raw_soc is not None and raw_soc > soc_stop)
                 and (len(cool_scheduled_acs) > 0)
             )
 
@@ -3049,12 +3124,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             pv_allow_partial_staging = bool(
                 self.cfg.get(CONF_PV_ALLOW_PARTIAL_STAGING, DEFAULT_PV_ALLOW_PARTIAL_STAGING)
             )
+            pv_wait_batt = bool(
+                self.cfg.get(CONF_PV_WAIT_BATTERY_RECHARGE, DEFAULT_PV_WAIT_BATTERY_RECHARGE)
+            )
+            batt_locked_for_recharge = bool(has_battery and soc_entity and (not self._battery_can_discharge))
 
             if has_pv and pv_entity and has_acs and acs:
                 supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
                     scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
                 )
-                if (
+                if pv_wait_batt and batt_locked_for_recharge:
+                    supported_ac_count = 0
+                elif (
                     not pv_allow_partial_staging
                     and main_buffer_ready
                     and len(scheduled_acs) > 1
@@ -3066,6 +3147,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 current_pv_pct = round((pv_watts / load_watts) * 100.0, 1) if load_watts > 10 else 0.0
             else:
                 supported_ac_count, current_pv_pct = 0, 0.0
+
+            eff_pv_stop_delay = (
+                0.0
+                if (batt_locked_for_recharge and ((raw_soc is not None and raw_soc <= soc_stop) or pv_wait_batt))
+                else (min(pv_stop_delay, 30.0) if batt_locked_for_recharge else pv_stop_delay)
+            )
 
             if not (has_pv and pv_entity and has_acs) or self.control_mode != CONTROL_MODE_AUTO or not normal_heating_allowed:
                 self._pure_pv_active = False
@@ -3092,7 +3179,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 else:
                     if self._pv_off_since is None:
                         self._pv_off_since = now
-                    elif (now - self._pv_off_since) >= pv_stop_delay:
+                    if (now - self._pv_off_since) >= eff_pv_stop_delay:
                         self._pure_pv_active = False
                         self._pure_pv_stage = 0
                         self._pv_on_since = None
@@ -3159,7 +3246,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and self.control_mode == CONTROL_MODE_AUTO
                 and (not self._pure_pv_active)
                 and self._battery_can_discharge
-                and (soc > soc_stop)
+                and (raw_soc is not None and raw_soc > soc_stop)
                 and (not self._away_active)
                 and (not any_vacation)
                 and (not self._buffer_overheat)
@@ -4353,6 +4440,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "solar_pause_blocked_by_cold": self._solar_pause_blocked_by_cold,
             "battery_can_discharge": self._battery_can_discharge,
             "battery_heating_active": self._battery_heating_active,
+            "soc_start_percent": float(self.cfg.get(CONF_SOC_START, DEFAULT_SOC_START)),
+            "soc_stop_percent": float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP)),
             "buffer_overheat": self._buffer_overheat,
             "summer_standby": self._summer_standby,
             "sensor_fault": sensor_fault,

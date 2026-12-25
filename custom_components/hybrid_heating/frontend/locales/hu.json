@@ -229,7 +229,8 @@
     "pump_eco_toggle_off": "Eco kikapcsolása",
     "kids_badge_on": "Gyerek kártya: Engedélyezve ({min}–{max}°C)",
     "kids_badge_pin": "Gyerek kártya: PIN feloldva ({rem}p)",
-    "kids_badge_off": "Gyerek kártya: Zárolva"
+    "kids_badge_off": "Gyerek kártya: Zárolva",
+    "battery_recharging": "Töltésre vár ({soc}% → {start}%)"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -588,7 +589,8 @@
     "kids_pin_unlock_min": "PIN feloldás időtartama (perc)",
     "buffer_priority_over_battery": "Meleg puffer elsőbbsége az akkus klímafűtéssel szemben",
     "pv_allow_partial_staging": "Részleges napelemes átállás (klímánként 100%-os PV-fedezettel)",
-    "solar_buffer_return_hint": "Ha a meleg puffer elsőbbsége be van kapcsolva, a PV-fedezet megszűnésekor nem meríti az akkut a klímákkal, hanem visszaáll a meleg pufferre. Részleges átállásnál is csak olyan klímát visz napelemről, amelyet a PV 100%-ban el tud látni."
+    "solar_buffer_return_hint": "Ha a meleg puffer elsőbbsége be van kapcsolva, a PV-fedezet megszűnésekor nem meríti az akkut a klímákkal, hanem visszaáll a meleg pufferre. Részleges átállásnál is csak olyan klímát visz napelemről, amelyet a PV 100%-ban el tud látni.",
+    "pv_wait_battery_recharge": "Lemerült akkunál a Direkt PV is várja meg az indulási SOC küszöböt"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -648,7 +650,9 @@
     "pump_eco_learning_reset": "Pump Eco tanult előforgatási adatok nullázva",
     "kids_control_toggled": "Gyerek kártya szülői engedély: {state}",
     "kids_pin_unlocked": "Gyerek kártya PIN-kóddal feloldva ({minutes} percre)",
-    "kids_pin_locked": "Gyerek kártya PIN-feloldás lezárva"
+    "kids_pin_locked": "Gyerek kártya PIN-feloldás lezárva",
+    "battery_depleted_locked": "Akku elérte a leállási küszöböt ({soc}% ≤ {stop}%) → merítés lezárva {start}%-ig",
+    "battery_recharged_ready": "Akku visszatöltődött ({soc}% ≥ {start}%) → merítés újra engedélyezve"
   },
   "release": {
     "title": "Verzió és kiadási információk",
