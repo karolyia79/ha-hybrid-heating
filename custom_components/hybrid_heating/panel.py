@@ -26,11 +26,22 @@ async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
             frontend.add_extra_js_url(hass, card_url)
         domain_data["card_registered"] = True
 
-    if domain_data.get("panel_registered"):
-        frontend.async_remove_panel(hass, PANEL_URL_PATH)
-
     lang = (hass.config.language or "en").split("-")[0].lower()
     sidebar_title = SIDEBAR_TITLES.get(lang, SIDEBAR_TITLES["en"])
+
+    # If the exact same panel is already registered (e.g. during Settings save & reload),
+    # do NOT remove and re-register it — removing the panel causes HA's frontend router
+    # to immediately redirect the user away to the default dashboard!
+    if (
+        domain_data.get("panel_registered")
+        and domain_data.get("panel_entry_id") == entry_id
+        and domain_data.get("panel_version") == VERSION
+        and domain_data.get("panel_title") == sidebar_title
+    ):
+        return
+
+    if domain_data.get("panel_registered"):
+        frontend.async_remove_panel(hass, PANEL_URL_PATH)
 
     await panel_custom.async_register_panel(
         hass,
@@ -48,6 +59,9 @@ async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
         },
     )
     domain_data["panel_registered"] = True
+    domain_data["panel_entry_id"] = entry_id
+    domain_data["panel_version"] = VERSION
+    domain_data["panel_title"] = sidebar_title
 
 
 def async_unregister_panel(hass: HomeAssistant) -> None:
@@ -55,3 +69,6 @@ def async_unregister_panel(hass: HomeAssistant) -> None:
     if domain_data.get("panel_registered"):
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
         domain_data["panel_registered"] = False
+        domain_data.pop("panel_entry_id", None)
+        domain_data.pop("panel_version", None)
+        domain_data.pop("panel_title", None)

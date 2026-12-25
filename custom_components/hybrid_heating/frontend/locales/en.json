@@ -695,6 +695,8 @@
     "advanced": "Advanced view",
     "simple_hint": "Showing everyday settings only. Switch to Advanced view for hysteresis, multiple circuits, grace timers, and fine-tuning.",
     "advanced_hint": "Showing all expert parameters, per-device hysteresis, multi-circuit controls, and protection timers.",
-    "advanced_only_badge": "Advanced"
+    "advanced_only_badge": "Advanced",
+    "expand_all": "Expand all",
+    "collapse_all": "Collapse all"
   }
 }

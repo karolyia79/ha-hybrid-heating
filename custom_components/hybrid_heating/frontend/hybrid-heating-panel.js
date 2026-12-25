@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.4) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.5) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -52,15 +52,17 @@ class HybridHeatingPanel extends HTMLElement {
       if (m === "simple" || m === "advanced") savedUiMode = m;
     } catch (_e) {}
     this._uiMode = savedUiMode;
-    this._openCards = new Set([
-      "dev_rooms",
-      "dev_emitters",
-      "cfg_subsystems",
-      "cfg_entities",
-      "cfg_general",
-      "cfg_hydronic",
-      "cfg_solar",
-    ]);
+    let savedCardStates = {};
+    try {
+      const rawCards = window.localStorage.getItem("hybrid_heating_card_states");
+      if (rawCards) {
+        const parsed = JSON.parse(rawCards);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          savedCardStates = parsed;
+        }
+      }
+    } catch (_e) {}
+    this._cardStates = savedCardStates;
 
     // Persistent transient UI form states (prevents any control from ever snapping back to defaults!)
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -117,7 +119,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.4";
+    return this._data?.version || this._panel?.config?.version || "1.9.5";
   }
 
   _hasActiveInputFocus() {
@@ -246,11 +248,13 @@ class HybridHeatingPanel extends HTMLElement {
         this._dirty = false;
       }
       this._render();
+      return true;
     } catch (err) {
       console.error("Hybrid Heating WS error:", err);
       if (!isBackgroundPoll) {
         this._showToast(this.t("toasts.load_error", { err: err.message || err }));
       }
+      return false;
     }
   }
 
@@ -276,7 +280,7 @@ class HybridHeatingPanel extends HTMLElement {
         this._dirty = false;
         this._showToast(res.reloaded_rooms ? this.t("toasts.rooms_reloaded") : this.t("toasts.saved"));
         if (res.reloaded_rooms) {
-          window.setTimeout(() => this._loadState(true, true), 1200);
+          this._reloadStateAfterSave(3);
         }
       } else {
         this._dirty = true;
@@ -343,6 +347,16 @@ class HybridHeatingPanel extends HTMLElement {
       this._savingConfig = false;
       this._render();
     }
+  }
+
+  _reloadStateAfterSave(retriesLeft = 3) {
+    window.setTimeout(async () => {
+      if (!this._hass) return;
+      const ok = await this._loadState(true, true);
+      if (!ok && retriesLeft > 1) {
+        this._reloadStateAfterSave(retriesLeft - 1);
+      }
+    }, 900);
   }
 
   _isRecord(value) {
@@ -609,13 +623,32 @@ class HybridHeatingPanel extends HTMLElement {
     this._render();
   }
 
+  _persistCardStates() {
+    try {
+      window.localStorage.setItem("hybrid_heating_card_states", JSON.stringify(this._cardStates || {}));
+    } catch (_e) {}
+  }
+
+  _setAllVisibleCards(openState) {
+    const r = this.shadowRoot;
+    if (!r) return;
+    r.querySelectorAll("details.card-details[data-card-id]").forEach((det) => {
+      const cid = det.dataset.cardId;
+      det.open = Boolean(openState);
+      this._cardStates[cid] = Boolean(openState);
+    });
+    this._persistCardStates();
+  }
+
   _renderModeBar() {
     const adv = this._isAdvanced();
     return `
       <div class="mode-bar">
-        <div class="row" style="gap:8px">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
           <button type="button" class="pill ${!adv ? "active" : ""}" data-ui-mode="simple">${esc(this.t("ui_mode.simple"))}</button>
           <button type="button" class="pill ${adv ? "active" : ""}" data-ui-mode="advanced">${esc(this.t("ui_mode.advanced"))}</button>
+          <button type="button" class="btn btn-sm" id="btn-cards-expand-all">${esc(this.t("ui_mode.expand_all"))}</button>
+          <button type="button" class="btn btn-sm" id="btn-cards-collapse-all">${esc(this.t("ui_mode.collapse_all"))}</button>
         </div>
         <span style="font-size:12px;opacity:.8">${esc(this.t(adv ? "ui_mode.advanced_hint" : "ui_mode.simple_hint"))}</span>
       </div>
@@ -623,7 +656,9 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _renderCollapsibleCard(cardId, title, bodyHtml, { defaultOpen = false, badge = "", rightHtml = "", extraClass = "" } = {}) {
-    const isOpen = this._openCards.has(cardId) || (defaultOpen && !this._openCards.has(`closed:${cardId}`));
+    const isOpen = Object.prototype.hasOwnProperty.call(this._cardStates || {}, cardId)
+      ? Boolean(this._cardStates[cardId])
+      : Boolean(defaultOpen);
     return `
       <details class="card card-details ${extraClass}" data-card-id="${esc(cardId)}" ${isOpen ? "open" : ""}>
         <summary class="card-summary">
@@ -3115,16 +3150,13 @@ class HybridHeatingPanel extends HTMLElement {
     r.querySelectorAll("[data-ui-mode]").forEach((btn) =>
       btn.addEventListener("click", () => this._setUiMode(btn.dataset.uiMode))
     );
+    on("#btn-cards-expand-all", "click", () => this._setAllVisibleCards(true));
+    on("#btn-cards-collapse-all", "click", () => this._setAllVisibleCards(false));
     r.querySelectorAll("details.card-details[data-card-id]").forEach((det) =>
       det.addEventListener("toggle", () => {
         const cid = det.dataset.cardId;
-        if (det.open) {
-          this._openCards.add(cid);
-          this._openCards.delete(`closed:${cid}`);
-        } else {
-          this._openCards.delete(cid);
-          this._openCards.add(`closed:${cid}`);
-        }
+        this._cardStates[cid] = Boolean(det.open);
+        this._persistCardStates();
       })
     );
     r.querySelectorAll(".summary-actions button").forEach((btn) =>

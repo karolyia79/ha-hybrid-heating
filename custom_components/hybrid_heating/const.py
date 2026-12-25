@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.4"
+VERSION = "1.9.5"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -367,6 +367,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.5",
+            "title_hu": "WebUI javítások: nincs visszaugrás mentéskor + nyitott/becsukott blokkok megjegyzése",
+            "title_en": "WebUI Fixes: Stay on Panel After Saving Settings + Persistent Collapsed/Expanded Card States",
+            "changes_hu": [
+                "Javítva a Beállítások mentése és újratöltése utáni visszaugrás a Home Assistant alapértelmezett nézetére: újratöltés közben az integráció többé nem távolítja el átmenetileg az oldalsávos panelt, így mentés után pontosan a Beállítások fülön marad a felület.",
+                "Böngészőben (localStorage) tartósan megjegyzi a Beállítások és az Eszközök & Szobák fül minden lenyitható blokkjának nyitott/becsukott állapotát újratöltés, fülváltás és újralépés után is.",
+                "Új „Mind kinyitása” / „Mind becsukása” gyorsgombok a Beállítások és az Eszközök & Szobák nézetsávjában."
+            ],
+            "changes_en": [
+                "Fixed Home Assistant jumping back to the default dashboard when clicking Save Settings & Reload: reloads no longer temporarily unregister the sidebar panel, keeping you seamlessly on the Settings tab.",
+                "Persisted open/closed state of all collapsible sections on the Settings and Devices & Rooms tabs in browser localStorage across reloads, tab switches, and revisits.",
+                "Added quick 'Expand all' / 'Collapse all' buttons to the Settings and Devices & Rooms mode bar."
+            ]
+        },
         {
             "version": "1.9.4",
             "title_hu": "Valós idejű akku-lemerülés retesz (nincs 1%-os rángatás), Direkt PV akkuvédelem és részletes töltés-jelvény",

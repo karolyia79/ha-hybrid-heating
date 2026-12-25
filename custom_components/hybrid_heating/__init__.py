@@ -30,7 +30,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    reloading = domain_data.setdefault("reloading_entries", set())
+    reloading.add(entry.entry_id)
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        reloading.discard(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -42,6 +48,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coord.async_shutdown()
         coordinators = domain_data.get("coordinators", {})
         coordinators.pop(entry.entry_id, None)
-        if not coordinators:
+        reloading = domain_data.get("reloading_entries", set())
+        # Keep the sidebar panel registered across reloads so HA never redirects
+        # the user away from /hybrid-heating to the default dashboard!
+        is_disabled = getattr(entry, "disabled_by", None) is not None
+        if not coordinators and is_disabled and entry.entry_id not in reloading:
             async_unregister_panel(hass)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Cleanly remove the sidebar panel when the integration entry is deleted."""
+    domain_data = hass.data.get(DOMAIN, {})
+    coordinators = domain_data.get("coordinators", {})
+    if not coordinators:
+        async_unregister_panel(hass)

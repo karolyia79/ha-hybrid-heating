@@ -695,6 +695,8 @@
     "advanced": "Haladó nézet",
     "simple_hint": "Csak a napi beállítások látszanak. Kapcsold be a Haladó nézetet a hiszterézishez, több fűtőkörhöz és a finomhangolásokhoz.",
     "advanced_hint": "Minden szakértői paraméter, eszközönkénti hiszterézis, több fűtőkör és védelmi időzítő látható.",
-    "advanced_only_badge": "Haladó"
+    "advanced_only_badge": "Haladó",
+    "expand_all": "Mind kinyitása",
+    "collapse_all": "Mind becsukása"
   }
 }
