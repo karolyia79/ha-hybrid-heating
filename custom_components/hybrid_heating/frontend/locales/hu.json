@@ -585,7 +585,10 @@
     "kids_max_temp": "Gyerek kártya maximum hőfok (°C)",
     "kids_pin": "Szülői PIN kód (4–8 számjegy, üres = nincs PIN)",
     "kids_pin_placeholder": "pl. 1234",
-    "kids_pin_unlock_min": "PIN feloldás időtartama (perc)"
+    "kids_pin_unlock_min": "PIN feloldás időtartama (perc)",
+    "buffer_priority_over_battery": "Meleg puffer elsőbbsége az akkus klímafűtéssel szemben",
+    "pv_allow_partial_staging": "Részleges napelemes átállás (klímánként 100%-os PV-fedezettel)",
+    "solar_buffer_return_hint": "Ha a meleg puffer elsőbbsége be van kapcsolva, a PV-fedezet megszűnésekor nem meríti az akkut a klímákkal, hanem visszaáll a meleg pufferre. Részleges átállásnál is csak olyan klímát visz napelemről, amelyet a PV 100%-ban el tud látni."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",

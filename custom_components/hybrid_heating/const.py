@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.2"
+VERSION = "1.9.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -122,6 +122,8 @@ CONF_AC_STAGGER_SEC = "ac_stagger_sec"
 CONF_SOC_START = "soc_start_percent"
 CONF_SOC_STOP = "soc_stop_percent"
 CONF_SOLAR_PAUSES_FANCOIL = "solar_pauses_fancoil"
+CONF_BUFFER_PRIORITY_OVER_BATTERY = "buffer_priority_over_battery"
+CONF_PV_ALLOW_PARTIAL_STAGING = "pv_allow_partial_staging"
 CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = "solar_pause_min_outdoor_enabled"
 CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = "solar_pause_min_outdoor_temp"
 
@@ -213,6 +215,8 @@ DEFAULT_AC_STAGGER_SEC = 7
 DEFAULT_SOC_START = 35.0
 DEFAULT_SOC_STOP = 30.0
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
+DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
+DEFAULT_PV_ALLOW_PARTIAL_STAGING = True
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP = -5.0
 DEFAULT_OUTDOOR_BIVALENT = 0.0
 DEFAULT_INDOOR_MIN_TEMP = 20.0
@@ -361,6 +365,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.3",
+            "title_hu": "Napelemes/akkus visszaállás javítása meleg pufferre, pontos 100%-os PV-fedezet és Pump Eco klíma-védelem",
+            "title_en": "Fix Solar/Battery Fallback to Warm Buffer, Strict 100% Per-AC PV Staging & Pump Eco AC Guard",
+            "changes_hu": [
+                "Javítva a fantom PV-fedezet számítás (_compute_pv_stage_capacity): visszamoduláló klímáknál többé nem számol hamis 0 W-os alapterhelést, így csak akkor tart fenn (vagy indít részlegesen) napelemes klímát, ha a valós napelem-termelés eléri a beállított fedezetet (alapból 100%-ot) az adott klímához.",
+                "Új opcionális beállítás: Meleg puffer elsőbbsége az akkus klímafűtéssel szemben (alapból BE) — ha van bőven hő a pufferben és elfogy a 100%-os direkt PV-fedezet, a rendszer nem meríti az akkut a klímákkal, hanem tisztán visszaáll a meleg pufferre és a fancoilokra.",
+                "Új opcionális beállítás: Részleges napelemes átállás engedélyezése (alapból BE) — bekapcsolva annyi klímát visz napelemről, amennyit 100%-ban el tud látni (a többi szoba marad a pufferen); kikapcsolva meleg puffernél csak akkor vált PV-re, ha az összes ütemezett klímát egyszerre el tudja látni.",
+                "Javítva a Pump Eco és a klímavezérlés együttműködése: amikor a Pump Eco meleg puffer mellett készenlétbe (eco_standby) állítja a szivattyút, a rendszer vizes üzemnek tekinti és nem indítja rá tévesen a klímákat."
+            ],
+            "changes_en": [
+                "Fixed phantom PV coverage calculation (_compute_pv_stage_capacity): modulated inverter ACs no longer clamp house base load to 0 W, ensuring direct PV mode (and partial staging) only runs when real PV output truly meets the configured coverage target (default 100%) for each AC.",
+                "New optional setting: Warm buffer priority over battery AC heating (default ON) — when the buffer holds usable heat and 100% direct PV drops away, the controller returns cleanly to the warm buffer instead of draining the home battery with ACs.",
+                "New optional setting: Allow partial solar PV staging (default ON) — when enabled, runs as many scheduled ACs on PV as can be 100% covered while remaining rooms stay on the warm buffer; when disabled on a warm buffer, only switches to PV when all scheduled ACs are covered.",
+                "Fixed Pump Eco + AC interaction: when Pump Eco parks the pump in eco_standby on a warm buffer, hydronic heating is still considered carrying the load so split ACs do not falsely turn on."
+            ]
+        },
         {
             "version": "1.9.2",
             "title_hu": "Pro / Családi (kerek touch-termosztát) / Gyerek (szülői zár + PIN) kártyamódok, blokksorrend és Panel Eco státusz",

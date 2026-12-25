@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.2) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.3) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -117,7 +117,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.2";
+    return this._data?.version || this._panel?.config?.version || "1.9.3";
   }
 
   _hasActiveInputFocus() {
@@ -2431,8 +2431,11 @@ class HybridHeatingPanel extends HTMLElement {
       ${(hasBuffer || hasFancoils) ? `
         <div class="row" style="margin-top:12px">
           ${boolField("solar_pauses_fancoil", true, true)}
+          ${hasBattery ? boolField("buffer_priority_over_battery", true) : ""}
+          ${hasPv ? boolField("pv_allow_partial_staging", true) : ""}
           ${adv && (c.solar_pauses_fancoil ?? true) ? boolField("solar_pause_min_outdoor_enabled", true, true) : ""}
         </div>
+        <p style="font-size:12px;opacity:.78;margin:6px 0 0 0">${esc(this.t("settings.solar_buffer_return_hint"))}</p>
         ${adv && (c.solar_pauses_fancoil ?? true) && (c.solar_pause_min_outdoor_enabled ?? true) ? `
           <div class="grid-form" style="margin-top:10px">
             ${numField("solar_pause_min_outdoor_temp", -5.0, -20.0, 10.0, 0.5)}

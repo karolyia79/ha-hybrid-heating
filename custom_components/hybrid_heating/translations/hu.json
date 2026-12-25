@@ -193,7 +193,9 @@
           "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
           "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)",
           "dynamic_ac_calib_mode": "Dinamikus klíma-kalibráció megőrzése",
-          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)"
+          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)",
+          "buffer_priority_over_battery": "Meleg puffer elsőbbsége az akkus klímafűtéssel szemben",
+          "pv_allow_partial_staging": "Részleges napelemes átállás engedélyezése (klímánként 100% PV)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -256,7 +258,9 @@
           "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
           "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre).",
           "dynamic_ac_calib_mode": "Tartós mentés (HA újraindítás után is megmarad), csak futásidőben, vagy minden klímainduláskor újrakalibrál 0 °C-ról.",
-          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján."
+          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján.",
+          "buffer_priority_over_battery": "Bekapcsolva, ha van bőven hő a pufferben és megszűnik a 100%-os direkt PV-fedezet, nem meríti az akkut a klímákkal, hanem visszaáll a meleg pufferre.",
+          "pv_allow_partial_staging": "Bekapcsolva annyi ütemezett klímát visz napelemről, amennyit 100%-ban el tud látni (a többi szoba marad a meleg pufferen). Kikapcsolva meleg puffernél csak akkor vált PV-re, ha az összes klímát elbírja."
         }
       }
     }
@@ -452,7 +456,9 @@
           "manual_override_min_temp": "Elfogadható kézi felülbírálási minimum hőfok (°C)",
           "manual_override_max_temp": "Elfogadható kézi felülbírálási maximum hőfok (°C)",
           "dynamic_ac_calib_mode": "Dinamikus klíma-kalibráció megőrzése",
-          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)"
+          "dynamic_ac_calib_interval_min": "Dinamikus kalibráció mintavételezési ideje (perc)",
+          "buffer_priority_over_battery": "Meleg puffer elsőbbsége az akkus klímafűtéssel szemben",
+          "pv_allow_partial_staging": "Részleges napelemes átállás engedélyezése (klímánként 100% PV)"
         },
         "data_description": {
           "buffer_min_temp": "Ez alatt a fancoilok leállnak (és a szivattyú is, ha az automatikus lekapcsolása be van kapcsolva). +1,5 °C-nál indul újra.",
@@ -515,7 +521,9 @@
           "manual_override_min_temp": "A külső termosztátokról elfogadott legalacsonyabb kézi célhőfok (pl. véletlen 15 °C elutasítva és visszaszinkronizálva az órarendre).",
           "manual_override_max_temp": "A külső termosztátokról elfogadott legmagasabb kézi célhőfok (pl. véletlen 30 °C elutasítva és visszaszinkronizálva az órarendre).",
           "dynamic_ac_calib_mode": "Tartós mentés (HA újraindítás után is megmarad), csak futásidőben, vagy minden klímainduláskor újrakalibrál 0 °C-ról.",
-          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján."
+          "dynamic_ac_calib_interval_min": "Hány percenként ellenőrizze és finomítsa (max ±0,5 °C) a klíma eltolását a szobahőmérő alapján.",
+          "buffer_priority_over_battery": "Bekapcsolva, ha van bőven hő a pufferben és megszűnik a 100%-os direkt PV-fedezet, nem meríti az akkut a klímákkal, hanem visszaáll a meleg pufferre.",
+          "pv_allow_partial_staging": "Bekapcsolva annyi ütemezett klímát visz napelemről, amennyit 100%-ban el tud látni (a többi szoba marad a meleg pufferen). Kikapcsolva meleg puffernél csak akkor vált PV-re, ha az összes klímát elbírja."
         }
       }
     }

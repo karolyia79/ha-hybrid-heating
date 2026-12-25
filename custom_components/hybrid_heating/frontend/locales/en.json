@@ -585,7 +585,10 @@
     "kids_max_temp": "Kids card maximum temp (°C)",
     "kids_pin": "Parent PIN code (4–8 digits, empty = disabled)",
     "kids_pin_placeholder": "e.g. 1234",
-    "kids_pin_unlock_min": "PIN unlock duration (minutes)"
+    "kids_pin_unlock_min": "PIN unlock duration (minutes)",
+    "buffer_priority_over_battery": "Warm buffer priority over battery AC heating",
+    "pv_allow_partial_staging": "Allow partial PV staging (strict 100% PV per AC)",
+    "solar_buffer_return_hint": "With warm buffer priority enabled, dropping below PV coverage returns cleanly to the warm buffer instead of draining the home battery with ACs. Partial staging only switches an AC to PV when solar output covers it 100%."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",

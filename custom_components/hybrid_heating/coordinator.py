@@ -2256,14 +2256,29 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         }
         cur_pct = round((pv_watts / load_watts) * 100.0, 1) if load_watts > 10 else 0.0
 
-        base_load = max(0.0, load_watts - (len(running_set) * ac_unit_watts))
+        running_cnt = len(running_set)
         ratio_req = coverage_pct / 100.0
-        ratio_hold = max(0.35, (coverage_pct - 5.0) / 100.0)
+        # Small 3% jitter deadband ONLY for holding the currently running stage;
+        # starting new ACs or stepping down to partial staging requires full coverage_pct (e.g. 100%).
+        ratio_hold = max(0.35, (coverage_pct - 3.0) / 100.0)
 
         supported = 0
         for count in range(1, len(ordered_candidate_acs) + 1):
-            expected_load = base_load + (count * ac_unit_watts)
-            req = ratio_hold if count <= len(running_set) else ratio_req
+            if count > running_cnt:
+                # Real current load already includes running_cnt ACs; add nominal watts for each additional AC
+                expected_load = load_watts + ((count - running_cnt) * ac_unit_watts)
+                req = ratio_req
+            elif count == running_cnt:
+                # Exact real-time measured load for the currently running ACs
+                expected_load = max(load_watts, count * 200.0)
+                req = ratio_hold
+            else:
+                # Stepping down (count < running_cnt): conservative estimate so house base load never vanishes to 0W
+                est_per_running_ac = min(ac_unit_watts, (load_watts * 0.65) / max(1, running_cnt))
+                reduced_load = load_watts - ((running_cnt - count) * est_per_running_ac)
+                expected_load = min(load_watts, max(count * ac_unit_watts, reduced_load))
+                req = ratio_req
+
             if expected_load > 0 and (pv_watts / expected_load) >= req:
                 supported = count
             else:
@@ -3020,10 +3035,32 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and not self._window_paused.get(ac, False)
             ]
 
+            main_buffer_ready = (
+                has_buffer
+                and (
+                    buffer_temp is None
+                    or self._buffer_overheat
+                    or buffer_temp >= (buf_min if pump_currently_on else (buf_min + 1.5))
+                )
+            )
+            buffer_priority_over_battery = bool(
+                self.cfg.get(CONF_BUFFER_PRIORITY_OVER_BATTERY, DEFAULT_BUFFER_PRIORITY_OVER_BATTERY)
+            )
+            pv_allow_partial_staging = bool(
+                self.cfg.get(CONF_PV_ALLOW_PARTIAL_STAGING, DEFAULT_PV_ALLOW_PARTIAL_STAGING)
+            )
+
             if has_pv and pv_entity and has_acs and acs:
                 supported_ac_count, current_pv_pct = self._compute_pv_stage_capacity(
                     scheduled_acs, pv_watts, load_watts, pv_cov_pct, ac_unit_watts
                 )
+                if (
+                    not pv_allow_partial_staging
+                    and main_buffer_ready
+                    and len(scheduled_acs) > 1
+                    and 0 < supported_ac_count < len(scheduled_acs)
+                ):
+                    supported_ac_count = 0
             elif has_pv and pv_entity:
                 supported_ac_count = 0
                 current_pv_pct = round((pv_watts / load_watts) * 100.0, 1) if load_watts > 10 else 0.0
@@ -3126,6 +3163,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and (not self._away_active)
                 and (not any_vacation)
                 and (not self._buffer_overheat)
+                and (not (buffer_priority_over_battery and main_buffer_ready))
                 and (len(scheduled_acs) > 0)
             )
 
@@ -3218,14 +3256,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and all_scheduled_acs_covered_by_solar
             )
 
-            main_buffer_ready = (
-                has_buffer
-                and (
-                    buffer_temp is None
-                    or self._buffer_overheat
-                    or buffer_temp >= (buf_min if pump_currently_on else (buf_min + 1.5))
-                )
-            )
             a2w_available = has_a2w and (outdoor_temp is None or outdoor_temp >= a2w_bivalent)
             gas_available = has_gas
 
@@ -3773,8 +3803,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                                 room_active_targets[room["id"]] = room_target_used
 
             ac_mode_group = MODE_STANDBY
+            eco_hydronic_standby = bool(
+                bool(self.cfg.get(CONF_PUMP_ECO_ENABLED, DEFAULT_PUMP_ECO_ENABLED))
+                and hydronic_supply_ready
+                and not pause_fancoil_for_solar
+                and not ac_outranks_hydronic
+                and self._eco_state in ("eco_standby", "overrun", "min_off_hold", "preheat")
+            )
             hydronic_carrying_load = (
                 (any_water_ready_fc and (any_fancoil_heating or bool(satisfied_fancoils_list)))
+                or eco_hydronic_standby
                 or (not fancoils and (any(circuit_demands.values()) or a2w_active_now or gas_active_now))
             )
             has_other_heating_subsystems = bool(has_buffer or has_a2w or has_gas)

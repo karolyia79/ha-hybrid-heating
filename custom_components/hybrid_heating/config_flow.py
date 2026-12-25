@@ -217,6 +217,8 @@ def _build_params_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
 
     if (subs.get(CONF_HAS_PV) or subs.get(CONF_HAS_BATTERY)) and (subs.get(CONF_HAS_BUFFER) or subs.get(CONF_HAS_FANCOILS)):
         fields[vol.Required(CONF_SOLAR_PAUSES_FANCOIL, default=defaults.get(CONF_SOLAR_PAUSES_FANCOIL, True))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_BUFFER_PRIORITY_OVER_BATTERY, default=defaults.get(CONF_BUFFER_PRIORITY_OVER_BATTERY, DEFAULT_BUFFER_PRIORITY_OVER_BATTERY))] = selector.BooleanSelector()
+        fields[vol.Required(CONF_PV_ALLOW_PARTIAL_STAGING, default=defaults.get(CONF_PV_ALLOW_PARTIAL_STAGING, DEFAULT_PV_ALLOW_PARTIAL_STAGING))] = selector.BooleanSelector()
         fields[vol.Required(CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, default=defaults.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED))] = selector.BooleanSelector()
         fields[vol.Required(CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP, default=defaults.get(CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP, DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=-20.0, max=10.0, step=0.5, unit_of_measurement="°C", mode="slider")
