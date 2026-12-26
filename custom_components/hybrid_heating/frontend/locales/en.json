@@ -380,7 +380,18 @@
     "safety_sensors": "Optional frost-protection and buffer-overheat binary sensors.",
     "dry_run_title": "Test Mode (Dry-Run / Shadow Mode)",
     "dry_run_on_desc": "Dry-Run is currently ON. The controller evaluates every rule and logs planned actions, but does NOT send real commands to heating devices.",
-    "dry_run_off_desc": "Dry-Run is currently OFF. The controller operates in live mode and sends commands to your heating devices."
+    "dry_run_off_desc": "Dry-Run is currently OFF. The controller operates in live mode and sends commands to your heating devices.",
+    "doc_title": "📘 Download Complete User Manuals (GitHub)",
+    "doc_desc": "The full installation, operation, and configuration manual is available on GitHub as two separate documents (English and Hungarian) — download or view either one directly below.",
+    "doc_hu_title": "🇭🇺 Hungarian Manual (DOCUMENTATION_HU.md)",
+    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 122 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
+    "doc_en_title": "🇬🇧 English Manual (DOCUMENTATION_EN.md)",
+    "doc_en_sub": "Complete English guide: all 122 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_download_gh": "Download from GitHub (.md)",
+    "doc_open_gh": "Open on GitHub ↗",
+    "doc_downloading": "Downloading from GitHub…",
+    "doc_downloaded": "Download started from GitHub ({file}).",
+    "doc_fallback": "Opening document in a new tab ({file})."
   },
   "save_bar": {
     "unsaved": "You have unsaved changes in the schedule or device settings."

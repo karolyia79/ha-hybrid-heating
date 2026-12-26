@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.6) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.8) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -34,6 +34,7 @@ class HybridHeatingPanel extends HTMLElement {
     this._savingConfig = false;
     this._showPauseModal = false;
     this._showReleaseModal = false;
+    this._docDownloading = "";
     this._pauseRestoreLegacy = true;
     this._toast = "";
     this._selectedDevice = null;
@@ -119,7 +120,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.6";
+    return this._data?.version || this._panel?.config?.version || "1.9.8";
   }
 
   _hasActiveInputFocus() {
@@ -971,6 +972,24 @@ class HybridHeatingPanel extends HTMLElement {
         }
         label { font-size: 12px; color: var(--secondary-text-color, #aaa); display: flex; flex-direction: column; gap: 4px; }
         .inline-check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--primary-text-color, #eee); cursor: pointer; }
+        .doc-grid {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; margin-top: 12px;
+        }
+        .doc-item {
+          padding: 14px; border-radius: 10px;
+          border: 1px solid var(--divider-color, #333);
+          background: rgba(127, 127, 127, 0.06);
+          display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+        }
+        .doc-item-title { font-size: 14.5px; font-weight: 700; margin: 0 0 4px 0; }
+        .doc-item-sub { font-size: 12.5px; opacity: .82; margin: 0; line-height: 1.45; }
+        .doc-btn-link {
+          display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+          padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+          text-decoration: none; border: 1px solid var(--divider-color, #444);
+          color: var(--primary-text-color, #eee); background: transparent; cursor: pointer;
+        }
+        .doc-btn-link:hover { background: rgba(127, 127, 127, 0.16); }
       </style>
 
       <div class="topbar">
@@ -2613,10 +2632,83 @@ class HybridHeatingPanel extends HTMLElement {
     `;
   }
 
+  _docGithubUrls(lang) {
+    const fileName = lang === "hu" ? "DOCUMENTATION_HU.md" : "DOCUMENTATION_EN.md";
+    const repoUrl = String(this._data?.release_info?.repo_url || "https://github.com/karolyia79/ha-hybrid-heating").replace(/\/+$/, "");
+    const m = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)$/i.exec(repoUrl);
+    const ownerRepo = m ? `${m[1]}/${m[2]}` : "karolyia79/ha-hybrid-heating";
+    return {
+      fileName,
+      blobUrl: `${repoUrl}/blob/main/docs/${fileName}`,
+      rawUrl: `https://raw.githubusercontent.com/${ownerRepo}/main/docs/${fileName}`,
+    };
+  }
+
+  async _downloadDocFromGithub(lang) {
+    const code = lang === "hu" ? "hu" : "en";
+    const { fileName, rawUrl } = this._docGithubUrls(code);
+    this._docDownloading = code;
+    this._render();
+    try {
+      const resp = await fetch(rawUrl, { cache: "no-cache" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const text = await resp.text();
+      const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this._showToast(this.t("help.doc_downloaded", { file: fileName }));
+    } catch (_err) {
+      window.open(rawUrl, "_blank", "noopener");
+      this._showToast(this.t("help.doc_fallback", { file: fileName }));
+    } finally {
+      this._docDownloading = "";
+      this._render();
+    }
+  }
+
   _renderHelp(status) {
     const diagnostics = Boolean(this._data?.config?.enable_diagnostics);
     const isDry = Boolean(status.dry_run);
+    const huDoc = this._docGithubUrls("hu");
+    const enDoc = this._docGithubUrls("en");
+    const isHuPrimary = (this._lang || "en").startsWith("hu");
+    const docsOrder = isHuPrimary
+      ? [
+          { code: "hu", titleKey: "help.doc_hu_title", subKey: "help.doc_hu_sub", urls: huDoc },
+          { code: "en", titleKey: "help.doc_en_title", subKey: "help.doc_en_sub", urls: enDoc },
+        ]
+      : [
+          { code: "en", titleKey: "help.doc_en_title", subKey: "help.doc_en_sub", urls: enDoc },
+          { code: "hu", titleKey: "help.doc_hu_title", subKey: "help.doc_hu_sub", urls: huDoc },
+        ];
     return `
+      <div class="card">
+        <h2 style="margin:0 0 6px 0">${esc(this.t("help.doc_title"))}</h2>
+        <p style="font-size:13px;opacity:.88;margin:0">${esc(this.t("help.doc_desc"))}</p>
+        <div class="doc-grid">
+          ${docsOrder.map((d) => `
+            <div class="doc-item">
+              <div>
+                <div class="doc-item-title">${esc(this.t(d.titleKey))}</div>
+                <p class="doc-item-sub">${esc(this.t(d.subKey))}</p>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary" data-doc-download-gh="${d.code}" ${this._docDownloading === d.code ? "disabled" : ""}>
+                  ⬇ ${esc(this.t(this._docDownloading === d.code ? "help.doc_downloading" : "help.doc_download_gh"))}
+                </button>
+                <a class="doc-btn-link" href="${esc(d.urls.blobUrl)}" target="_blank" rel="noopener">
+                  ${esc(this.t("help.doc_open_gh"))}
+                </a>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
       <div class="card ${isDry ? "card-warn" : ""}">
         <div class="row" style="justify-content:space-between">
           <div>
@@ -2699,6 +2791,9 @@ class HybridHeatingPanel extends HTMLElement {
       this._runAction("set_pump_eco", { enabled: !isOn });
     });
     on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
+    r.querySelectorAll("[data-doc-download-gh]").forEach((btn) =>
+      btn.addEventListener("click", () => this._downloadDocFromGithub(btn.dataset.docDownloadGh))
+    );
     on("#btn-live-dry-off", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-refresh", "click", () => this._loadState(!this._dirty, false));
     on("#btn-save", "click", () => this._saveSchedule());

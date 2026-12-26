@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.6"
+VERSION = "1.9.8"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -367,6 +367,34 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.8",
+            "title_hu": "Két különálló kézikönyv (HU + EN) és közvetlen GitHub letöltés a WebUI-ból",
+            "title_en": "Two Separate Manuals (HU + EN) & Direct GitHub Download from the WebUI",
+            "changes_hu": [
+                "Két teljes, különálló 12 fejezetes telepítési, működési és konfigurációs kézikönyv a repó docs/ mappájában: magyarul (docs/DOCUMENTATION_HU.md) és angolul (docs/DOCUMENTATION_EN.md) — mind a 122 paraméterrel, 4 komplett gyakorlati rendszerpéldával, 8 kész Home Assistant riasztási automatizációval, Öntanuló, fali tablet, mentés és GYIK fejezetekkel.",
+                "Új „Kézikönyvek letöltése GitHubról” kártya a WebUI „Működés és entitások” fülén: külön letöltés (.md) és közvetlen GitHub megnyitás gomb a Magyar és az Angol dokumentációhoz, így a csomag könnyű marad és mindig a legfrissebb verzió tölthető le."
+            ],
+            "changes_en": [
+                "Added two separate, comprehensive 12-chapter Installation, Operation & Configuration Manuals in docs/: English (docs/DOCUMENTATION_EN.md) and Hungarian (docs/DOCUMENTATION_HU.md) — covering all 122 configuration keys, 4 complete system blueprints, 8 ready-to-paste HA alert & automation recipes, Self-Learning guide, wall tablet tips, backup/migration, and FAQ.",
+                "Added a dedicated 'Download Manuals from GitHub' card to the WebUI 'How It Works & Entities' tab with separate .md Download and Open on GitHub buttons for both the Hungarian and English manuals."
+            ]
+        },
+        {
+            "version": "1.9.7",
+            "title_hu": "Hőfok-ack felhős védelem, Pump Eco szobahőmérő elsőbbség és Boost alatti kalibráció szüneteltetése",
+            "title_en": "Cloud Temperature ACK Guard, Pump Eco Room Sensor Priority & Boost Dynamic Calibration Pause",
+            "changes_hu": [
+                "Hőfok-nyugtázás (temp_ack) védelem felhős klímákhoz (_apply_climate + _detect_manual_overrides): ha egy felhős (pl. AUX) klíma lassan veszi át vagy eldobja a célhőfok-váltást (set_temperature), a rendszer nem hoz létre belőle hamis 120 perces kézi felülbírálást, hanem a következő ciklusban automatikusan újraküldi; valódi kézi hőfok-állítás esetén továbbra is azonnal rögzíti a felülbírálást.",
+                "Pump Eco szobahőmérő elsőbbsége (_eval_pump_eco_room_demand): amint a külső szobahőmérő eléri a célhőfok + 0,1 °C-ot, a fancoil saját hidegebb belső érzékelőjéből érkező hvac_action=heating jelzés többé nem tartja feleslegesen futva a pufferszivattyút.",
+                "Dinamikus klíma-kalibráció szüneteltetése Boost alatt (_update_dynamic_ac_calibration): globális és helyiség-szintű Boost idején a dinamikus eltolás-tanulás automatikusan szünetel és lenullázza a mintavételi időzítőt, így a hirtelen +2 °C-os Boost-ugrás nem tekeri fel maradandóan +3 °C-ig a klíma eltolását."
+            ],
+            "changes_en": [
+                "Cloud temperature acknowledgment (temp_ack) guard (_apply_climate + _detect_manual_overrides): delayed or dropped set_temperature commands on cloud ACs no longer trigger phantom 120-minute manual overrides and are automatically retried on the next cycle, while genuine manual edits remain detected immediately.",
+                "Pump Eco room thermometer priority (_eval_pump_eco_room_demand): once the room temperature sensor reaches target + 0.1 °C, a cooler internal fancoil sensor reporting hvac_action=heating can no longer keep the circulation pump running unnecessarily.",
+                "Pause dynamic AC calibration during Boost (_update_dynamic_ac_calibration): global and per-room Boost automatically pause dynamic offset adjustment and reset the sampling timer so temporary Boost setpoint jumps never wind up persistent AC offsets."
+            ]
+        },
         {
             "version": "1.9.6",
             "title_hu": "Pump Eco teljes rendszer-integráció és klíma-beragadás végleges javítása",

@@ -380,7 +380,18 @@
     "safety_sensors": "Opcionális fagyvédelmi és puffer-túlmelegedési bináris szenzorok.",
     "dry_run_title": "Teszt mód (Dry-Run / Száraz teszt)",
     "dry_run_on_desc": "A Dry-Run jelenleg BE van kapcsolva. A vezérlő minden szabályt kiszámol és naplóz, de NEM küld ki valós parancsokat a fűtési eszközökre.",
-    "dry_run_off_desc": "A Dry-Run jelenleg KI van kapcsolva. A vezérlő éles módban működik, és parancsokat küld a fűtési eszközöknek."
+    "dry_run_off_desc": "A Dry-Run jelenleg KI van kapcsolva. A vezérlő éles módban működik, és parancsokat küld a fűtési eszközöknek.",
+    "doc_title": "📘 Teljes kézikönyvek letöltése (GitHub)",
+    "doc_desc": "A teljes telepítési, működési és konfigurációs kézikönyv két különálló dokumentumban (magyar és angol nyelven) érhető el a GitHub repóban — innen egy kattintással letöltheted vagy megnyithatod őket.",
+    "doc_hu_title": "🇭🇺 Magyar kézikönyv (DOCUMENTATION_HU.md)",
+    "doc_hu_sub": "Teljes magyar leírás: mind a 122 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
+    "doc_en_title": "🇬🇧 Angol kézikönyv (DOCUMENTATION_EN.md)",
+    "doc_en_sub": "Complete English manual: all 122 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_download_gh": "Letöltés GitHubról (.md)",
+    "doc_open_gh": "Megnyitás GitHubon ↗",
+    "doc_downloading": "Letöltés GitHubról…",
+    "doc_downloaded": "Letöltés elindult GitHubról ({file}).",
+    "doc_fallback": "Közvetlen letöltés helyett megnyitás új lapon ({file})."
   },
   "save_bar": {
     "unsaved": "Mentetlen módosításaid vannak a naptárban / eszközbeállításokban."

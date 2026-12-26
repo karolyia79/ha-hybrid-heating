@@ -3,7 +3,9 @@
 **Moduláris hibrid fűtés- és hűtésvezérlő Home Assistant integráció beépített vezérlőpanellel és Dashboard kártyával.**  
 **Modular hybrid heating & cooling Home Assistant integration with a built-in control panel and Lovelace Dashboard card.**
 
-👉 **[🇭🇺 Magyar leírás](#magyar-leírás)** &nbsp;|&nbsp; **[🇬🇧 English Documentation](#english-documentation)** &nbsp;|&nbsp; **[⚖️ Licenc / License](#licenc--license)**
+👉 **[🇭🇺 Magyar leírás](#magyar-leírás)** &nbsp;|&nbsp; **[🇬🇧 English Overview](#english-documentation)** &nbsp;|&nbsp; **[⚖️ Licenc / License](#licenc--license)**
+
+📘 **Teljes kézikönyv / Complete User Manual:** **[🇭🇺 Magyar kézikönyv (`docs/DOCUMENTATION_HU.md`)](docs/DOCUMENTATION_HU.md)** &nbsp;|&nbsp; **[🇬🇧 English Manual (`docs/DOCUMENTATION_EN.md`)](docs/DOCUMENTATION_EN.md)**
 
 ---
 
