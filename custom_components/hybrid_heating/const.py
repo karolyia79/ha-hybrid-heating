@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.9"
+VERSION = "2.0.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -362,11 +362,199 @@ def infer_subsystems(cfg: dict) -> dict[str, bool]:
     }
 
 
+
+# v2.0.0 Pure Energy-Saving Physics, Forecast, Weather Curve & Room Presence
+CONF_OPTIMAL_START_ENABLED = "optimal_start_enabled"
+CONF_OPTIMAL_START_MAX_LEAD_MIN = "optimal_start_max_lead_min"
+CONF_OPTIMAL_STOP_ENABLED = "optimal_stop_enabled"
+CONF_OPTIMAL_STOP_MAX_LEAD_MIN = "optimal_stop_max_lead_min"
+CONF_PASSIVE_SOLAR_GAIN_GUARD = "passive_solar_gain_guard"
+
+CONF_PV_FORECAST_SENSOR = "pv_forecast_sensor"
+CONF_FORECAST_SOLAR_WAIT_ENABLED = "forecast_solar_wait_enabled"
+CONF_FORECAST_SOLAR_WAIT_WATTS = "forecast_solar_wait_watts"
+CONF_FORECAST_SOLAR_WAIT_DELTA = "forecast_solar_wait_delta"
+CONF_FORECAST_PREHEAT_ENABLED = "forecast_preheat_enabled"
+CONF_FORECAST_PREHEAT_COLD_TEMP = "forecast_preheat_cold_temp"
+CONF_FORECAST_PREHEAT_DELTA = "forecast_preheat_delta"
+
+CONF_WEATHER_COMP_ENABLED = "weather_comp_enabled"
+CONF_WC_OUTDOOR_HIGH = "wc_outdoor_high"
+CONF_WC_FLOW_LOW = "wc_flow_low"
+CONF_WC_OUTDOOR_LOW = "wc_outdoor_low"
+CONF_WC_FLOW_HIGH = "wc_flow_high"
+CONF_WC_ROOM_FEEDBACK_GAIN = "wc_room_feedback_gain"
+
+DEFAULT_OPTIMAL_START_ENABLED = False
+DEFAULT_OPTIMAL_START_MAX_LEAD_MIN = 90
+DEFAULT_OPTIMAL_STOP_ENABLED = False
+DEFAULT_OPTIMAL_STOP_MAX_LEAD_MIN = 60
+DEFAULT_PASSIVE_SOLAR_GAIN_GUARD = False
+
+DEFAULT_FORECAST_SOLAR_WAIT_ENABLED = False
+DEFAULT_FORECAST_SOLAR_WAIT_WATTS = 1200.0
+DEFAULT_FORECAST_SOLAR_WAIT_DELTA = 0.5
+DEFAULT_FORECAST_PREHEAT_ENABLED = False
+DEFAULT_FORECAST_PREHEAT_COLD_TEMP = -2.0
+DEFAULT_FORECAST_PREHEAT_DELTA = 0.5
+
+DEFAULT_WEATHER_COMP_ENABLED = False
+DEFAULT_WC_OUTDOOR_HIGH = 15.0
+DEFAULT_WC_FLOW_LOW = 30.0
+DEFAULT_WC_OUTDOOR_LOW = -10.0
+DEFAULT_WC_FLOW_HIGH = 48.0
+DEFAULT_WC_ROOM_FEEDBACK_GAIN = 1.0
+
+EMITTER_TYPES = ["fancoil", "radiator", "underfloor"]
+
+SYSTEM_PRESETS = {
+    "wood_buffer_hybrid": {
+        "title_hu": "Vegyestüzelésű puffer + Fancoil + Klíma + PV + Akku",
+        "title_en": "Wood Buffer + Fancoils + Split ACs + PV + Battery",
+        "desc_hu": "40/30 °C puffer/visszatérő, 80 °C vészhűtés, Pump Eco öntanuló, 100% PV fedezet, 35%/21% akku retesz, meleg puffer elsőbbség és -5 °C leolvasztás-védelem.",
+        "desc_en": "40/30 °C buffer/return, 80 °C overheat dump, self-learning Pump Eco, 100% PV coverage, 35%/21% battery latch, warm buffer priority & -5 °C defrost guard.",
+        "params": {
+            "buffer_min_temp": 40.0,
+            "buffer_max_safety_temp": 80.0,
+            "return_min_temp": 30.0,
+            "pump_auto_shutoff": True,
+            "pump_eco_enabled": True,
+            "pump_eco_mode": "auto",
+            "pump_eco_preheat_min": 10,
+            "pump_eco_min_run_min": 10,
+            "pump_eco_min_off_min": 15,
+            "pump_eco_overrun_min": 2,
+            "pv_coverage_percent": 100,
+            "ac_unit_watts": 600,
+            "pv_start_delay_sec": 150,
+            "pv_stop_delay_sec": 180,
+            "soc_start_percent": 35,
+            "soc_stop_percent": 21,
+            "solar_pauses_fancoil": True,
+            "buffer_priority_over_battery": True,
+            "pv_allow_partial_staging": True,
+            "pv_wait_battery_recharge": True,
+            "solar_pause_min_outdoor_enabled": True,
+            "solar_pause_min_outdoor_temp": -5.0,
+            "outdoor_bivalent_temp": -5.0,
+            "indoor_min_temp": 20.0,
+            "dynamic_ac_calibration": True,
+            "dynamic_ac_calib_mode": "persist",
+            "dynamic_ac_calib_interval_min": 12,
+            "boost_dual_source": False,
+            "fire_reminder_enabled": True,
+            "fire_reminder_buffer_temp": 45.0,
+        },
+    },
+    "a2w_gas_pv": {
+        "title_hu": "Akku nélküli PV + A2W hőszivattyú + Gázkazán hibrid",
+        "title_en": "Battery-Free PV + A2W Heat Pump + Gas Boiler Hybrid",
+        "desc_hu": "Alacsony hőmérsékletű (32/25 °C) kör, -3 °C bivalens váltás (A2W ↔ Gáz), +6 °C PV puffer-túlfűtés, időjárás-követő fűtési görbe (30–46 °C) és 16 °C / +2,5 °C harmatpont-védelem.",
+        "desc_en": "Low-temp (32/25 °C) loop, -3 °C bivalent handoff (A2W ↔ Gas), +6 °C PV buffer superheat, weather compensation curve (30–46 °C) & 16 °C / +2.5 °C dew-point guard.",
+        "params": {
+            "buffer_min_temp": 32.0,
+            "buffer_max_safety_temp": 75.0,
+            "return_min_temp": 25.0,
+            "pump_auto_shutoff": True,
+            "pump_eco_enabled": True,
+            "pump_eco_mode": "auto",
+            "pv_coverage_percent": 100,
+            "outdoor_bivalent_temp": -3.0,
+            "heating_priority_mild": "a2w_buffer_ac_gas",
+            "heating_priority_cold": "gas_buffer_a2w_ac",
+            "a2w_bivalent_temp": -5.0,
+            "a2w_buffer_target_temp": 42.0,
+            "a2w_pv_boost_delta": 6.0,
+            "gas_buffer_min_temp": 40.0,
+            "gas_buffer_max_temp": 50.0,
+            "weather_comp_enabled": True,
+            "wc_outdoor_high": 15.0,
+            "wc_flow_low": 30.0,
+            "wc_outdoor_low": -10.0,
+            "wc_flow_high": 46.0,
+            "wc_room_feedback_gain": 1.0,
+            "auto_summer_cooling": True,
+            "cooling_outdoor_start_temp": 25.0,
+            "a2w_cooling_enabled": True,
+            "a2w_cool_min_flow_temp": 16.0,
+            "a2w_dew_point_margin": 2.5,
+        },
+    },
+    "gas_only": {
+        "title_hu": "Csak gázkazán (többzónás radiátor / padlófűtés)",
+        "title_en": "Gas Boiler Only (Multi-Zone Radiator / Underfloor)",
+        "desc_hu": "Közvetlen gázkazán bekötés, Optimal Start & Optimal Stop kigurulás, ablaknyitás-védelem (30/10 mp), 18 °C nyári leállás és kényelmes 2 órás felülbírálás.",
+        "desc_en": "Direct gas boiler coupling, Optimal Start & Optimal Stop coast-down, window airing guard (30/10 s), 18 °C summer cutoff & 2h manual override.",
+        "params": {
+            "gas_coupling": "direct",
+            "heating_priority_mild": "gas_buffer_a2w_ac",
+            "heating_priority_cold": "gas_buffer_a2w_ac",
+            "frost_protection_temp": 16.0,
+            "summer_outdoor_cutoff": 18.0,
+            "window_open_delay_sec": 30,
+            "window_close_delay_sec": 10,
+            "manual_override_minutes": 120,
+            "boost_minutes": 45,
+            "boost_delta_temp": 2.0,
+            "optimal_start_enabled": True,
+            "optimal_start_max_lead_min": 60,
+            "optimal_stop_enabled": True,
+            "optimal_stop_max_lead_min": 45,
+        },
+    },
+    "all_electric_pv_ac": {
+        "title_hu": "Napelem + Akkumulátor + Split klímák (teljesen elektromos)",
+        "title_en": "Solar PV + Battery + Split ACs (All-Electric)",
+        "desc_hu": "100% PV fedezet, 35%/20% akku retesz, 8 mp klíma-csúsztatás, 15p/10p kompresszorvédelem, tartós dinamikus klíma-kalibráció, éjszakai csendes ventilátor és automata nyári hűtés.",
+        "desc_en": "100% PV coverage, 35%/20% battery latch, 8 s AC stagger, 15m/10m compressor guard, persistent dynamic AC calibration, quiet night fan & auto summer cooling.",
+        "params": {
+            "pv_coverage_percent": 100,
+            "ac_unit_watts": 600,
+            "pv_start_delay_sec": 120,
+            "pv_stop_delay_sec": 180,
+            "soc_start_percent": 35,
+            "soc_stop_percent": 20,
+            "ac_stagger_sec": 8,
+            "ac_min_run_minutes": 15,
+            "ac_min_off_minutes": 10,
+            "dynamic_ac_calibration": True,
+            "dynamic_ac_calib_mode": "persist",
+            "dynamic_ac_calib_interval_min": 12,
+            "night_fan_enabled": True,
+            "night_fan_start_hour": 21,
+            "night_fan_end_hour": 7,
+            "night_fan_mode": "quiet",
+            "day_fan_mode": "auto",
+            "auto_summer_cooling": True,
+            "cooling_outdoor_start_temp": 25.0,
+            "optimal_start_enabled": True,
+            "optimal_stop_enabled": True,
+        },
+    },
+}
+
 RELEASE_INFO = {
     "version": VERSION,
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.0",
+            "title_hu": "Grafikus SCADA főablak, újratervezett Beállítások és tiszta energiaspóroló motor",
+            "title_en": "Graphical SCADA Main View, Redesigned Settings & Pure Energy-Saving Engine",
+            "changes_hu": [
+                "Teljesen új, dinamikus grafikus SCADA főablak (Élő állapot fül): csak a ténylegesen meglévő hardvereket és hidraulikai bekötéseket rajzolja ki (animált csőáramlások, rétegződő puffer belső hőcserélővel, forgó szivattyú-járókerék, szegmentált LFP akku, napkollektor, A2W, gáz és szobai fancoil/radiátor/padlófűtés ikonok), lebegő egér-ráhúzásos tooltipekkel és rátapintós eszköz-beállító oldalfiókkal.",
+                "Újratervezett, kategória-menüs Beállítások fül: élő keresővel mind a 140 paraméterre, „Csak a módosítottak” szűrővel, Alap / Mérnöki szétválasztással, 4 egykattintásos Rendszer-sablonnal, élő PV/akku/fűtési görbe előnézettel és kattintható „Javítás →” gombokkal az ellenőrzőlistában.",
+                "Új tiszta hőfizikai energiaspóroló motor (pénzügyi/tarifa logika nélkül): öntanuló szobai Optimal Start & Optimal Stop kigurulás, passzív napsütés-felismerés, PV/időjárás-előrejelzés alapú napsütés-kivárás és fagy előtti hőtárolás, időjárás-követő fűtési görbe (A2W / gáz), szobai jelenlét-alapú Eco visszavétel és 24 órás grafikus üzemmód-idővonal.",
+                "Mobilos / Companion App oldalsáv-javítás (☰ hamburger menü gomb), automatikus felhasználói nyelvszinkron az oldalsáv-címhez (Hibrid Fűtés ↔ Hybrid Heating) és 6 natív Home Assistant szolgáltatás (services.yaml)."
+            ],
+            "changes_en": [
+                "Brand-new dynamic Graphical SCADA Main View (Live Status tab): renders only your real hardware and hydraulic couplings (animated pipe flows, stratified buffer with internal coil, spinning pump impeller, segmented LFP battery, solar thermal, A2W, gas & per-room fancoil/radiator/underfloor icons) with floating hover tooltips and tap-to-configure hardware drawers.",
+                "Redesigned category-based Settings UI: instant live search across all 140 parameters, 'Modified Only' filter, Core vs. collapsible Engineering parameters, 4 one-click Quick-Start System Presets, live PV/battery/heating-curve previews, and clickable 'Fix →' buttons in the Health Check banner.",
+                "Pure thermal-physics Energy-Saving Engine (100% local, zero tariff/pricing logic): self-learning per-room Optimal Start & Optimal Stop coast-down, passive solar gain guard, PV/weather forecast solar wait & pre-cold thermal storage, Weather Compensation heating curve (A2W / gas), room-level presence Eco setback, and a 24-hour graphical mode timeline.",
+                "Mobile / Companion App sidebar menu button (☰), live per-user sidebar title language sync (Hybrid Heating ↔ Hibrid Fűtés), and 6 native Home Assistant services (services.yaml)."
+            ]
+        },
         {
             "version": "1.9.9",
             "title_hu": "Teljes konfiguráció mentése és szelektív visszaállítása entitás-átirányítással",

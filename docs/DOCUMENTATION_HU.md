@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v1.9.9`  
+> **Verzió:** `v2.0.0`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -20,10 +20,11 @@
    - [3.6 Kézi felülbírálás, tükörtermosztátok és felhős klíma-védelem](#36-kézi-felülbírálás-tükörtermosztátok-és-felhős-klíma-védelem)
    - [3.7 Begyújtás-érzékelés, puffer trend és tűz-emlékeztető](#37-begyújtás-érzékelés-puffer-trend-és-tűz-emlékeztető)
    - [3.8 Napkollektor (Solar Thermal) és A2W leolvasztás-érzékelés](#38-napkollektor-solar-thermal-és-a2w-leolvasztás-érzékelés)
-4. [A WebUI felület és az összes beállítás (1–9. blokk)](#4-a-webui-felület-és-az-összes-beállítás-19-blokk)
+   - [3.9 Tiszta energiaspóroló motor (v2.0): Optimal Start/Stop, Előrejelzés, Fűtési görbe és Jelenlét](#39-tiszta-energiaspóroló-motor-v20-optimal-startstop-előrejelzés-fűtési-görbe-és-jelenlét)
+4. [A WebUI felület és az összes beállítás (v2.0 kategória-menü)](#4-a-webui-felület-és-az-összes-beállítás-v20-kategória-menü)
    - [4.1 A vezérlőpanel 8 füle](#41-a-vezérlőpanel-8-füle)
    - [4.2 Eszközök, szobák, hiszterézis és fűtőkörök](#42-eszközök-szobák-hiszterézis-és-fűtőkörök)
-   - [4.3 Rendszerbeállítások teljes paraméter-referencia (1–9. blokk)](#43-rendszerbeállítások-teljes-paraméter-referencia-19-blokk)
+   - [4.3 Rendszerbeállítások teljes paraméter-referencia (v2.0 kategória-menü)](#43-rendszerbeállítások-teljes-paraméter-referencia-v20-kategória-menü)
    - [4.4 Az Öntanuló (Schedule Learner) használata lépésről lépésre](#44-az-öntanuló-schedule-learner-használata-lépésről-lépésre)
 5. [Beépített Lovelace Dashboard kártya (Pro / Családi / Gyerek)](#5-beépített-lovelace-dashboard-kártya-pro--családi--gyerek)
    - [5.1 Fali tablet / Kiosk tippek és a `room_ids` megkeresése](#51-fali-tablet--kiosk-tippek-és-a-room_ids-megkeresése)
@@ -31,6 +32,7 @@
    - [6.1 Alapértelmezett entitások](#61-alapértelmezett-entitások)
    - [6.2 Opcionális diagnosztikai entitások](#62-opcionális-diagnosztikai-entitások)
    - [6.3 Kész Home Assistant automatizáció- és riasztási példák](#63-kész-home-assistant-automatizáció--és-riasztási-példák)
+   - [6.4 Natív Home Assistant szolgáltatások (`services.yaml`, `v2.0.0+`)](#64-natív-home-assistant-szolgáltatások-servicesyaml-v200)
 7. [Gyakorlati példa #1: Vegyestüzelésű puffer + Fancoil + Split klíma + PV + 20 kWh akkumulátor](#7-gyakorlati-példa-1-vegyestüzelésű-puffer--fancoil--split-klíma--pv--20-kwh-akkumulátor)
 8. [Gyakorlati példa #2: Akku nélküli PV + Levegő–víz (A2W) hőszivattyú + Gázkazán hibrid rendszer](#8-gyakorlati-példa-2-akku-nélküli-pv--levegővíz-a2w-hőszivattyú--gázkazán-hibrid-rendszer)
 9. [Gyakorlati példa #3: Csak gázkazán (többzónás radiátoros / padlófűtéses rendszer)](#9-gyakorlati-példa-3-csak-gázkazán-többzónás-radiátoros--padlófűtéses-rendszer)
@@ -361,9 +363,29 @@ A kollektorszivattyú vezérlése egyszerű, megbízható $\Delta T$-hiszterézi
 
 #### A2W hőszivattyú automatikus leolvasztás-érzékelése
 Ha a levegő–víz (A2W) hőszivattyúhoz meg van adva mind az előremenő (`a2w_flow_sensor`), mind a visszatérő (`a2w_return_sensor`) vízhőmérő, a vezérlő aktív fűtés közben automatikusan felismeri a kültéri egység leolvasztási ciklusát, amint az előremenő víz hőmérséklete `0,5 °C`-kal a visszatérő alá esik ($T_{\text{előremenő}} < T_{\text{visszatérő}} - 0{,}5\text{ °C}$). Ezt az állapotot a WebUI és a kártya élő telemetriája külön jelzi, így egy pillanat alatt látható, hogy a hőszivattyú épp nem meghibásodott, hanem leolvaszt.
+
+### 3.9 Tiszta energiaspóroló motor (v2.0): Optimal Start/Stop, Előrejelzés, Fűtési görbe és Jelenlét
+
+A `v2.0.0` kizárólag **fizikai hatásfokra és kWh-megtakarításra** optimalizál — szándékosan mentes minden pénzügyi, tarifa- vagy spot-ár logikától, 100%-ban lokálisan és országfüggetlenül működik:
+
+* **Öntanuló szobafizika — Optimal Start és Optimal Stop:**
+  * A vezérlő passzívan méri minden szoba fűtési (`°C/h`) és természetes lehűlési (`°C/h`) sebességét a szobahőmérő 15–45 perces görbéjéből, és ezt elmenti a futásidejű tárolóba (valamint a teljes JSON backupba).
+  * **Optimal Start (`optimal_start_enabled`):** Ha közeledik egy órarendi fűtésindulás vagy hőfokemelés (legfeljebb `optimal_start_max_lead_min` percen belül), a szoba tanult felfűtési sebességéből kiszámolja, pontosan hány perccel hamarabb kell elindulnia ahhoz, hogy a célóra kezdetére meglegyen a kívánt hőfok.
+  * **Optimal Stop (`optimal_stop_enabled`):** Órarendi visszavétel vagy leállás előtt (`optimal_stop_max_lead_min` ablakon belül) a szoba lehűlési rátájából ellenőrzi, hogy fűtés nélkül is a komfortsávban marad-e a hőmérséklet — ha igen, időben leállítja a hőtermelőt és a szoba hőtehetetlenségén „kigurul”, megspórolva az utolsó 15–45 perc felesleges fűtését.
+  * **Passzív napsütés-felismerés (`passive_solar_gain_guard`):** Ha egy déli szoba álló fűtés mellett is legalább `+0,25 °C / 30 perc` ütemben melegszik a besütő naptól és már a célhőfok `0,4 °C`-os közelében jár, visszafogja a ráindítást a túlfűtés elkerülésére.
+* **PV- és időjárás-előrejelzés alapú energiamenedzsment:**
+  * **Napsütés-kivárás (`forecast_solar_wait_enabled`):** Opcionális PV-előrejelző szenzor (`pv_forecast_sensor`, pl. Forecast.Solar vagy Solcast, W vagy kW — automatikusan konvertálva) bekötésével, ha erős napsütés érkezik (`≥ forecast_solar_wait_watts`) és a szoba csak csekély mértékben (`≤ forecast_solar_wait_delta`) van cél alatt, kivárja az ingyen napenergiát.
+  * **Fagy előtti hőtárolás (`forecast_preheat_enabled`):** Ha az időjárás-előrejelzés kemény fagyot mutat (`≤ forecast_preheat_cold_temp`) és épp van aktív PV-többlet, célzottan `+forecast_preheat_delta` (`+0,5…+2,0 °C`) értékkel előretárolja a hőt a ház tömegében.
+* **Időjárás-követő fűtési görbe (`weather_comp_enabled` — A2W / Gázkazán):**
+  * Két végpont (`wc_outdoor_high → wc_flow_low` és `wc_outdoor_low → wc_flow_high`) közötti lineáris interpolációval plusz a legnagyobb szobai hőigény visszacsatolásával (`wc_room_feedback_gain`) dinamikusan számolja a szükséges legkisebb vízhőfok-célt — maximalizálva a hőszivattyú COP-ját és a kondenzációs gázkazán hatásfokát. A Beállítások → *Okos spórolás* aloldalon élő SVG mini-grafikon mutatja a görbét és a pillanatnyi munkapontot.
+* **Szobánkénti jelenlét-alapú Eco visszavétel (`presence_sensor`):**
+  * Az **Eszközök & Szobák** fülön bármely helyiséghez rendelhető saját jelenlét-érzékelő (`PIR`, `mmWave`, `binary_sensor.*`). Ha a szoba a beállított ideje (`presence_away_delay_min`, alap `45 perc`) üres, automatikusan `-presence_setback_delta` (`-1,5 °C`) takarékos hőfokra lép, belépéskor azonnal visszaállítva az órarendet.
+* **24 órás grafikus üzemmód-idővonal (`timeline_24h`):**
+  * A koordinátor tömörített szegmensekben gyűjti az elmúlt 24 óra forrásváltásait (beleértve a Pump Eco készenléti ablakokat is), amelyeket a SCADA főablak alatti színes idővonal jelenít meg.
+
 ---
 
-## 4. A WebUI felület és az összes beállítás (1–9. blokk)
+## 4. A WebUI felület és az összes beállítás (v2.0 kategória-menü)
 
 ### 4.1 A vezérlőpanel 8 füle
 
@@ -371,13 +393,13 @@ A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes
 
 | Fül neve | Funkciók és lehetőségek |
 | :--- | :--- |
-| **1. Élő állapot** | Valós idejű (0 DB írás) telemetria: puffer/visszatérő/$\Delta T$, belső/külső hőfok, PV/terhelés/fedezet, akku SOC, becsült PV- és akkus fűtési idő/kWh, aktív szezon és naptár; döntési indoklás; állapotjelvények (Szivattyú, Direkt PV, Akku merítés/töltésre vár, Auto-Away, Gyerek kártya); **Pump Eco** élő kártya; **Helyiségek/Zónák** táblázat szobai Boost gombbal; **Fűtőeszközök állapota** táblázat; **50 soros élő döntésnapló**. |
+| **1. Élő állapot (Grafikus SCADA)** | **Dinamikus, 100% lokális SVG folyamatábra** (csak a meglévő hardverekkel és valós bekötésekkel): animált csőáramlások, rétegződő puffer belső hőcserélővel, forgó szivattyú-járókerék, szegmentált LFP akku, A2W/gáz/napkollektor és szobai fancoil/radiátor/padlófűtés ikonok. Lebegő **egér-ráhúzásos tooltipek** az eszközökön és csöveken, kattintásra becsúszó **rátapintós beállító oldalfiók**, **24 órás grafikus idővonal**, alatta összecsukható fiókban a klasszikus táblázatok és az **50 soros döntésnapló** (egy kattintással átváltható Klasszikus nézetre is). |
 | **2. Órarend (1–4 hét)** | Külön **Téli** és **Nyári** szezonális profil (mindkettő 1–4 hetes rotációs ciklussal és kezdőhétfővel). Eszközönkénti 24 órás rács (00:00–23:00), gyors sávkitöltő (*Órától–Óráig*), nap/hét másolása másik eszközre vagy napra, valamint teljes órarend **JSON export/import** biztonsági mentéshez. |
 | **3. Különleges napok / Nyaralás** | Dátumtartományok (pl. ünnepek, szabadság, egyedi napok) felvétele. 3 típus: *Másik ciklusnap használata* (pl. ünnepnapon vasárnapi menetrend), *Egyedi 24 órás sablon alkalmazása*, vagy *Nyaralás / Távollét* (fix hőfok + opcionális hazaérkezési előfűtés órája). Egykattintásos **Magyar ünnepnapok betöltése** gomb. |
 | **4. Egyedi sablonok** | Tetszőleges számú 24 órás sablon létrehozása (pl. *Home Office*, *Vendégek*, *Karácsony*). Egy sablon hozzárendelhető különleges naphoz, vagy a Dashboard kártyáról / `select.*_schedule_template` entitásról bármikor azonnal aktiválható. |
 | **5. Öntanuló** | Háttérben futó passzív órarend-rögzítő (akkor is mér, ha az Automatika szünetel!). Két mód: **Heti rotációs ciklus (1 nap – 4 hét)** vagy **Egyedi 24 órás sablon** rögzítése. Valós idejű órás előnézet, majd megerősítéssel beilleszthető a Téli vagy Nyári profilba (csak a mintavételezett órák frissítésével vagy teljes felülírással). |
 | **6. Eszközök & Szobák** | Helyiségek (virtuális szobatermosztátok), külső szobahőmérők, szobai páratartalom-szenzorok, tükörtermosztátok (Hibrid / Eszközönkénti + Gyerekzár), eszközönkénti eltolás, hiszterézis, ablak-/ajtóérzékelők, PV-prioritási sorrend, több fűtőkör (zónaszelepek) és automatikus **Konfiguráció ellenőrző**. |
-| **7. Beállítások** | Az összes telepítéskori és haladó paraméter élő szerkesztése 9 összecsukható blokkban, **Egyszerű / Haladó nézet** váltóval, **Mind kinyitása / Mind becsukása** gombokkal. A nyitott/becsukott blokkok állapota tartósan mentődik a böngészőben (`localStorage`), a **Beállítások mentése és újratöltés** pedig a panelen tartva, visszaugrás nélkül tölti újra az integrációt (`v1.9.5+`). |
+| **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 6 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 140 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
 | **8. Működés és entitások** | Áttekintő referencia az aktív entitásokról, a Dry-Run tesztmód gyorskapcsolójáról, a rendszerlogikáról, valamint a **két különálló (magyar és angol) kézikönyv közvetlen GitHubos letöltéséről és megnyitásáról** (`v1.9.8+`). |
 
 ---
@@ -405,7 +427,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
 
 ---
 
-### 4.3 Rendszerbeállítások teljes paraméter-referencia (1–9. blokk)
+### 4.3 Rendszerbeállítások teljes paraméter-referencia (v2.0 kategória-menü)
 
 > *Jelölések:* A **Nézet** oszlop mutatja, hogy a paraméter **Egyszerű** nézetben is látható, vagy csak **Haladó** nézetben jelenik meg.
 
@@ -551,6 +573,27 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
 | A2W hűtés abszolút min. vízhőfok (°C) | `a2w_cool_min_flow_temp` | `14,0 °C` | Ennél hidegebb előremenő vizet soha nem enged a vizes hűtőkörbe |
 | A2W harmatponti biztonsági $\Delta T$ (+°C) | `a2w_dew_point_margin` | `+2,0 °C` | Ennyivel tartja a vizet a legmagasabb szobai harmatpont felett (kizárólag vizes hűtésre, split klímát nem korlátoz) |
 
+
+#### 10. blokk (`v2.0.0`) — Okos spórolás (Optimal Start/Stop, Előrejelzés, Időjárás-követő fűtési görbe)
+
+| UI megnevezés | Belső kulcs | Alapért. | Nézet | Részletes magyarázat |
+| :--- | :--- | :--- | :--- | :--- |
+| Optimal Start (öntanuló előfűtés) | `optimal_start_enabled` | `false` | Alap | A szoba tanult felfűtési rátájából időben elindítja a fűtést a következő órarendi emelés előtt |
+| Optimal Start max. előfűtési idő (perc) | `optimal_start_max_lead_min` | `90` | Alap | Legfeljebb hány perccel korábban indulhat az előfűtés (`10–180 perc`) |
+| Optimal Stop (hőtehetetlenségi kigurulás) | `optimal_stop_enabled` | `false` | Alap | Visszavétel / kikapcsolás előtt időben leállítja a fűtést, ha a szoba a tanult hűlési rátával tartja a komfortot |
+| Optimal Stop max. kigurulási ablak (perc) | `optimal_stop_max_lead_min` | `60` | Alap | Max. hány perccel a visszavétel előtt léphet kigurulásba (`5–120 perc`) |
+| Passzív napsütés-felismerés | `passive_solar_gain_guard` | `false` | Alap | Álló fűtés melletti `+0,25 °C / 30p` emelkedésnél visszafogja a ráindítást |
+| PV előrejelzés szenzor (opcionális) | `pv_forecast_sensor` | `null` | Alap | Forecast.Solar / Solcast teljesítmény-szenzor (W vagy kW — automatikusan W-ra váltva) |
+| Napsütés-kivárás erős közelgő PV előtt | `forecast_solar_wait_enabled` | `false` | Alap | Kivárja a közelgő erős PV-t, ha a szoba csak kismértékben van cél alatt |
+| Kiváráshoz szükséges várható PV (W) | `forecast_solar_wait_watts` | `1200 W` | Mérnöki | Ennyi várható PV felett aktiválódhat a kivárás (`300–15000 W`) |
+| Max. szobai lemaradás kiváráskor (°C) | `forecast_solar_wait_delta` | `0,5 °C` | Mérnöki | Ennél nagyobb lehűlésnél nem vár ki, azonnal fűt (`0,2–2,0 °C`) |
+| Előretárolás fagyos éjszaka előtt PV-ből | `forecast_preheat_enabled` | `false` | Alap | Aktív PV-többletnél és fagy-előrejelzésnél finoman előretárol a ház tömegébe |
+| Előrejelzett hideg küszöb (°C) | `forecast_preheat_cold_temp` | `-2,0 °C` | Mérnöki | Ez alatti előrejelzett minimum külső hőmérsékletnél aktív (`-20…+10 °C`) |
+| Előretárolási hőfok-emelés (+°C) | `forecast_preheat_delta` | `+0,5 °C` | Mérnöki | Ennyivel tolja feljebb a szobacélt PV-feleslegnél (`0,5–2,0 °C`) |
+| Időjárás-követő fűtési görbe (A2W / Gáz) | `weather_comp_enabled` | `false` | Alap | Dinamikusan számolja az optimális vízhőfokot a külső hőfokból (élő SVG grafikonnal) |
+| Görbe enyhe végpont — külső / min. víz (°C) | `wc_outdoor_high` / `wc_flow_low` | `15,0` / `30,0 °C` | Alap | Enyhe időben szükséges legkisebb előremenő/puffercél |
+| Görbe hideg végpont — külső / max. víz (°C) | `wc_outdoor_low` / `wc_flow_high` | `-10,0` / `48,0 °C` | Alap | Kemény fagyban szükséges maximális előremenő/puffercél |
+| Szobai hőigény visszacsatolás (°C/°C) | `wc_room_feedback_gain` | `1,0` | Mérnöki | Szobai lemaradás esetén legfeljebb `+5 °C`-ig finoman megemeli a görbe-célt (`0–4`) |
 
 ### 4.4 Az Öntanuló (Schedule Learner) használata lépésről lépésre
 
@@ -904,6 +947,20 @@ actions:
       option: "{{ 'Home Office' if is_state('input_boolean.home_office_ma', 'on') else '__normal_schedule__' }}"
 ```
 
+
+### 6.4 Natív Home Assistant szolgáltatások (`services.yaml`, `v2.0.0+`)
+
+A `v2.0.0`-tól az integráció **6 natív Home Assistant szolgáltatást** regisztrál (`hybrid_heating.*`), így automatizációkból, scriptekből, fali gombokról és hangasszisztensekből is közvetlenül hívható:
+
+| Szolgáltatás | Paraméterek | Működés |
+| :--- | :--- | :--- |
+| `hybrid_heating.start_boost` | `room_id` *(opc.)*, `minutes` *(opc.)*, `delta_temp` *(opc.)* | Globális vagy szobaszintű Boost indítása |
+| `hybrid_heating.cancel_boost` | `room_id` *(opc.)* | Aktív globális vagy szobai Boost azonnali leállítása |
+| `hybrid_heating.set_room_override` | `room_id`, `temp`, `hvac_mode` (`heat`/`cool`/`off`) | Szobaszintű ideiglenes kézi felülbírálás (átadáskor is megmarad) |
+| `hybrid_heating.clear_overrides` | *(nincs)* | Összes aktív kézi szobai és eszköz-felülbírálás törlése |
+| `hybrid_heating.set_control_mode` | `mode` (`automatic`/`comfort`/`cooling`/`paused`) | Vezérlési mód váltása |
+| `hybrid_heating.reset_calibration` | *(nincs)* | Összes tanult dinamikus klíma-eltolás nullázása (`0 °C`) |
+
 ---
 
 ## 7. Gyakorlati példa #1: Vegyestüzelésű puffer + Fancoil + Split klíma + PV + 20 kWh akkumulátor
@@ -1146,7 +1203,7 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 | Fájl / Tárolóhely | Mit tartalmaz? |
 | :--- | :--- |
-| `/config/.storage/core.config_entries` | Az integráció összes **Beállítások** fülön megadott paramétere és entitás-hozzárendelése (1–9. blokk) |
+| `/config/.storage/core.config_entries` | Az integráció összes **Beállítások** fülön megadott paramétere és entitás-hozzárendelése (v2.0 kategória-menü) |
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Teljes **Téli és Nyári órarend** (1–4 hét), egyedi 24 órás sablonok, különleges napok / nyaralások, helyiségek (szobák), fűtőkörök, tükörtermosztátok, ablakérzékelők, eltolások és hiszterézisek |
 | `/config/.storage/hybrid_heating_runtime_<entry_id>` | Futásidejű állapotok: főkapcsoló, vezérlési mód, akku-lemerülés retesz (`battery_can_discharge`), **Pump Eco öntanult csőállandó (`k_factor`)** és megtakarított futásidők, tartós dinamikus klíma-eltolások, üzemóra/kWh számlálók, indulási pillanatkép |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Az **Öntanuló** rögzítő aktuális állapota és összegyűjtött órás mintái |
@@ -1203,4 +1260,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v1.9.9` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.0.0` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

@@ -115,6 +115,7 @@ class ScheduleManager:
                     "room_temp_sensor",
                     "window_sensors",
                     "mirror_thermostats",
+                    "emitter_type",
                 )
                 for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
                     for s_name in ("winter", "summer"):
@@ -197,6 +198,10 @@ class ScheduleManager:
                 "name": str(r.get("name") or f"Room {idx + 1}").strip() or f"Room {idx + 1}",
                 "room_temp_sensor": str(r.get("room_temp_sensor") or "").strip(),
                 "room_humidity_sensor": str(r.get("room_humidity_sensor") or "").strip(),
+                "presence_sensor": str(r.get("presence_sensor") or "").strip(),
+                "presence_enabled": bool(r.get("presence_enabled", False)),
+                "presence_away_delay_min": max(5, min(240, int(r.get("presence_away_delay_min", 45) or 45))),
+                "presence_setback_delta": max(0.5, min(5.0, round(float(r.get("presence_setback_delta", 1.5) or 1.5) * 2) / 2)),
                 "wall_display_only": bool(r.get("wall_display_only", False)),
                 "mirror_mode": mirror_mode,
                 "hybrid_mirror_thermostats": hybrid_mirrors,
@@ -451,6 +456,11 @@ class ScheduleManager:
 
             devices[entity_id] = {
                 "type": dev_type,
+                "emitter_type": (
+                    str(existing.get("emitter_type"))
+                    if dev_type == "fancoil" and str(existing.get("emitter_type")) in ("fancoil", "radiator", "underfloor")
+                    else ("ac" if dev_type == "ac" else "fancoil")
+                ),
                 "enabled": bool(existing.get("enabled", True)),
                 "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
                 "temp_offset": temp_offset,
@@ -741,3 +751,39 @@ class ScheduleManager:
             "cycle_week": week_num,
             "cycle_day": day_key,
         }
+
+
+    def find_next_slot_change(
+        self, entity_id: str, now_local: datetime, max_lookahead_min: int = 180
+    ) -> dict[str, Any] | None:
+        """Looks ahead hour-by-hour up to max_lookahead_min for the next setpoint or on/off transition."""
+        cur = self.resolve_device_slot(entity_id, now_local)
+        cur_on = bool(cur.get("on", False))
+        cur_temp = float(cur.get("temp", 21.0))
+
+        next_hour_dt = now_local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        for step in range(max(1, (max_lookahead_min // 60) + 2)):
+            probe = next_hour_dt + timedelta(hours=step)
+            mins_until = (probe - now_local).total_seconds() / 60.0
+            if mins_until <= 0:
+                continue
+            if mins_until > max_lookahead_min:
+                break
+            fut = self.resolve_device_slot(entity_id, probe)
+            fut_on = bool(fut.get("on", False))
+            fut_temp = float(fut.get("temp", 21.0))
+            if fut_on != cur_on or abs(fut_temp - cur_temp) >= 0.4:
+                return {
+                    "minutes_until": round(mins_until, 1),
+                    "target_hour": probe.strftime("%H:%M"),
+                    "next_on": fut_on,
+                    "next_temp": fut_temp,
+                    "cur_on": cur_on,
+                    "cur_temp": cur_temp,
+                    "direction": (
+                        "up"
+                        if (fut_on and (not cur_on or fut_temp > cur_temp + 0.3))
+                        else "down"
+                    ),
+                }
+        return None

@@ -1,0 +1,90 @@
+start_boost:
+  name: Start Boost
+  description: Start global or per-room temporary Boost heating/cooling.
+  fields:
+    room_id:
+      name: Room ID (optional)
+      description: Leave empty for global Boost, or specify a room_id for single-room Boost.
+      example: room_1
+      selector:
+        text:
+    minutes:
+      name: Duration (minutes)
+      description: Optional override for Boost duration (10-240 min).
+      example: 45
+      selector:
+        number:
+          min: 10
+          max: 240
+          unit_of_measurement: min
+    delta_temp:
+      name: Temperature Offset (°C)
+      description: Optional Boost temperature delta.
+      example: 2.0
+      selector:
+        number:
+          min: 0.5
+          max: 5.0
+          step: 0.5
+          unit_of_measurement: "°C"
+
+cancel_boost:
+  name: Cancel Boost
+  description: Cancel active global or per-room Boost.
+  fields:
+    room_id:
+      name: Room ID (optional)
+      description: Leave empty to cancel global Boost, or specify a room_id.
+      selector:
+        text:
+
+set_room_override:
+  name: Set Room Override
+  description: Apply a temporary manual override to a room (bridging hydronic & AC sources).
+  fields:
+    room_id:
+      name: Room ID
+      required: true
+      selector:
+        text:
+    temp:
+      name: Target Temperature (°C)
+      required: true
+      selector:
+        number:
+          min: 16.0
+          max: 30.0
+          step: 0.5
+          unit_of_measurement: "°C"
+    hvac_mode:
+      name: HVAC Mode
+      default: heat
+      selector:
+        select:
+          options:
+            - heat
+            - cool
+            - "off"
+
+clear_overrides:
+  name: Clear Manual Overrides
+  description: Clear all active manual room and device overrides immediately.
+
+set_control_mode:
+  name: Set Control Mode
+  description: Switch Hybrid Heating operating control mode (automatic, comfort, cooling, paused).
+  fields:
+    mode:
+      name: Control Mode
+      required: true
+      selector:
+        select:
+          options:
+            - automatic
+            - comfort
+            - cooling
+            - paused
+
+reset_calibration:
+  name: Reset Dynamic AC Calibration
+  description: Reset all learned dynamic AC temperature offsets back to 0 °C.

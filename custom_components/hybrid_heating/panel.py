@@ -72,3 +72,12 @@ def async_unregister_panel(hass: HomeAssistant) -> None:
         domain_data.pop("panel_entry_id", None)
         domain_data.pop("panel_version", None)
         domain_data.pop("panel_title", None)
+
+
+async def async_sync_panel_language(hass: HomeAssistant) -> None:
+    """Re-syncs the server-side default sidebar title if HA core language changes."""
+    domain_data = hass.data.get(DOMAIN, {})
+    entry_id = domain_data.get("panel_entry_id")
+    if not entry_id or not domain_data.get("panel_registered"):
+        return
+    await async_register_panel(hass, entry_id)

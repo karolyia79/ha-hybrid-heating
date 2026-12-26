@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v1.9.9`  
+> **Version:** `v2.0.0`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -20,10 +20,11 @@
    - [3.6 Manual Overrides, Mirror Thermostats & Cloud AC Protection](#36-manual-overrides-mirror-thermostats--cloud-ac-protection)
    - [3.7 Firing Detection, Buffer Trend & Fire Reminder](#37-firing-detection-buffer-trend--fire-reminder)
    - [3.8 Solar Thermal Collectors & A2W Defrost Detection](#38-solar-thermal-collectors--a2w-defrost-detection)
-4. [The WebUI Panel & Complete Parameter Reference (Sections 1–9)](#4-the-webui-panel--complete-parameter-reference-sections-19)
+   - [3.9 Pure Energy-Saving Engine (v2.0): Optimal Start/Stop, Forecasts, Weather Curve & Presence](#39-pure-energy-saving-engine-v20-optimal-startstop-forecasts-weather-curve--presence)
+4. [The WebUI Panel & Complete Parameter Reference (v2.0 Category Menu)](#4-the-webui-panel--complete-parameter-reference-v20-category-menu)
    - [4.1 The 8 Tabs of the Control Panel](#41-the-8-tabs-of-the-control-panel)
    - [4.2 Devices, Rooms, Hysteresis & Multi-Circuit Control](#42-devices-rooms-hysteresis--multi-circuit-control)
-   - [4.3 System Settings Complete Parameter Reference (Sections 1–9)](#43-system-settings-complete-parameter-reference-sections-19)
+   - [4.3 System Settings Complete Parameter Reference (v2.0 Category Menu)](#43-system-settings-complete-parameter-reference-v20-category-menu)
    - [4.4 Using the Self-Learning Schedule Recorder Step by Step](#44-using-the-self-learning-schedule-recorder-step-by-step)
 5. [Built-In Lovelace Dashboard Card (Pro / Family / Kids)](#5-built-in-lovelace-dashboard-card-pro--family--kids)
    - [5.1 Wall Tablet / Kiosk Tips & Finding `room_ids`](#51-wall-tablet--kiosk-tips--finding-room_ids)
@@ -31,6 +32,7 @@
    - [6.1 Default Entities](#61-default-entities)
    - [6.2 Optional Diagnostic Entities](#62-optional-diagnostic-entities)
    - [6.3 Ready-to-Use Home Assistant Automation & Alert Recipes](#63-ready-to-use-home-assistant-automation--alert-recipes)
+   - [6.4 Native Home Assistant Services (`services.yaml`, `v2.0.0+`)](#64-native-home-assistant-services-servicesyaml-v200)
 7. [Practical Example #1: Wood-Fired Buffer + Fancoils + Split ACs + PV + 20 kWh Battery](#7-practical-example-1-wood-fired-buffer--fancoils--split-acs--pv--20-kwh-battery)
 8. [Practical Example #2: Battery-Free PV + Air-to-Water (A2W) Heat Pump + Gas Boiler Hybrid](#8-practical-example-2-battery-free-pv--air-to-water-a2w-heat-pump--gas-boiler-hybrid)
 9. [Practical Example #3: Gas Boiler Only (Multi-Zone Radiator / Underfloor System)](#9-practical-example-3-gas-boiler-only-multi-zone-radiator--underfloor-system)
@@ -363,9 +365,29 @@ Collector pump control uses clean $\Delta T$ hysteresis:
 #### Automatic A2W Defrost Detection
 When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controller automatically detects an active outdoor defrost cycle during heating whenever flow temperature drops `0.5 °C` below return temperature ($T_{\text{flow}} < T_{\text{return}} - 0.5\text{ °C}$), displaying it clearly in live telemetry.
 
+
+### 3.9 Pure Energy-Saving Engine (v2.0): Optimal Start/Stop, Forecasts, Weather Curve & Presence
+
+`v2.0.0` focuses exclusively on **physical thermal efficiency and kWh conservation** — intentionally free of tariffs, spot-price APIs, or currency logic, running 100% locally in any country:
+
+* **Self-Learning Room Physics — Optimal Start & Optimal Stop:**
+  * Passively observes each room's real heating rate (`°C/h`) and natural cool-down rate (`°C/h`) over a rolling 15–45 minute window and persists these thermal models (including in full JSON backups).
+  * **Optimal Start (`optimal_start_enabled`):** Ahead of an upcoming scheduled turn-on or step-up (within `optimal_start_max_lead_min`), computes the exact lead time needed so the room arrives at target temperature right on time.
+  * **Optimal Stop (`optimal_stop_enabled`):** Ahead of a scheduled setback or turn-off (within `optimal_stop_max_lead_min`), projects whether thermal inertia will keep the room comfortable without heating — stopping early to eliminate wasted tail-end energy.
+  * **Passive Solar Gain Guard (`passive_solar_gain_guard`):** If an unheated sunny room is warming by at least `+0.25 °C / 30 min` and sits within `0.4 °C` of target, holds back re-ignition to avoid overheating.
+* **PV & Weather Forecast Energy Management:**
+  * **Solar Wait (`forecast_solar_wait_enabled`):** With an optional PV forecast sensor (`pv_forecast_sensor`, e.g., Forecast.Solar or Solcast, auto-converting kW to W), waits for imminent strong solar (`≥ forecast_solar_wait_watts`) when a room is only slightly below target (`≤ forecast_solar_wait_delta`).
+  * **Pre-Cold Thermal Storage (`forecast_preheat_enabled`):** When weather forecast predicts freezing lows (`≤ forecast_preheat_cold_temp`) during active PV surplus, pre-charges thermal mass by `+forecast_preheat_delta` (`+0.5…+2.0 °C`).
+* **Weather Compensation Heating Curve (`weather_comp_enabled` — A2W / Gas Boiler):**
+  * Interpolates the lowest required hydronic water target between mild (`wc_outdoor_high → wc_flow_low`) and cold (`wc_outdoor_low → wc_flow_high`) endpoints plus room-deficit feedback (`wc_room_feedback_gain`) — boosting heat pump COP and condensing boiler efficiency. Includes a live SVG mini-chart in Settings → *Smart Energy (v2.0)*.
+* **Room-Level Presence Eco Setback (`presence_sensor`):**
+  * Assign any `binary_sensor.*` (PIR, mmWave, occupancy) per room on the **Devices & Rooms** tab. Once unoccupied for `presence_away_delay_min` (default `45 min`), steps the room down by `-presence_setback_delta` (`-1.5 °C`), immediately restoring comfort upon entry.
+* **24-Hour Graphical Mode Timeline (`timeline_24h`):**
+  * Tracks compressed mode segments (including Pump Eco standby periods) across the last 24 hours, rendered as a color-coded timeline bar directly beneath the SCADA flow diagram.
+
 ---
 
-## 4. The WebUI Panel & Complete Parameter Reference (Sections 1–9)
+## 4. The WebUI Panel & Complete Parameter Reference (v2.0 Category Menu)
 
 ### 4.1 The 8 Tabs of the Control Panel
 
@@ -373,13 +395,13 @@ Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. T
 
 | Tab Name | Features & Capabilities |
 | :--- | :--- |
-| **1. Live Status** | Zero-DB-write real-time telemetry: buffer/return/$\Delta T$, indoor/outdoor temps, PV/Load/coverage, battery SOC, estimated PV & battery runtime/kWh, active season & calendar; decision explanation; live status badges (Pump, Direct PV, Battery discharge/recharge wait, Auto-Away, Kids card); **Pump Eco** live card; **Rooms / Zones** table with per-room Boost; **Device Status** table; **50-line live decision log**. |
+| **1. Live Status (Graphical SCADA)** | **Dynamic 100% local SVG schematic** showing only your actual hardware and hydraulic couplings: animated pipe flows, stratified buffer with internal coil, spinning pump impeller, segmented LFP battery, solar thermal, A2W, gas boiler, and fancoil/radiator/underfloor room icons. **Floating hover tooltips** on devices and pipes, **tap-to-configure slide-over hardware drawers**, **24-hour graphical mode timeline**, plus a collapsible drawer containing classic tables and the **50-line decision log** (one-click switch to Classic View). |
 | **2. Schedule (1–4 weeks)** | Independent **Winter** and **Summer** seasonal profiles (each with 1–4 week rotation cycle and cycle-start Monday). Per-device 24-hour grid (00:00–23:00), quick range filler (*From–To*), copy day/week/device, and full **JSON Export / Import** backup. |
 | **3. Special Days / Vacation** | Date ranges for holidays, vacations, or custom events. 3 types: *Use another cycle day* (e.g. Sunday schedule on public holidays), *Apply custom 24h template*, or *Vacation / Away* (fixed temp + optional return-day preheat hour). One-click **Add Hungarian Holidays** button. |
 | **4. Custom Templates** | Create unlimited 24-hour templates (e.g., *Home Office*, *Guests*, *Christmas*). Assign to special days or activate anytime directly from the Dashboard card or `select.*_schedule_template`. |
 | **5. Self-Learning** | Background passive schedule recorder (records even while Automation is paused!). Two modes: **Weekly Rotation Cycle (1 day – 4 weeks)** or **Custom 24h Template**. Live hourly preview and confirmation dialog before applying to Winter or Summer profile. |
 | **6. Devices & Rooms** | Rooms (virtual room thermostats), external room thermometers, humidity sensors, mirror thermostats (Hybrid / Per-Device + Child Lock), static offsets, hysteresis, window/door sensors, PV priority order, multi-circuit zone valves, and automatic **Configuration Health Check**. |
-| **7. Settings** | Live editor for all setup and advanced parameters across 9 collapsible sections with **Simple / Advanced** toggle and **Expand all / Collapse all** buttons. Open/collapsed card states persist in browser `localStorage`, and **Save Settings & Reload** keeps you seamlessly on the Settings tab without redirecting (`v1.9.5+`). |
+| **7. Settings (v2.0 Category Menu)** | 6-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Safety & Backup*), **instant live search** across all 140 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
 | **8. How It Works & Entities** | Overview of active entities, Dry-Run toggle, mode explanation, plus **direct GitHub download & viewing links for both separate Hungarian and English User Manuals** (`v1.9.8+`). |
 
 ---
@@ -406,7 +428,7 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
 
 ---
 
-### 4.3 System Settings Complete Parameter Reference (Sections 1–9)
+### 4.3 System Settings Complete Parameter Reference (v2.0 Category Menu)
 
 > *Note:* The **View** column indicates whether a setting appears in **Simple** view or **Advanced** view only.
 
@@ -553,6 +575,27 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
 | A2W dew-point safety margin (+°C) | `a2w_dew_point_margin` | `+2.0 °C` | Keeps hydronic cooling water above the highest room dew point (does not restrict split ACs) |
 
 ---
+
+#### Section 10 (`v2.0.0`) — Smart Energy Saving (Optimal Start/Stop, Forecasts, Weather Curve)
+
+| UI Label | Internal Key | Default | View | Detailed Explanation |
+| :--- | :--- | :--- | :--- | :--- |
+| Optimal Start (self-learning pre-heat) | `optimal_start_enabled` | `false` | Core | Uses each room's learned heating rate to pre-heat in time for scheduled step-ups |
+| Optimal Start max lead time (min) | `optimal_start_max_lead_min` | `90` | Core | Maximum minutes ahead of schedule Optimal Start may begin (`10–180 min`) |
+| Optimal Stop (coast-down on inertia) | `optimal_stop_enabled` | `false` | Core | Stops heating early before setbacks when thermal inertia keeps the room comfortable |
+| Optimal Stop max coast window (min) | `optimal_stop_max_lead_min` | `60` | Core | Maximum coast-down window before setback (`5–120 min`) |
+| Passive solar gain guard | `passive_solar_gain_guard` | `false` | Core | Holds back heating when an unheated sunny room warms `≥ +0.25 °C / 30 min` near target |
+| PV forecast sensor (optional) | `pv_forecast_sensor` | `null` | Core | Forecast.Solar / Solcast power sensor (W or kW, auto-converted to W) |
+| Solar wait ahead of imminent PV | `forecast_solar_wait_enabled` | `false` | Core | Waits for imminent strong solar when room deficit is tiny |
+| Expected PV threshold for wait (W) | `forecast_solar_wait_watts` | `1200 W` | Engineering | Minimum forecasted PV required to trigger solar wait (`300–15000 W`) |
+| Max allowed deficit while waiting (°C) | `forecast_solar_wait_delta` | `0.5 °C` | Engineering | Above this room deficit, heats immediately without waiting (`0.2–2.0 °C`) |
+| Pre-cold thermal storage from PV | `forecast_preheat_enabled` | `false` | Core | Stores excess PV into room thermal mass before forecasted freezing nights |
+| Forecasted cold-snap threshold (°C) | `forecast_preheat_cold_temp` | `-2.0 °C` | Engineering | Outdoor forecast minimum below which pre-storage activates (`-20…+10 °C`) |
+| Thermal pre-charge boost (+°C) | `forecast_preheat_delta` | `+0.5 °C` | Engineering | Temporary room setpoint boost during PV surplus (`0.5–2.0 °C`) |
+| Weather Compensation heating curve | `weather_comp_enabled` | `false` | Core | Dynamically computes optimal A2W / gas water target from outdoor temp (live SVG chart) |
+| Mild curve endpoint — outdoor / min flow (°C) | `wc_outdoor_high` / `wc_flow_low` | `15.0` / `30.0 °C` | Core | Lowest flow/buffer target in mild outdoor weather |
+| Cold curve endpoint — outdoor / max flow (°C) | `wc_outdoor_low` / `wc_flow_high` | `-10.0` / `48.0 °C` | Core | Highest flow/buffer target in deep winter frost |
+| Room deficit feedback gain (°C/°C) | `wc_room_feedback_gain` | `1.0` | Engineering | Gently trims water target upward (up to `+5 °C`) when rooms lag (`0–4`) |
 
 ### 4.4 Using the Self-Learning Schedule Recorder Step by Step
 
@@ -907,6 +950,20 @@ actions:
       option: "{{ 'Home Office' if is_state('input_boolean.home_office_today', 'on') else '__normal_schedule__' }}"
 ```
 
+
+### 6.4 Native Home Assistant Services (`services.yaml`, `v2.0.0+`)
+
+Starting with `v2.0.0`, the integration registers **6 native Home Assistant services** (`hybrid_heating.*`) for clean use in automations, scripts, wall buttons, and voice assistants:
+
+| Service | Parameters | Action |
+| :--- | :--- | :--- |
+| `hybrid_heating.start_boost` | `room_id` *(opt.)*, `minutes` *(opt.)*, `delta_temp` *(opt.)* | Starts global or per-room Boost |
+| `hybrid_heating.cancel_boost` | `room_id` *(opt.)* | Cancels active global or per-room Boost |
+| `hybrid_heating.set_room_override` | `room_id`, `temp`, `hvac_mode` (`heat`/`cool`/`off`) | Applies temporary room-level manual override (persists across source handoffs) |
+| `hybrid_heating.clear_overrides` | *(none)* | Clears all active room and device manual overrides |
+| `hybrid_heating.set_control_mode` | `mode` (`automatic`/`comfort`/`cooling`/`paused`) | Switches operating control mode |
+| `hybrid_heating.reset_calibration` | *(none)* | Resets all learned dynamic AC offsets back to `0 °C` |
+
 ---
 
 ## 7. Practical Example #1: Wood-Fired Buffer + Fancoils + Split ACs + PV + 20 kWh Battery
@@ -1149,7 +1206,7 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 | File / Storage Location | Contents |
 | :--- | :--- |
-| `/config/.storage/core.config_entries` | All parameters and entity mappings from the **Settings** tab (Sections 1–9) |
+| `/config/.storage/core.config_entries` | All parameters and entity mappings from the **Settings** tab (v2.0 Category Menu) |
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Complete **Winter & Summer schedules** (1–4 weeks), custom 24h templates, special days / vacations, rooms, heating circuits, mirror thermostats, window sensors, static offsets, and hysteresis |
 | `/config/.storage/hybrid_heating_runtime_<entry_id>` | Runtime state: master switch, control mode, battery depletion latch (`battery_can_discharge`), **Pump Eco learned pipe constant (`k_factor`)** & saved runtime counters, persistent dynamic AC offsets, PV/battery runtime & kWh totals, pre-startup snapshot |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Active **Self-Learning** recorder state and collected hourly sample buckets |
@@ -1206,4 +1263,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v1.9.9`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.0.0`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

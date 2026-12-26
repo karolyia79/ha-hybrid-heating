@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections import deque
 from datetime import timedelta
 import logging
@@ -180,6 +181,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._active_notifications: dict[str, str] = {}
         self._notifications_initialized = False
 
+        # v2.0.0 Pure Energy-Saving Physics, Room Presence, Weather Curve & 24h Timeline
+        self._room_temp_history: dict[str, deque[tuple[float, float]]] = {}
+        self._room_thermal_models: dict[str, dict[str, Any]] = {}
+        self._room_unoccupied_since: dict[str, float] = {}
+        self._room_presence_away: dict[str, bool] = {}
+        self._room_smart_status: dict[str, dict[str, Any]] = {}
+        self._weather_comp_target: float | None = None
+        self._pv_forecast_watts: float | None = None
+        self._forecast_min_outdoor: float | None = None
+        self._timeline_24h: list[dict[str, Any]] = []
+
     @property
     def dry_run(self) -> bool:
         return bool(self.cfg.get(CONF_DRY_RUN, False))
@@ -321,6 +333,27 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         except (TypeError, ValueError):
                             continue
 
+            raw_tm = saved.get("room_thermal_models", {})
+            if isinstance(raw_tm, dict):
+                for rid, tm in raw_tm.items():
+                    if isinstance(tm, dict):
+                        try:
+                            self._room_thermal_models[str(rid)] = {
+                                "heat_rate": max(0.2, min(6.0, float(tm.get("heat_rate", 1.2)))),
+                                "cool_rate": max(0.05, min(3.0, float(tm.get("cool_rate", 0.4)))),
+                                "heat_samples": max(0, int(tm.get("heat_samples", 0))),
+                                "cool_samples": max(0, int(tm.get("cool_samples", 0))),
+                            }
+                        except (TypeError, ValueError):
+                            continue
+            raw_tl = saved.get("timeline_24h", [])
+            if isinstance(raw_tl, list):
+                cutoff_ts = now_ts - 86400.0
+                self._timeline_24h = [
+                    seg for seg in raw_tl
+                    if isinstance(seg, dict) and float(seg.get("end", 0)) >= cutoff_ts
+                ][-288:]
+
             self._last_saved_snapshot = dict(saved)
 
         self._setup_soc_listener()
@@ -452,6 +485,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 )
                 else {}
             ),
+            "room_thermal_models": {
+                rid: {
+                    "heat_rate": round(float(tm.get("heat_rate", 1.2)), 2),
+                    "cool_rate": round(float(tm.get("cool_rate", 0.4)), 2),
+                    "heat_samples": int(tm.get("heat_samples", 0)),
+                    "cool_samples": int(tm.get("cool_samples", 0)),
+                }
+                for rid, tm in self._room_thermal_models.items()
+            },
+            "timeline_24h": self._timeline_24h[-288:],
         }
         now = time.monotonic()
         if (
@@ -496,6 +539,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 for eid, val in self._dynamic_offsets.items()
                 if abs(float(val)) >= 0.05
             },
+            "room_thermal_models": copy.deepcopy(self._room_thermal_models),
         }
 
     async def async_restore_runtime_backup(
@@ -549,6 +593,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._dynamic_offsets = new_offsets
             self._dynamic_calib_ts.clear()
             applied_items.append("dynamic_offsets")
+
+        raw_tm = runtime_data.get("room_thermal_models")
+        if isinstance(raw_tm, dict):
+            for rid, tm in raw_tm.items():
+                if isinstance(tm, dict):
+                    try:
+                        self._room_thermal_models[str(rid)] = {
+                            "heat_rate": max(0.2, min(6.0, float(tm.get("heat_rate", 1.2)))),
+                            "cool_rate": max(0.05, min(3.0, float(tm.get("cool_rate", 0.4)))),
+                            "heat_samples": max(0, int(tm.get("heat_samples", 0))),
+                            "cool_samples": max(0, int(tm.get("cool_samples", 0))),
+                        }
+                    except (TypeError, ValueError):
+                        continue
+            applied_items.append("room_thermal_models")
 
         if "auto_away_enabled" in runtime_data:
             self.auto_away_enabled = bool(runtime_data["auto_away_enabled"])
@@ -2644,6 +2703,390 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     # ------------------------------------------------------------------
     # Main 30s Update Cycle
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # v2.0.0 Pure Energy-Saving Physics: Optimal Start/Stop, Passive Solar,
+    # Forecast-Aware Management, Weather Compensation Curve, Room Presence & 24h Timeline
+    # ------------------------------------------------------------------
+    def _read_pv_forecast_watts(self) -> float | None:
+        eid = self.cfg.get(CONF_PV_FORECAST_SENSOR)
+        if not eid:
+            return None
+        st = self.hass.states.get(eid)
+        if st is None or st.state in ("unknown", "unavailable", "none", ""):
+            return None
+        try:
+            val = float(st.state)
+        except (TypeError, ValueError):
+            return None
+        unit = str(st.attributes.get("unit_of_measurement") or "").strip().lower()
+        if unit in ("kw", "kwh"):
+            val *= 1000.0
+        return round(max(0.0, val), 0)
+
+    def _read_forecast_min_outdoor(self, current_outdoor: float | None) -> float | None:
+        """Reads lowest upcoming outdoor temperature from weather entity attributes if available."""
+        out_eid = self.cfg.get(CONF_OUTDOOR_TEMP) or "weather.forecast_home"
+        st = self.hass.states.get(out_eid)
+        if st is None and out_eid != "weather.forecast_home":
+            st = self.hass.states.get("weather.forecast_home")
+        if st is not None:
+            fc = st.attributes.get("forecast")
+            if isinstance(fc, list) and fc:
+                temps: list[float] = []
+                for item in fc[:12]:
+                    if not isinstance(item, dict):
+                        continue
+                    for k in ("templow", "temperature"):
+                        v = item.get(k)
+                        if v is not None:
+                            try:
+                                temps.append(float(v))
+                            except (TypeError, ValueError):
+                                pass
+                if temps:
+                    return round(min(temps), 1)
+        return current_outdoor
+
+    def _update_room_thermal_learning(
+        self,
+        now_ts: float,
+        frost_info: dict[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        """Passively observes room temperature slopes to learn heating & cooling rates (°C/h)."""
+        room_metrics: dict[str, dict[str, Any]] = {}
+        for room in self.schedule.get_rooms():
+            rid = room["id"]
+            r_temp = self._get_float(room.get("room_temp_sensor"))
+            if r_temp is None:
+                for d in room.get("devices", []):
+                    if d in frost_info and frost_info[d].get("temp") is not None:
+                        r_temp = frost_info[d]["temp"]
+                        break
+            if r_temp is None:
+                continue
+
+            hist = self._room_temp_history.setdefault(rid, deque(maxlen=90))
+            hist.append((now_ts, r_temp))
+            while len(hist) > 2 and (now_ts - hist[0][0]) > 2700.0:
+                hist.popleft()
+
+            any_heating = False
+            for d in room.get("devices", []):
+                dst = self.hass.states.get(d)
+                if dst is not None and dst.state == "heat":
+                    act = str(dst.attributes.get("hvac_action") or "").lower()
+                    if act in ("heating", ""):
+                        any_heating = True
+                        break
+
+            rate_c_per_h: float | None = None
+            delta_30m: float | None = None
+            if len(hist) >= 2:
+                oldest_ts, oldest_t = hist[0]
+                dt_sec = now_ts - oldest_ts
+                if dt_sec >= 900.0:
+                    dt_h = dt_sec / 3600.0
+                    delta = r_temp - oldest_t
+                    rate_c_per_h = round(delta / dt_h, 2)
+                    delta_30m = round(delta * (1800.0 / dt_sec), 2)
+
+                    tm = self._room_thermal_models.setdefault(rid, {
+                        "heat_rate": 1.2,
+                        "cool_rate": 0.4,
+                        "heat_samples": 0,
+                        "cool_samples": 0,
+                    })
+                    if any_heating and 0.2 <= rate_c_per_h <= 6.0:
+                        alpha = 0.25 if tm["heat_samples"] >= 3 else 0.5
+                        tm["heat_rate"] = round(tm["heat_rate"] * (1 - alpha) + rate_c_per_h * alpha, 2)
+                        tm["heat_samples"] = min(999, int(tm["heat_samples"]) + 1)
+                    elif (not any_heating) and -3.0 <= rate_c_per_h <= -0.08:
+                        cool_mag = abs(rate_c_per_h)
+                        alpha = 0.25 if tm["cool_samples"] >= 3 else 0.5
+                        tm["cool_rate"] = round(tm["cool_rate"] * (1 - alpha) + cool_mag * alpha, 2)
+                        tm["cool_samples"] = min(999, int(tm["cool_samples"]) + 1)
+
+            tm = self._room_thermal_models.get(rid, {
+                "heat_rate": 1.2,
+                "cool_rate": 0.4,
+                "heat_samples": 0,
+                "cool_samples": 0,
+            })
+            room_metrics[rid] = {
+                "temp": r_temp,
+                "any_heating": any_heating,
+                "rate_c_per_h": rate_c_per_h,
+                "delta_30m": delta_30m,
+                "heat_rate": tm["heat_rate"],
+                "cool_rate": tm["cool_rate"],
+                "heat_samples": tm["heat_samples"],
+                "cool_samples": tm["cool_samples"],
+            }
+        return room_metrics
+
+    def _apply_v2_smart_slot_adjustments(
+        self,
+        slots: dict[str, dict[str, Any]],
+        now_local: datetime,
+        now_ts: float,
+        frost_temp: float,
+        frost_info: dict[str, Any],
+        outdoor_temp: float | None,
+        pv_watts: float,
+        load_watts: float,
+        pv_cov_pct: float,
+        cooling_mode_active: bool,
+    ) -> dict[str, dict[str, Any]]:
+        """Applies v2.0.0 room presence, Optimal Start/Stop, passive solar gain & forecast rules to slots."""
+        room_metrics = self._update_room_thermal_learning(now_ts, frost_info)
+        self._room_smart_status = {}
+        self._pv_forecast_watts = self._read_pv_forecast_watts()
+        self._forecast_min_outdoor = self._read_forecast_min_outdoor(outdoor_temp)
+
+        if cooling_mode_active or self.control_mode in (CONTROL_MODE_PAUSED, CONTROL_MODE_COMFORT):
+            return slots
+
+        opt_start_en = bool(self.cfg.get(CONF_OPTIMAL_START_ENABLED, DEFAULT_OPTIMAL_START_ENABLED))
+        opt_start_max = int(self.cfg.get(CONF_OPTIMAL_START_MAX_LEAD_MIN, DEFAULT_OPTIMAL_START_MAX_LEAD_MIN))
+        opt_stop_en = bool(self.cfg.get(CONF_OPTIMAL_STOP_ENABLED, DEFAULT_OPTIMAL_STOP_ENABLED))
+        opt_stop_max = int(self.cfg.get(CONF_OPTIMAL_STOP_MAX_LEAD_MIN, DEFAULT_OPTIMAL_STOP_MAX_LEAD_MIN))
+        solar_gain_en = bool(self.cfg.get(CONF_PASSIVE_SOLAR_GAIN_GUARD, DEFAULT_PASSIVE_SOLAR_GAIN_GUARD))
+
+        fc_wait_en = bool(self.cfg.get(CONF_FORECAST_SOLAR_WAIT_ENABLED, DEFAULT_FORECAST_SOLAR_WAIT_ENABLED))
+        fc_wait_watts = float(self.cfg.get(CONF_FORECAST_SOLAR_WAIT_WATTS, DEFAULT_FORECAST_SOLAR_WAIT_WATTS))
+        fc_wait_delta = float(self.cfg.get(CONF_FORECAST_SOLAR_WAIT_DELTA, DEFAULT_FORECAST_SOLAR_WAIT_DELTA))
+
+        fc_preheat_en = bool(self.cfg.get(CONF_FORECAST_PREHEAT_ENABLED, DEFAULT_FORECAST_PREHEAT_ENABLED))
+        fc_preheat_cold = float(self.cfg.get(CONF_FORECAST_PREHEAT_COLD_TEMP, DEFAULT_FORECAST_PREHEAT_COLD_TEMP))
+        fc_preheat_delta = float(self.cfg.get(CONF_FORECAST_PREHEAT_DELTA, DEFAULT_FORECAST_PREHEAT_DELTA))
+
+        pv_surplus_now = bool(
+            self.subsystems.get(CONF_HAS_PV)
+            and pv_watts >= 600.0
+            and (load_watts <= 0 or (pv_watts / max(load_watts, 1.0) * 100.0) >= pv_cov_pct)
+        )
+        cold_snap_coming = (
+            self._forecast_min_outdoor is not None and self._forecast_min_outdoor <= fc_preheat_cold
+        )
+        strong_pv_soon = (
+            self._pv_forecast_watts is not None
+            and self._pv_forecast_watts >= fc_wait_watts
+            and not pv_surplus_now
+        )
+
+        adjusted = {k: dict(v) for k, v in slots.items()}
+
+        for room in self.schedule.get_rooms():
+            rid = room["id"]
+            r_devs = [d for d in room.get("devices", []) if d in adjusted]
+            if not r_devs:
+                continue
+
+            rm_m = room_metrics.get(rid, {})
+            r_temp = rm_m.get("temp")
+            heat_rate = float(rm_m.get("heat_rate", 1.2))
+            cool_rate = float(rm_m.get("cool_rate", 0.4))
+            delta_30m = rm_m.get("delta_30m")
+
+            r_info: dict[str, Any] = {
+                "state": "normal",
+                "presence_away": False,
+                "presence_occupied": None,
+                "optimal_start_active": False,
+                "optimal_stop_active": False,
+                "passive_solar_active": False,
+                "forecast_solar_wait": False,
+                "forecast_preheat": False,
+                "lead_min": 0,
+                "heat_rate": heat_rate,
+                "cool_rate": cool_rate,
+                "heat_samples": int(rm_m.get("heat_samples", 0)),
+                "cool_samples": int(rm_m.get("cool_samples", 0)),
+            }
+
+            # 1. Room-level Presence Setback
+            pres_sensor = room.get("presence_sensor") or ""
+            pres_en = bool(room.get("presence_enabled", False)) and bool(pres_sensor)
+            if pres_en:
+                pst = self.hass.states.get(pres_sensor)
+                if pst is not None and pst.state not in ("unknown", "unavailable", "none", ""):
+                    occupied = pst.state.lower() in ("on", "home", "true", "detected", "occupied")
+                    r_info["presence_occupied"] = occupied
+                    if occupied:
+                        self._room_unoccupied_since.pop(rid, None)
+                        self._room_presence_away[rid] = False
+                    else:
+                        since = self._room_unoccupied_since.setdefault(rid, now_ts)
+                        delay_sec = float(room.get("presence_away_delay_min", 45)) * 60.0
+                        if (now_ts - since) >= delay_sec:
+                            self._room_presence_away[rid] = True
+                            setback = float(room.get("presence_setback_delta", 1.5))
+                            r_info["presence_away"] = True
+                            r_info["state"] = "presence_eco"
+                            for d in r_devs:
+                                if adjusted[d]["on"]:
+                                    new_t = max(frost_temp, round((adjusted[d]["temp"] - setback) * 2) / 2)
+                                    adjusted[d]["temp"] = new_t
+                                    adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:pres"
+            else:
+                self._room_unoccupied_since.pop(rid, None)
+                self._room_presence_away[rid] = False
+
+            _rov = self._room_overrides.get(rid)
+            has_room_ov = bool(_rov and float(_rov.get("until", 0)) > now_ts) or self.get_room_boost(rid, now_ts) is not None
+            if r_info["presence_away"] or has_room_ov or r_temp is None:
+                self._room_smart_status[rid] = r_info
+                continue
+
+            primary_dev = r_devs[0]
+            cur_slot = adjusted[primary_dev]
+
+            # 2. Optimal Start
+            if opt_start_en:
+                nxt = self.schedule.find_next_slot_change(primary_dev, now_local, max_lookahead_min=opt_start_max)
+                if nxt and nxt["direction"] == "up" and nxt["next_on"]:
+                    deficit = max(0.0, float(nxt["next_temp"]) - r_temp)
+                    if deficit >= 0.3:
+                        needed_min = int(math.ceil((deficit / max(0.2, heat_rate)) * 60.0))
+                        lead_min = max(5, min(opt_start_max, needed_min))
+                        if nxt["minutes_until"] <= lead_min:
+                            r_info["optimal_start_active"] = True
+                            r_info["lead_min"] = lead_min
+                            r_info["state"] = "optimal_start"
+                            for d in r_devs:
+                                adjusted[d]["on"] = True
+                                adjusted[d]["temp"] = max(adjusted[d]["temp"], nxt["next_temp"])
+                                adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:opt_start"
+
+            # 3. Optimal Stop
+            if opt_stop_en and not r_info["optimal_start_active"] and cur_slot["on"]:
+                nxt = self.schedule.find_next_slot_change(primary_dev, now_local, max_lookahead_min=opt_stop_max)
+                if nxt and nxt["direction"] == "down":
+                    mins_left = float(nxt["minutes_until"])
+                    projected_drop = cool_rate * (mins_left / 60.0)
+                    projected_temp = r_temp - projected_drop
+                    floor_ok = (cur_slot["temp"] - 0.5) if nxt["next_on"] else max(frost_temp + 0.5, cur_slot["temp"] - 0.8)
+                    if projected_temp >= floor_ok and mins_left <= opt_stop_max:
+                        r_info["optimal_stop_active"] = True
+                        r_info["lead_min"] = int(round(mins_left))
+                        r_info["state"] = "optimal_stop"
+                        for d in r_devs:
+                            if not nxt["next_on"]:
+                                adjusted[d]["on"] = False
+                            else:
+                                adjusted[d]["temp"] = min(adjusted[d]["temp"], nxt["next_temp"])
+                            adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:opt_stop"
+
+            # 4. Passive Solar Gain Guard
+            if (
+                solar_gain_en
+                and r_info["state"] == "normal"
+                and cur_slot["on"]
+                and not rm_m.get("any_heating", False)
+                and delta_30m is not None
+                and delta_30m >= 0.25
+                and (cur_slot["temp"] - r_temp) <= 0.4
+            ):
+                r_info["passive_solar_active"] = True
+                r_info["state"] = "solar_gain_hold"
+                for d in r_devs:
+                    adjusted[d]["temp"] = max(frost_temp, round((cur_slot["temp"] - 0.5) * 2) / 2)
+                    adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:solar_gain"
+
+            # 5. PV Forecast Solar Wait
+            if (
+                fc_wait_en
+                and r_info["state"] == "normal"
+                and cur_slot["on"]
+                and strong_pv_soon
+                and 0.0 < (cur_slot["temp"] - r_temp) <= fc_wait_delta
+            ):
+                r_info["forecast_solar_wait"] = True
+                r_info["state"] = "forecast_solar_wait"
+                for d in r_devs:
+                    adjusted[d]["temp"] = max(frost_temp, round((r_temp - 0.2) * 2) / 2)
+                    adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:fc_wait"
+
+            # 6. Pre-Cold Thermal Storage
+            if (
+                fc_preheat_en
+                and r_info["state"] == "normal"
+                and cur_slot["on"]
+                and pv_surplus_now
+                and cold_snap_coming
+            ):
+                r_info["forecast_preheat"] = True
+                r_info["state"] = "forecast_preheat"
+                for d in r_devs:
+                    adjusted[d]["temp"] = min(26.0, round((cur_slot["temp"] + fc_preheat_delta) * 2) / 2)
+                    adjusted[d]["slot_key"] = f"{adjusted[d]['slot_key']}:fc_preheat"
+
+            self._room_smart_status[rid] = r_info
+
+        return adjusted
+
+    def _calc_weather_comp_target(
+        self,
+        outdoor_temp: float | None,
+        slots: dict[str, dict[str, Any]],
+        frost_info: dict[str, Any],
+    ) -> float | None:
+        """Calculates optimal hydronic flow/buffer target from outdoor weather curve + room feedback."""
+        if not bool(self.cfg.get(CONF_WEATHER_COMP_ENABLED, DEFAULT_WEATHER_COMP_ENABLED)):
+            self._weather_comp_target = None
+            return None
+        t_out_hi = float(self.cfg.get(CONF_WC_OUTDOOR_HIGH, DEFAULT_WC_OUTDOOR_HIGH))
+        t_flow_lo = float(self.cfg.get(CONF_WC_FLOW_LOW, DEFAULT_WC_FLOW_LOW))
+        t_out_lo = float(self.cfg.get(CONF_WC_OUTDOOR_LOW, DEFAULT_WC_OUTDOOR_LOW))
+        t_flow_hi = float(self.cfg.get(CONF_WC_FLOW_HIGH, DEFAULT_WC_FLOW_HIGH))
+        gain = float(self.cfg.get(CONF_WC_ROOM_FEEDBACK_GAIN, DEFAULT_WC_ROOM_FEEDBACK_GAIN))
+
+        if outdoor_temp is None or abs(t_out_hi - t_out_lo) < 1.0:
+            base = (t_flow_lo + t_flow_hi) / 2.0
+        else:
+            ratio = (t_out_hi - outdoor_temp) / (t_out_hi - t_out_lo)
+            ratio = max(0.0, min(1.0, ratio))
+            base = t_flow_lo + ratio * (t_flow_hi - t_flow_lo)
+
+        max_deficit = 0.0
+        for dev_id, sl in slots.items():
+            if sl.get("on") and dev_id in frost_info and frost_info[dev_id].get("temp") is not None:
+                diff = float(sl["temp"]) - float(frost_info[dev_id]["temp"])
+                if diff > max_deficit:
+                    max_deficit = diff
+        feedback = min(5.0, max(0.0, max_deficit * gain))
+        lo_bound = min(t_flow_lo, t_flow_hi)
+        hi_bound = max(t_flow_lo, t_flow_hi) + 5.0
+        target = round(max(lo_bound, min(hi_bound, base + feedback)) * 2) / 2
+        self._weather_comp_target = target
+        return target
+
+    def _record_timeline_point(self, now_ts: float, mode: str, eco_standby: bool, pv_stage: int) -> None:
+        """Records compressed 24h operating mode timeline segments for the SCADA visual bar."""
+        effective_tag = "pump_eco_standby" if (mode == MODE_FANCOIL and eco_standby) else mode
+        cutoff = now_ts - 86400.0
+        self._timeline_24h = [
+            seg for seg in self._timeline_24h if float(seg.get("end", 0)) >= cutoff
+        ]
+        if self._timeline_24h:
+            last = self._timeline_24h[-1]
+            if (
+                last.get("tag") == effective_tag
+                and int(last.get("pv_stage", 0)) == int(pv_stage)
+                and (now_ts - float(last.get("end", 0))) <= 180.0
+            ):
+                last["end"] = round(now_ts, 0)
+                return
+        self._timeline_24h.append({
+            "start": round(now_ts, 0),
+            "end": round(now_ts, 0),
+            "mode": mode,
+            "tag": effective_tag,
+            "pv_stage": int(pv_stage),
+        })
+        if len(self._timeline_24h) > 288:
+            self._timeline_24h = self._timeline_24h[-288:]
+
     async def _async_update_data(self) -> dict[str, Any]:
         now = time.monotonic()
         now_ts = time.time()
@@ -2929,6 +3372,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         a2w_pv_boost_active = False
         gas_active_now = False
         active_hydronic_source: str | None = None
+
+        # v2.0.0 Pure Energy-Saving Slot Adjustments (Room Presence, Optimal Start/Stop, Passive Solar, Forecast)
+        slots = self._apply_v2_smart_slot_adjustments(
+            slots, now_local, now_ts, frost_temp, frost_info,
+            outdoor_temp, pv_watts, load_watts, pv_cov_pct, cooling_mode_active,
+        )
+        wc_target = self._calc_weather_comp_target(outdoor_temp, slots, frost_info)
+        if wc_target is not None:
+            a2w_buf_target = wc_target
+            gas_buf_max = max(gas_buf_min + 3.0, wc_target)
 
         # ==================================================================
         # BRANCH A: ACTIVE SUMMER HVAC COOLING MODE
@@ -3600,7 +4053,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     self._a2w_buffer_charging = False
                 elif active_hydronic_source == "a2w" or a2w_pv_boost_active:
                     if a2w_coupling == COUPLING_DIRECT:
-                        await self._async_set_source_state(a2w_climate, a2w_switch, "heat", None, "a2w_direct")
+                        await self._async_set_source_state(a2w_climate, a2w_switch, "heat", wc_target, "a2w_direct")
                         a2w_active_now = True
                     else:
                         tgt = (
@@ -3648,7 +4101,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     self._gas_buffer_charging = False
                 elif active_hydronic_source == "gas":
                     if gas_coupling == COUPLING_DIRECT:
-                        await self._async_set_source_state(gas_climate, gas_switch, "heat", None, "gas_direct")
+                        await self._async_set_source_state(gas_climate, gas_switch, "heat", wc_target, "gas_direct")
                         gas_active_now = True
                     else:
                         if gas_tank_temp is None:
@@ -4457,6 +4910,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             devices_live[dev_id] = {
                 "friendly_name": st.attributes.get("friendly_name", dev_id) if st else dev_id,
                 "type": device_config.get("type", "unknown"),
+                "emitter_type": device_config.get("emitter_type", "ac" if device_config.get("type") == "ac" else "fancoil"),
                 "room_id": room["id"] if room else None,
                 "room_name": room["name"] if room else None,
                 "hvac_mode": st.state if st else "unavailable",
@@ -4586,6 +5040,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if rb_live
                     else (self._boost_delta if boost_rem > 0 else None)
                 ),
+                "presence_sensor": room.get("presence_sensor", ""),
+                "presence_enabled": bool(room.get("presence_enabled", False)),
+                "smart": self._room_smart_status.get(rid, {"state": "normal"}),
             }
 
         active_ac_count = sum(
@@ -4604,6 +5061,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             else 0.0
         )
         self._update_mode_statistics(runtime_mode, estimated_watts)
+        self._record_timeline_point(
+            ts_now,
+            self.current_mode,
+            bool(self._eco_state in ("eco_standby", "min_off_hold")),
+            int(self._pure_pv_stage if self._pure_pv_active else 0),
+        )
 
         override_total = len(self._room_overrides) + len(self._manual_overrides)
 
@@ -4709,6 +5172,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "circuits": circuits_live or [],
             "rooms": rooms_live,
             "devices": devices_live,
+            "smart_energy": {
+                "optimal_start_enabled": bool(self.cfg.get(CONF_OPTIMAL_START_ENABLED, DEFAULT_OPTIMAL_START_ENABLED)),
+                "optimal_stop_enabled": bool(self.cfg.get(CONF_OPTIMAL_STOP_ENABLED, DEFAULT_OPTIMAL_STOP_ENABLED)),
+                "passive_solar_gain_guard": bool(self.cfg.get(CONF_PASSIVE_SOLAR_GAIN_GUARD, DEFAULT_PASSIVE_SOLAR_GAIN_GUARD)),
+                "weather_comp_enabled": bool(self.cfg.get(CONF_WEATHER_COMP_ENABLED, DEFAULT_WEATHER_COMP_ENABLED)),
+                "weather_comp_target": self._weather_comp_target,
+                "pv_forecast_watts": self._pv_forecast_watts,
+                "forecast_min_outdoor": self._forecast_min_outdoor,
+                "active_optimal_start_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("optimal_start_active")],
+                "active_optimal_stop_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("optimal_stop_active")],
+                "active_presence_eco_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("presence_away")],
+                "active_solar_gain_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("passive_solar_active")],
+                "active_forecast_wait_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("forecast_solar_wait")],
+                "active_forecast_preheat_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("forecast_preheat")],
+            },
+            "timeline_24h": list(self._timeline_24h),
             "decision_log": list(self._decision_log),
             "startup_snapshot": self._startup_snapshot,
             "learning": self.learner.get_status(list(self.schedule.fancoils) + list(self.schedule.acs), list(self.schedule.acs)),

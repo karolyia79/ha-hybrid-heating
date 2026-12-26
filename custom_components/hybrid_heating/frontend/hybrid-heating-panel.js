@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.9) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -38,6 +38,14 @@ class HybridHeatingPanel extends HTMLElement {
     this._showRestoreModal = false;
     this._restoreState = null;
     this._restoringBackup = false;
+    this._narrow = false;
+    this._liveViewMode = "scada";
+    this._liveDetailsOpen = false;
+    this._scadaDrawer = null;
+    this._settingsCat = "setup";
+    this._settingsSearch = "";
+    this._settingsModifiedOnly = false;
+    this._engOpen = {};
     this._pauseRestoreLegacy = true;
     this._toast = "";
     this._selectedDevice = null;
@@ -113,6 +121,14 @@ class HybridHeatingPanel extends HTMLElement {
     this._panel = panel;
   }
 
+  set narrow(value) {
+    const next = Boolean(value);
+    if (next !== this._narrow) {
+      this._narrow = next;
+      if (this._data) this._render();
+    }
+  }
+
   _detectLanguage(hass) {
     const raw = hass?.locale?.language || hass?.language || navigator.language || "en";
     return String(raw).split("-")[0].toLowerCase();
@@ -123,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.9";
+    return this._data?.version || this._panel?.config?.version || "2.0.0";
   }
 
   _hasActiveInputFocus() {
@@ -185,6 +201,7 @@ class HybridHeatingPanel extends HTMLElement {
         !this._showPauseModal &&
         !this._showReleaseModal &&
         !this._showRestoreModal &&
+        !this._scadaDrawer &&
         !this._hasActiveInputFocus() &&
         this._hass
       ) {
@@ -752,7 +769,7 @@ class HybridHeatingPanel extends HTMLElement {
       if (!rm.room_temp_sensor) {
         warnings.push({
           level: "warn",
-          text: this.t("devices.health_room_no_sensor", { room: rm.name || rm.id }),
+          text: this.t("devices.health_room_no_sensor", { room: rm.name || rm.id }), fixTab: "devices",
         });
       }
     }
@@ -765,14 +782,14 @@ class HybridHeatingPanel extends HTMLElement {
       if (d.type === "fancoil" && !hasRoomSensor) {
         warnings.push({
           level: "warn",
-          text: this.t("devices.health_fc_no_sensor", { device: this._devName(did) }),
+          text: this.t("devices.health_fc_no_sensor", { device: this._devName(did) }), fixTab: "devices",
         });
       }
       const isGeneric = Boolean(liveDevs[did]?.is_generic_thermostat);
       if (isGeneric && (Number(d.hysteresis_on || 0) > 0 || Number(d.hysteresis_off || 0) > 0)) {
         warnings.push({
           level: "warn",
-          text: this.t("devices.health_generic_hyst", {
+          fixTab: "devices", text: this.t("devices.health_generic_hyst", {
             device: this._devName(did),
             on: d.hysteresis_on ?? 0,
             off: d.hysteresis_off ?? 0,
@@ -1009,10 +1026,129 @@ class HybridHeatingPanel extends HTMLElement {
         .remap-table th, .remap-table td { border-bottom: 1px solid var(--divider-color, #333); padding: 7px 8px; text-align: left; vertical-align: middle; }
         .remap-table select { width: 100%; max-width: 320px; }
         .remap-missing-row { background: rgba(239, 108, 0, 0.08); }
+        .menu-btn {
+          display: inline-flex; align-items: center; justify-content: center;
+          width: 38px; height: 38px; border-radius: 50%; border: none;
+          background: rgba(255,255,255,0.14); color: inherit; cursor: pointer;
+          margin-right: 4px; flex-shrink: 0;
+        }
+        .menu-btn:hover { background: rgba(255,255,255,0.26); }
+
+        .scada-shell {
+          position: relative; border-radius: 14px; overflow: hidden;
+          border: 1px solid var(--divider-color, #2d3748);
+          background: radial-gradient(circle at 20% 15%, rgba(14,165,233,0.10), transparent 55%),
+                      radial-gradient(circle at 82% 80%, rgba(249,115,22,0.08), transparent 55%),
+                      var(--card-background-color, #161b22);
+          padding: 14px; margin-bottom: 14px;
+        }
+        .scada-hdr {
+          display: flex; align-items: center; justify-content: space-between;
+          flex-wrap: wrap; gap: 10px; margin-bottom: 10px;
+        }
+        .scada-svg-wrap { width: 100%; overflow-x: auto; position: relative; }
+        .scada-svg { width: 100%; min-width: 760px; height: auto; display: block; user-select: none; }
+        .scada-node { cursor: pointer; transition: filter 0.18s ease, transform 0.18s ease; }
+        .scada-node:hover { filter: drop-shadow(0 0 8px rgba(56,189,248,0.45)); }
+        .scada-pipe-hit { cursor: help; stroke: transparent; stroke-width: 16; fill: none; }
+        .scada-flow { stroke-dasharray: 10 8; animation: hhFlow 1.2s linear infinite; }
+        .scada-flow-slow { stroke-dasharray: 8 10; animation: hhFlow 2.2s linear infinite; }
+        .scada-flow-rev { stroke-dasharray: 10 8; animation: hhFlowRev 1.2s linear infinite; }
+        .scada-spin { transform-box: fill-box; transform-origin: center; animation: hhSpin 1.8s linear infinite; }
+        .scada-pulse { animation: hhPulse 1.6s ease-in-out infinite; }
+        @keyframes hhFlow { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+        @keyframes hhFlowRev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 36; } }
+        @keyframes hhSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes hhPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+        .scada-tooltip {
+          position: fixed; z-index: 200; pointer-events: none;
+          max-width: 310px; padding: 10px 12px; border-radius: 10px;
+          background: rgba(15, 23, 42, 0.96); color: #f1f5f9;
+          border: 1px solid rgba(56, 189, 248, 0.45);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+          font-size: 12px; line-height: 1.45; display: none;
+        }
+        .scada-tooltip h4 { margin: 0 0 6px 0; font-size: 13px; color: #38bdf8; }
+        .scada-tt-row { display: flex; justify-content: space-between; gap: 12px; margin: 2px 0; }
+        .scada-tt-k { opacity: .75; }
+        .scada-tt-v { font-weight: 600; text-align: right; }
+
+        .tl-bar {
+          display: flex; width: 100%; height: 22px; border-radius: 8px; overflow: hidden;
+          background: rgba(128,128,128,0.16); border: 1px solid var(--divider-color, #333);
+        }
+        .tl-seg { height: 100%; min-width: 2px; transition: opacity .15s; cursor: help; }
+        .tl-seg:hover { opacity: .82; }
+        .tl-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 11.5px; opacity: .88; }
+        .tl-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+
+        .drawer-bg {
+          position: fixed; inset: 0; z-index: 140; background: rgba(0,0,0,0.48);
+          display: flex; justify-content: flex-end;
+        }
+        .drawer-panel {
+          width: min(440px, 95vw); height: 100%; overflow-y: auto;
+          background: var(--card-background-color, #1e1e1e);
+          border-left: 1px solid var(--divider-color, #333);
+          padding: 18px 20px; box-shadow: -8px 0 32px rgba(0,0,0,0.5);
+          display: flex; flex-direction: column; gap: 12px;
+        }
+
+        .cfg-v2-toolbar {
+          display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+          margin-bottom: 14px; padding: 12px 14px; border-radius: 12px;
+          background: var(--card-background-color, #1c1c1c);
+          border: 1px solid var(--divider-color, #333);
+        }
+        .cfg-v2-search { flex: 1; min-width: 220px; padding: 8px 12px; font-size: 13.5px; }
+        .cfg-v2-layout { display: grid; grid-template-columns: 230px 1fr; gap: 14px; align-items: start; }
+        @media (max-width: 820px) { .cfg-v2-layout { grid-template-columns: 1fr; } }
+        .cfg-v2-nav {
+          display: flex; flex-direction: column; gap: 6px;
+          background: var(--card-background-color, #1c1c1c);
+          border: 1px solid var(--divider-color, #333);
+          border-radius: 12px; padding: 10px; position: sticky; top: 12px;
+        }
+        .cfg-v2-nav-btn {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          width: 100%; text-align: left; padding: 9px 12px; border-radius: 8px;
+          border: 1px solid transparent; background: transparent;
+          color: var(--primary-text-color, #eee); cursor: pointer; font-size: 13px; font-weight: 600;
+        }
+        .cfg-v2-nav-btn:hover { background: rgba(127,127,127,0.12); }
+        .cfg-v2-nav-btn.active { background: rgba(3,169,244,0.18); border-color: rgba(3,169,244,0.5); color: var(--primary-color, #4fc3f7); }
+        .cfg-mod-dot {
+          display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+          background: #ff9800; margin-left: 5px; vertical-align: middle;
+        }
+        .cfg-eng-box {
+          margin-top: 14px; border: 1px dashed var(--divider-color, #444);
+          border-radius: 10px; padding: 10px 12px; background: rgba(127,127,127,0.04);
+        }
+        .cfg-eng-btn {
+          width: 100%; display: flex; justify-content: space-between; align-items: center;
+          background: transparent; border: none; color: var(--primary-text-color, #eee);
+          font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px 0;
+        }
+        .cfg-live-box {
+          margin-top: 12px; padding: 10px 14px; border-radius: 10px;
+          border-left: 3px solid #03a9f4; background: rgba(3,169,244,0.09);
+          font-size: 12.5px; line-height: 1.5;
+        }
+        .preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
+        .preset-card {
+          padding: 12px; border-radius: 10px; border: 1px solid var(--divider-color, #333);
+          background: rgba(127,127,127,0.06); display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+        }
       </style>
 
       <div class="topbar">
         <h1>
+          ${(this._narrow || this._hass?.dockedSidebar === "always_hidden") ? `
+            <button type="button" class="menu-btn" id="btn-ha-menu" aria-label="${esc(this.t("menu_aria"))}">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></svg>
+            </button>
+          ` : ""}
           <span>${esc(this.t("app_title"))}</span>
           <button class="ver-btn" id="btn-version-info" title="${esc(this.t("release.title"))}">v${esc(ver)}</button>
           <span class="badge">${esc(modeLabel)}</span>
@@ -1093,6 +1229,8 @@ class HybridHeatingPanel extends HTMLElement {
       ${this._showPauseModal ? this._renderPauseModal(status) : ""}
       ${this._showReleaseModal ? this._renderReleaseModal() : ""}
       ${this._showRestoreModal ? this._renderRestoreModal() : ""}
+      ${this._scadaDrawer ? this._renderScadaDrawer(status) : ""}
+      <div class="scada-tooltip" id="scada-tooltip"></div>
       <div class="toast" id="toast-box" style="display:${this._toast ? "block" : "none"}">${esc(this._toast)}</div>
     `;
 
@@ -1641,7 +1779,703 @@ class HybridHeatingPanel extends HTMLElement {
     `;
   }
 
+  _scadaColorForMode(tag) {
+    return ({
+      pure_pv_heating: "#facc15",
+      battery_heating: "#38bdf8",
+      fancoil_heating: "#f97316",
+      pump_eco_standby: "#4ade80",
+      a2w_heating: "#fb7185",
+      a2w_pv_buffer_heating: "#eab308",
+      gas_heating: "#ef4444",
+      bivalent_comfort_heating: "#60a5fa",
+      min_temp_fallback_heating: "#818cf8",
+      away_eco_heating: "#94a3b8",
+      boost_heating: "#fb923c",
+      cooling_pv: "#2dd4bf",
+      cooling_battery: "#06b6d4",
+      cooling_ac: "#0ea5e9",
+      cooling_a2w: "#3b82f6",
+      buffer_overheat_cooling: "#dc2626",
+      frost_protection_only: "#a855f7",
+      summer_standby: "#64748b",
+      paused: "#475569",
+      sensor_fault: "#b91c1c",
+      standby: "#334155",
+    })[tag] || "#475569";
+  }
+
+  _scadaLabelForTag(tag) {
+    if (tag === "pump_eco_standby") return this.t("scada.state_eco_parked");
+    return this.t(`modes.${tag}`) || tag;
+  }
+
+  _renderTimeline24h(s) {
+    const segs = Array.isArray(s.timeline_24h) ? s.timeline_24h : [];
+    if (!segs.length) {
+      return `
+        <div class="card" style="padding:12px 16px">
+          <div style="font-size:13px;font-weight:700;margin-bottom:4px">${esc(this.t("scada.timeline_title"))}</div>
+          <div style="font-size:12px;opacity:.7">${esc(this.t("scada.timeline_empty"))}</div>
+        </div>`;
+    }
+    const minTs = Math.min(...segs.map((x) => Number(x.start || 0)));
+    const maxTs = Math.max(...segs.map((x) => Number(x.end || x.start || 0)), minTs + 30);
+    const span = Math.max(60, maxTs - minTs);
+    const usedTags = [...new Set(segs.map((x) => x.tag || x.mode))];
+    const fmtClock = (ts) => {
+      try {
+        const d = new Date(Number(ts) * 1000);
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      } catch (_e) { return ""; }
+    };
+    return `
+      <div class="card" style="padding:12px 16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <strong style="font-size:13px">${esc(this.t("scada.timeline_title"))}</strong>
+          <span style="font-size:11.5px;opacity:.75">${esc(fmtClock(minTs))} → ${esc(fmtClock(maxTs))}</span>
+        </div>
+        <div class="tl-bar">
+          ${segs.map((seg) => {
+            const dur = Math.max(30, Number(seg.end || seg.start) - Number(seg.start) + 30);
+            const pct = Math.max(0.5, (dur / span) * 100);
+            const tag = seg.tag || seg.mode;
+            const col = this._scadaColorForMode(tag);
+            const lbl = `${fmtClock(seg.start)}–${fmtClock(seg.end)}: ${this._scadaLabelForTag(tag)}`;
+            return `<div class="tl-seg" style="flex:${pct.toFixed(2)} 1 0%;background:${col}" title="${esc(lbl)}"></div>`;
+          }).join("")}
+        </div>
+        <div class="tl-legend">
+          ${usedTags.map((tg) => `<span><span class="tl-dot" style="background:${this._scadaColorForMode(tg)}"></span>${esc(this._scadaLabelForTag(tg))}</span>`).join("")}
+        </div>
+      </div>`;
+  }
+
+  _scadaRoomSmartBadges(rm) {
+    const sm = rm?.smart || {};
+    const out = [];
+    if (sm.optimal_start_active) out.push(this.t("scada.smart_optimal_start"));
+    if (sm.optimal_stop_active) out.push(this.t("scada.smart_optimal_stop"));
+    if (sm.presence_away) out.push(this.t("scada.smart_presence_eco"));
+    if (sm.passive_solar_active) out.push(this.t("scada.smart_solar_gain"));
+    if (sm.forecast_solar_wait) out.push(this.t("scada.smart_forecast_wait"));
+    if (sm.forecast_preheat) out.push(this.t("scada.smart_forecast_preheat"));
+    return out;
+  }
+
+  _renderScadaSvg(s) {
+    const cfg = this._data?.config || {};
+    const subs = s.subsystems || {};
+    const hasBuffer = Boolean(subs.has_buffer);
+    const hasFancoils = Boolean(subs.has_fancoils);
+    const hasAcs = Boolean(subs.has_acs);
+    const hasPv = Boolean(subs.has_pv);
+    const hasBatt = Boolean(subs.has_battery);
+    const hasST = Boolean(subs.has_solar_thermal);
+    const hasA2W = Boolean(subs.has_a2w_heatpump);
+    const hasGas = Boolean(subs.has_gas_boiler);
+    const hasHydronic = Boolean(hasBuffer || hasFancoils || hasA2W || hasGas);
+
+    const roomsList = Object.values(s.rooms || {});
+    const devsMap = s.devices || {};
+    const circuits = Array.isArray(s.circuits) ? s.circuits : [];
+    const eco = s.pump_eco || {};
+    const smart = s.smart_energy || {};
+    const isCool = Boolean(s.cooling_mode_active);
+
+    const roomNodes = roomsList.length
+      ? roomsList
+      : Object.entries(devsMap).map(([eid, d]) => ({
+          id: `dev:${eid}`,
+          name: d.friendly_name || eid,
+          room_temp: d.room_temp,
+          effective_target: d.current_target ?? d.scheduled_temp,
+          active_heating: d.active_heating,
+          active_cooling: d.active_cooling,
+          devices: [eid],
+          boost_active: false,
+          manual_override_active: d.manual_override_active,
+          smart: { state: "normal" },
+        }));
+
+    const leftNodes = [];
+    if (hasPv || hasBatt) leftNodes.push("solar_elec");
+    if (hasST) leftNodes.push("solar_thermal");
+    if (hasBuffer) leftNodes.push("buffer");
+    if (hasA2W) leftNodes.push("a2w");
+    if (hasGas) leftNodes.push("gas");
+
+    const rightCount = Math.max(1, roomNodes.length);
+    const leftCount = Math.max(1, leftNodes.length);
+    const svgH = Math.max(380, Math.max(leftCount * 124, rightCount * 108) + 56);
+    const svgW = 1040;
+
+    const ttAttr = (title, rows) =>
+      `data-tt="${esc(JSON.stringify({ title, rows: rows.filter((r) => r && r[1] !== undefined && r[1] !== null && r[1] !== "") }))}"`;
+
+    const pos = {};
+    leftNodes.forEach((key, idx) => {
+      const y = 36 + idx * ((svgH - 72) / leftCount) + (((svgH - 72) / leftCount) - 96) / 2;
+      pos[key] = { x: 24, y: Math.max(22, y), w: 230, h: 96, cx: 139, cy: Math.max(22, y) + 48 };
+    });
+
+    const midX = 395;
+    if (hasHydronic) {
+      const hyY = hasPv || hasBatt ? Math.round(svgH * 0.56) : Math.round(svgH * 0.45);
+      pos.pump = { x: midX, y: Math.max(120, Math.min(svgH - 130, hyY)), w: 190, h: 88 };
+      pos.pump.cx = pos.pump.x + 95;
+      pos.pump.cy = pos.pump.y + 44;
+    }
+    if (hasPv || hasBatt || hasAcs) {
+      const elY = hasHydronic ? 34 : Math.round(svgH * 0.38);
+      pos.elec_hub = { x: midX, y: elY, w: 190, h: 80 };
+      pos.elec_hub.cx = pos.elec_hub.x + 95;
+      pos.elec_hub.cy = pos.elec_hub.y + 40;
+    }
+
+    const roomX = 715;
+    const roomW = 300;
+    const roomStep = (svgH - 44) / rightCount;
+    const roomPos = roomNodes.map((rm, idx) => {
+      const h = Math.min(92, Math.max(72, roomStep - 12));
+      const y = 22 + idx * roomStep + (roomStep - h) / 2;
+      return { rm, x: roomX, y, w: roomW, h, cy: y + h / 2 };
+    });
+
+    const pipes = [];
+    const bezier = (x1, y1, x2, y2) => {
+      const mx = (x1 + x2) / 2;
+      return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+    };
+    const addPipe = (d, color, active, slow, ttTitle, ttRows) => {
+      const cls = active ? (slow ? "scada-flow-slow" : "scada-flow") : "";
+      pipes.push(`
+        <g>
+          <path d="${d}" fill="none" stroke="${active ? color : "#334155"}" stroke-width="${active ? 4.5 : 2.5}" stroke-linecap="round" opacity="${active ? 0.35 : 0.45}"/>
+          ${active ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" class="${cls}"/>` : ""}
+          <path d="${d}" class="scada-pipe-hit" ${ttAttr(ttTitle, ttRows)}/>
+        </g>`);
+    };
+
+    const hydronicColor = isCool ? "#38bdf8" : (s.buffer_overheat ? "#ef4444" : "#f97316");
+    const hydronicActive = Boolean(s.pump_running || s.fancoil_active || s.a2w?.active || s.gas?.active);
+    const pvActive = Number(s.pv_watts || 0) >= 100;
+    const acElectricActive = Object.values(devsMap).some((d) => d.type === "ac" && (d.active_heating || d.active_cooling));
+    const acPowerColor = s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : (isCool ? "#0ea5e9" : "#818cf8"));
+
+    if (pos.solar_elec && pos.elec_hub) {
+      addPipe(
+        bezier(pos.solar_elec.x + pos.solar_elec.w, pos.solar_elec.cy, pos.elec_hub.x, pos.elec_hub.cy),
+        s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : "#4ade80"),
+        pvActive || s.battery_heating_active,
+        false,
+        this.t("scada.pipe_pv_flow"),
+        [
+          ["PV", `${Math.round(s.pv_watts || 0)} W`],
+          [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
+          [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
+          [this.t("scada.tt_pv_stage"), `${s.pure_pv_stage ?? 0}`],
+        ]
+      );
+    }
+    if (pos.solar_thermal) {
+      const stCoup = cfg.solar_thermal_coupling || "main_buffer";
+      const stTarget = (stCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
+      if (stTarget) {
+        addPipe(
+          bezier(pos.solar_thermal.x + pos.solar_thermal.w, pos.solar_thermal.cy, stTarget.x, stTarget.cy - 12),
+          "#fb923c",
+          Boolean(s.solar_thermal?.active),
+          true,
+          this.t("scada.pipe_st_flow"),
+          [
+            ["ΔT", s.solar_thermal?.delta_t != null ? `${s.solar_thermal.delta_t} °C` : "—"],
+            ["Bekötés", stCoup],
+          ]
+        );
+      }
+    }
+    if (pos.buffer && pos.pump) {
+      addPipe(
+        bezier(pos.buffer.x + pos.buffer.w, pos.buffer.cy - 10, pos.pump.x, pos.pump.cy - 10),
+        hydronicColor,
+        hydronicActive,
+        false,
+        this.t("scada.pipe_hydronic_flow"),
+        [
+          ["Puffer", s.buffer_temp != null ? `${s.buffer_temp} °C` : "—"],
+          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+          [this.t("scada.tt_buf_trend"), `${s.buffer_trend || "—"} (${s.buffer_rate_c_per_h ?? 0} °C/h)`],
+        ]
+      );
+      addPipe(
+        bezier(pos.pump.x, pos.pump.cy + 14, pos.buffer.x + pos.buffer.w, pos.buffer.cy + 14),
+        isCool ? "#0284c7" : "#3b82f6",
+        hydronicActive,
+        true,
+        this.t("scada.pipe_hydronic_return"),
+        [
+          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+          ["Min.", `${cfg.return_min_temp ?? 30} °C`],
+        ]
+      );
+    }
+    if (pos.a2w) {
+      const a2wCoup = cfg.a2w_coupling || "direct";
+      const a2wTarget = (a2wCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
+      if (a2wTarget) {
+        addPipe(
+          bezier(pos.a2w.x + pos.a2w.w, pos.a2w.cy, a2wTarget.x, a2wTarget.cy + 8),
+          isCool ? "#38bdf8" : (s.mode === "a2w_pv_buffer_heating" ? "#facc15" : "#fb7185"),
+          Boolean(s.a2w?.active),
+          false,
+          this.t("scada.pipe_a2w_flow"),
+          [
+            ["Bekötés", a2wCoup],
+            [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : "—"],
+            [this.t("scada.tt_dew_point"), s.indoor_dew_point != null ? `${s.indoor_dew_point} °C / min ${s.safe_min_cool_flow ?? "—"} °C` : "—"],
+          ]
+        );
+      }
+    }
+    if (pos.gas) {
+      const gasCoup = cfg.gas_coupling || "direct";
+      const gasTarget = (gasCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
+      if (gasTarget) {
+        addPipe(
+          bezier(pos.gas.x + pos.gas.w, pos.gas.cy, gasTarget.x, gasTarget.cy + 18),
+          "#ef4444",
+          Boolean(s.gas?.active),
+          false,
+          this.t("scada.pipe_gas_flow"),
+          [
+            ["Bekötés", gasCoup],
+            [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : "—"],
+          ]
+        );
+      }
+    }
+
+    roomPos.forEach((rp) => {
+      const rDevs = (rp.rm.devices || []).map((id) => devsMap[id]).filter(Boolean);
+      const hasRoomHydro = rDevs.some((d) => d.type === "fancoil");
+      const hasRoomAc = rDevs.some((d) => d.type === "ac");
+      const hydroOn = rDevs.some((d) => d.type === "fancoil" && (d.active_heating || d.active_cooling));
+      const acOn = rDevs.some((d) => d.type === "ac" && (d.active_heating || d.active_cooling));
+
+      if (pos.pump && (hasRoomHydro || (!hasRoomAc && hasHydronic))) {
+        addPipe(
+          bezier(pos.pump.x + pos.pump.w, pos.pump.cy, rp.x, rp.cy + (hasRoomAc ? 14 : 0)),
+          hydronicColor,
+          hydroOn && hydronicActive,
+          false,
+          `${this.t("scada.pipe_hydronic_flow")} → ${rp.rm.name}`,
+          [
+            ["Szoba", rp.rm.room_temp != null ? `${rp.rm.room_temp} °C` : "—"],
+            ["Cél", rp.rm.effective_target != null ? `${rp.rm.effective_target} °C` : "—"],
+          ]
+        );
+      }
+      if (pos.elec_hub && hasRoomAc) {
+        addPipe(
+          bezier(pos.elec_hub.x + pos.elec_hub.w, pos.elec_hub.cy, rp.x, rp.cy - (hasRoomHydro ? 14 : 0)),
+          acPowerColor,
+          acOn,
+          false,
+          `${this.t("scada.pipe_ac_power")} → ${rp.rm.name}`,
+          [
+            ["Forrás", this._scadaLabelForTag(s.mode)],
+            ["Cél", rp.rm.effective_target != null ? `${rp.rm.effective_target} °C` : "—"],
+          ]
+        );
+      }
+    });
+
+    const nodes = [];
+
+    if (pos.solar_elec) {
+      const p = pos.solar_elec;
+      const soc = Math.max(0, Math.min(100, Number(s.soc || 0)));
+      const battLocked = hasBatt && !s.battery_can_discharge;
+      const segs = Math.round(soc / 20);
+      const tt = ttAttr(`${this.t("scada.node_pv")} & ${this.t("scada.node_battery")}`, [
+        ["PV", `${Math.round(s.pv_watts || 0)} W`],
+        [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
+        [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
+        ["PV előrejelzés", smart.pv_forecast_watts != null ? `${Math.round(smart.pv_forecast_watts)} W` : "—"],
+        hasBatt ? ["Akku SOC", `${soc.toFixed(0)}% (${battLocked ? this.t("scada.state_locked") : this.t("scada.state_ready")})`] : null,
+        hasBatt ? [this.t("scada.tt_soc_band"), `${s.soc_stop_percent ?? 21}% → ${s.soc_start_percent ?? 35}%`] : null,
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="solar" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${s.pure_pv_active ? "#facc15" : (battLocked ? "#f59e0b" : "#334155")}" stroke-width="2"/>
+          <circle cx="${p.x + 28}" cy="${p.y + 30}" r="11" fill="${pvActive ? "#facc15" : "#475569"}" class="${pvActive ? "scada-pulse" : ""}"/>
+          <text x="${p.x + 48}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pv"))}</text>
+          <text x="${p.x + 48}" y="${p.y + 44}" fill="#f8fafc" font-size="16" font-weight="800">${Math.round(s.pv_watts || 0)} W</text>
+          ${hasBatt ? `
+            <rect x="${p.x + 16}" y="${p.y + 60}" width="54" height="22" rx="4" fill="#1e293b" stroke="${battLocked ? "#f59e0b" : "#38bdf8"}" stroke-width="1.6"/>
+            <rect x="${p.x + 70}" y="${p.y + 66}" width="4" height="10" rx="1" fill="${battLocked ? "#f59e0b" : "#38bdf8"}"/>
+            ${[0,1,2,3,4].map((k) => `<rect x="${p.x + 19 + k*10}" y="${p.y + 63}" width="8" height="16" rx="1.5" fill="${k < segs ? (battLocked ? "#f59e0b" : "#38bdf8") : "#0f172a"}"/>`).join("")}
+            <text x="${p.x + 82}" y="${p.y + 76}" fill="${battLocked ? "#fbbf24" : "#38bdf8"}" font-size="14" font-weight="800">${soc.toFixed(0)}% ${battLocked ? "🔒" : ""}</text>
+          ` : `
+            <text x="${p.x + 16}" y="${p.y + 76}" fill="#94a3b8" font-size="11.5">${esc(this.t("scada.tt_pv_cov"))}: ${s.pv_coverage_pct ?? 0}%</text>
+          `}
+        </g>`);
+    }
+
+    if (pos.buffer) {
+      const p = pos.buffer;
+      const bt = s.buffer_temp;
+      const warm = bt != null && bt >= Number(cfg.buffer_min_temp ?? 40);
+      const topCol = s.buffer_overheat ? "#ef4444" : (warm ? "#f97316" : "#3b82f6");
+      const botCol = warm ? "#2563eb" : "#1e3a8a";
+      const trendIcon = s.buffer_trend === "rising" ? "↗" : (s.buffer_trend === "cooling" ? "↘" : "→");
+      const tt = ttAttr(this.t("scada.node_buffer"), [
+        ["Puffer", bt != null ? `${bt} °C` : "—"],
+        ["Min / Vész", `${cfg.buffer_min_temp ?? 40} °C / ${cfg.buffer_max_safety_temp ?? 80} °C`],
+        [this.t("scada.tt_buf_trend"), `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`],
+        ["Visszatérő", s.return_temp != null ? `${s.return_temp} °C` : "—"],
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="buffer" ${tt}>
+          <defs>
+            <linearGradient id="hhBufGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${topCol}"/>
+              <stop offset="100%" stop-color="${botCol}"/>
+            </linearGradient>
+          </defs>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${s.buffer_overheat ? "#ef4444" : (warm ? "#f97316" : "#334155")}" stroke-width="${s.buffer_overheat ? 3 : 2}" class="${s.buffer_overheat ? "scada-pulse" : ""}"/>
+          <rect x="${p.x + 16}" y="${p.y + 12}" width="44" height="72" rx="14" fill="url(#hhBufGrad)" stroke="#94a3b8" stroke-width="1.5"/>
+          <path d="M ${p.x+24} ${p.y+28} Q ${p.x+52} ${p.y+34} ${p.x+24} ${p.y+42} Q ${p.x+52} ${p.y+50} ${p.x+24} ${p.y+58} Q ${p.x+52} ${p.y+66} ${p.x+24} ${p.y+72}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2" stroke-linecap="round"/>
+          <text x="${p.x + 72}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_buffer"))}</text>
+          <text x="${p.x + 72}" y="${p.y + 54}" fill="#f8fafc" font-size="21" font-weight="800">${bt != null ? `${bt}°C` : "—"}</text>
+          <text x="${p.x + 72}" y="${p.y + 76}" fill="${s.buffer_overheat ? "#f87171" : "#94a3b8"}" font-size="11.5" font-weight="600">${s.buffer_overheat ? esc(this.t("scada.state_overheat")) : `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`}</text>
+        </g>`);
+    }
+
+    if (pos.solar_thermal) {
+      const p = pos.solar_thermal;
+      const stOn = Boolean(s.solar_thermal?.active);
+      const tt = ttAttr(this.t("scada.node_solar_thermal"), [
+        ["ΔT", s.solar_thermal?.delta_t != null ? `${s.solar_thermal.delta_t} °C` : "—"],
+        ["Bekötés", cfg.solar_thermal_coupling || "main_buffer"],
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="sources" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${stOn ? "#fb923c" : "#334155"}" stroke-width="2"/>
+          <rect x="${p.x + 16}" y="${p.y + 20}" width="44" height="54" rx="6" fill="#1e293b" stroke="${stOn ? "#fb923c" : "#64748b"}" stroke-width="1.6"/>
+          <line x1="${p.x + 30}" y1="${p.y + 20}" x2="${p.x + 30}" y2="${p.y + 74}" stroke="${stOn ? "#fb923c" : "#475569"}" stroke-width="1.5"/>
+          <line x1="${p.x + 46}" y1="${p.y + 20}" x2="${p.x + 46}" y2="${p.y + 74}" stroke="${stOn ? "#fb923c" : "#475569"}" stroke-width="1.5"/>
+          <text x="${p.x + 72}" y="${p.y + 32}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_solar_thermal"))}</text>
+          <text x="${p.x + 72}" y="${p.y + 56}" fill="#f8fafc" font-size="18" font-weight="800">${s.solar_thermal?.delta_t != null ? `Δ${s.solar_thermal.delta_t}°C` : (stOn ? "ON" : "OFF")}</text>
+          <text x="${p.x + 72}" y="${p.y + 76}" fill="${stOn ? "#fb923c" : "#64748b"}" font-size="11.5">${esc(this.t(stOn ? "scada.state_running" : "scada.state_idle"))}</text>
+        </g>`);
+    }
+
+    if (pos.a2w) {
+      const p = pos.a2w;
+      const a2wOn = Boolean(s.a2w?.active);
+      const defrost = Boolean(s.a2w?.defrosting);
+      const pvBoost = s.mode === "a2w_pv_buffer_heating";
+      const stLbl = defrost ? this.t("scada.state_defrost") : (pvBoost ? this.t("scada.state_pv_boost") : (a2wOn ? (isCool ? this.t("scada.state_cooling") : this.t("scada.state_running")) : this.t("scada.state_idle")));
+      const accent = defrost ? "#38bdf8" : (pvBoost ? "#facc15" : (a2wOn ? (isCool ? "#0ea5e9" : "#fb7185") : "#334155"));
+      const tt = ttAttr(this.t("scada.node_a2w"), [
+        ["Állapot", stLbl],
+        ["Bekötés", cfg.a2w_coupling || "direct"],
+        [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : `${cfg.a2w_buffer_target_temp ?? 45} °C`],
+        [this.t("scada.tt_dew_point"), s.indoor_dew_point != null ? `${s.indoor_dew_point} °C / min ${s.safe_min_cool_flow ?? "—"} °C` : "—"],
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="sources" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${accent}" stroke-width="2"/>
+          <circle cx="${p.x + 38}" cy="${p.y + 48}" r="20" fill="#1e293b" stroke="${accent}" stroke-width="1.8"/>
+          <g class="${a2wOn ? "scada-spin" : ""}">
+            <path d="M ${p.x+38} ${p.y+33} L ${p.x+43} ${p.y+48} L ${p.x+33} ${p.y+48} Z" fill="${a2wOn ? accent : "#64748b"}"/>
+            <path d="M ${p.x+38} ${p.y+63} L ${p.x+33} ${p.y+48} L ${p.x+43} ${p.y+48} Z" fill="${a2wOn ? accent : "#64748b"}"/>
+            <path d="M ${p.x+23} ${p.y+48} L ${p.x+38} ${p.y+43} L ${p.x+38} ${p.y+53} Z" fill="${a2wOn ? accent : "#64748b"}"/>
+            <path d="M ${p.x+53} ${p.y+48} L ${p.x+38} ${p.y+53} L ${p.x+38} ${p.y+43} Z" fill="${a2wOn ? accent : "#64748b"}"/>
+          </g>
+          <text x="${p.x + 70}" y="${p.y + 32}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_a2w"))}</text>
+          <text x="${p.x + 70}" y="${p.y + 56}" fill="#f8fafc" font-size="16" font-weight="800">${esc(stLbl)}</text>
+          <text x="${p.x + 70}" y="${p.y + 76}" fill="#94a3b8" font-size="11">${smart.weather_comp_target != null ? `📈 ${smart.weather_comp_target}°C` : ""}</text>
+        </g>`);
+    }
+
+    if (pos.gas) {
+      const p = pos.gas;
+      const gasOn = Boolean(s.gas?.active);
+      const tt = ttAttr(this.t("scada.node_gas"), [
+        ["Állapot", this.t(gasOn ? "scada.state_running" : "scada.state_idle")],
+        ["Bekötés", cfg.gas_coupling || "direct"],
+        [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : "—"],
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="sources" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${gasOn ? "#ef4444" : "#334155"}" stroke-width="2"/>
+          <path d="M ${p.x+38} ${p.y+22} C ${p.x+52} ${p.y+40} ${p.x+54} ${p.y+68} ${p.x+38} ${p.y+72} C ${p.x+22} ${p.y+68} ${p.x+24} ${p.y+40} ${p.x+38} ${p.y+22} Z" fill="${gasOn ? "#ef4444" : "#334155"}" class="${gasOn ? "scada-pulse" : ""}"/>
+          <path d="M ${p.x+38} ${p.y+40} C ${p.x+45} ${p.y+50} ${p.x+45} ${p.y+64} ${p.x+38} ${p.y+66} C ${p.x+31} ${p.y+64} ${p.x+31} ${p.y+50} ${p.x+38} ${p.y+40} Z" fill="${gasOn ? "#fde047" : "#475569"}"/>
+          <text x="${p.x + 70}" y="${p.y + 34}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_gas"))}</text>
+          <text x="${p.x + 70}" y="${p.y + 58}" fill="#f8fafc" font-size="17" font-weight="800">${esc(this.t(gasOn ? "scada.state_running" : "scada.state_idle"))}</text>
+        </g>`);
+    }
+
+    if (pos.elec_hub) {
+      const p = pos.elec_hub;
+      const tt = ttAttr(this.t("scada.node_inverter"), [
+        [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
+        [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
+        [this.t("scada.tt_pv_stage"), `${s.pure_pv_stage ?? 0}`],
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="solar" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${acElectricActive ? acPowerColor : "#334155"}" stroke-width="2"/>
+          <text x="${p.x + 14}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">⚡ ${esc(this.t("scada.node_inverter"))}</text>
+          <text x="${p.x + 14}" y="${p.y + 50}" fill="#f8fafc" font-size="16" font-weight="800">${Math.round(s.load_watts || 0)} W</text>
+          <text x="${p.x + 14}" y="${p.y + 68}" fill="${s.pure_pv_active ? "#facc15" : "#94a3b8"}" font-size="11">${s.pure_pv_active ? `☀ PV #${s.pure_pv_stage}` : `${s.pv_coverage_pct ?? 0}% PV`}</text>
+        </g>`);
+    }
+
+    if (pos.pump) {
+      const p = pos.pump;
+      const ecoParked = eco.enabled && (eco.state === "eco_standby" || eco.state === "min_off_hold");
+      const pumpOn = Boolean(s.pump_running);
+      const openCircs = circuits.filter((c) => c.active).length;
+      const pumpSub = ecoParked
+        ? `🍃 ${this.t("scada.state_eco_parked")}`
+        : (eco.state === "preheat" ? `⏱ ${this.t("scada.state_preheat")}` : (pumpOn ? this.t("scada.state_running") : this.t("scada.state_idle")));
+      const tt = ttAttr(this.t("scada.node_pump"), [
+        ["Állapot", pumpSub],
+        [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+        eco.enabled ? [this.t("scada.tt_eco_k"), `${eco.k_factor} (${eco.learned_samples} minta)`] : null,
+        eco.enabled ? [this.t("scada.tt_eco_saved"), `${eco.saved_min_today ?? 0} p ma / ${eco.saved_min_total ?? 0} p össz`] : null,
+        circuits.length ? [this.t("scada.tt_circuits_open"), `${openCircs} / ${circuits.length}`] : null,
+      ]);
+      nodes.push(`
+        <g class="scada-node" data-scada-open="pump" ${tt}>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#334155")}" stroke-width="2"/>
+          <circle cx="${p.x + 32}" cy="${p.y + 44}" r="18" fill="#1e293b" stroke="${ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#475569")}" stroke-width="2"/>
+          <g class="${pumpOn ? "scada-spin" : ""}">
+            <line x1="${p.x + 32}" y1="${p.y + 30}" x2="${p.x + 32}" y2="${p.y + 58}" stroke="${pumpOn ? hydronicColor : "#64748b"}" stroke-width="3" stroke-linecap="round"/>
+            <line x1="${p.x + 18}" y1="${p.y + 44}" x2="${p.x + 46}" y2="${p.y + 44}" stroke="${pumpOn ? hydronicColor : "#64748b"}" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <text x="${p.x + 60}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pump"))}</text>
+          <text x="${p.x + 60}" y="${p.y + 50}" fill="#f8fafc" font-size="14" font-weight="800">${esc(pumpSub)}</text>
+          <text x="${p.x + 60}" y="${p.y + 70}" fill="#94a3b8" font-size="11">${s.return_temp != null ? `↩ ${s.return_temp}°C` : ""}${circuits.length ? ` · ${openCircs}/${circuits.length}` : ""}</text>
+        </g>`);
+    }
+
+    roomPos.forEach((rp) => {
+      const rm = rp.rm;
+      const rDevs = (rm.devices || []).map((id) => devsMap[id]).filter(Boolean);
+      const isActiveHeat = Boolean(rm.active_heating);
+      const isActiveCool = Boolean(rm.active_cooling);
+      const winPaused = rDevs.some((d) => d.window_paused);
+      const borderCol = winPaused
+        ? "#64748b"
+        : (rm.boost_active ? "#fb923c" : (isActiveCool ? "#38bdf8" : (isActiveHeat ? "#f97316" : "#334155")));
+      const smBadges = this._scadaRoomSmartBadges(rm);
+      const emitterIcons = rDevs.map((d) => {
+        const on = Boolean(d.active_heating || d.active_cooling);
+        const et = d.emitter_type || (d.type === "ac" ? "ac" : "fancoil");
+        if (et === "ac") return on ? "❄" : "▫";
+        if (et === "radiator") return on ? "▤" : "▥";
+        if (et === "underfloor") return on ? "〰" : "─";
+        return on ? "🌀" : "○";
+      }).join(" ");
+
+      const sm = rm.smart || {};
+      const tt = ttAttr(rm.name, [
+        ["Hőmérséklet / Cél", `${rm.room_temp != null ? `${rm.room_temp} °C` : "—"} → ${rm.effective_target != null ? `${rm.effective_target} °C` : "—"}`],
+        rm.room_humidity != null ? ["Páratartalom / Harmatpont", `${rm.room_humidity}% / ${rm.dew_point ?? "—"} °C`] : null,
+        rm.active_heat_source_names?.length ? ["Aktív forrás", rm.active_heat_source_names.join(", ")] : null,
+        sm.heat_rate ? [this.t("scada.tt_room_rates"), `+${sm.heat_rate} / -${sm.cool_rate} °C/h`] : null,
+        smBadges.length ? ["Okos spórolás", smBadges.join(" · ")] : null,
+        winPaused ? ["Ablak", "Nyitva (szünet)"] : null,
+      ]);
+
+      nodes.push(`
+        <g class="scada-node" data-scada-open="room:${esc(rm.id)}" ${tt}>
+          <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}"/>
+          <text x="${rp.x + 14}" y="${rp.y + 24}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
+          <text x="${rp.x + rp.w - 14}" y="${rp.y + 24}" text-anchor="end" fill="#94a3b8" font-size="13">${esc(emitterIcons)}</text>
+          <text x="${rp.x + 14}" y="${rp.y + 52}" fill="#f8fafc" font-size="20" font-weight="800">${rm.room_temp != null ? `${rm.room_temp}°C` : "—"}</text>
+          <text x="${rp.x + 96}" y="${rp.y + 50}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="13.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}</text>
+          ${smBadges.length ? `<text x="${rp.x + 14}" y="${rp.y + rp.h - 10}" fill="#4ade80" font-size="11" font-weight="600">${esc(smBadges.join(" · "))}</text>` : ""}
+        </g>`);
+    });
+
+    return `
+      <svg class="scada-svg" viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">
+        ${pipes.join("")}
+        ${nodes.join("")}
+      </svg>`;
+  }
+
+  _renderScadaDrawer(s) {
+    const target = this._scadaDrawer;
+    if (!target) return "";
+    const c = this._configDraft || this._data?.config || {};
+    const numF = (key, def, min, max, step) => `
+      <label>${esc(this.t(`settings.${key}`))}
+        <input type="number" data-cfg-num="${esc(key)}" min="${min}" max="${max}" step="${step}" value="${c[key] ?? def}">
+      </label>`;
+    const boolF = (key, def) => `
+      <label class="inline-check">
+        <input type="checkbox" data-cfg-bool="${esc(key)}" ${(c[key] ?? def) ? "checked" : ""}>
+        <span>${esc(this.t(`settings.${key}`))}</span>
+      </label>`;
+
+    let title = "";
+    let body = "";
+    let isRoom = false;
+    let openCat = "sources";
+
+    if (target.startsWith("room:")) {
+      isRoom = true;
+      const rid = target.slice(5);
+      const rm = (s.rooms || {})[rid];
+      if (!rm) return "";
+      title = `🏠 ${rm.name}`;
+      const curT = Number(rm.effective_target ?? 21.0);
+      const sm = rm.smart || {};
+      const smBadges = this._scadaRoomSmartBadges(rm);
+      body = `
+        <div class="stat">
+          <div style="font-size:12px;opacity:.75">${esc(this.t("scada.drawer_room_target"))}</div>
+          <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
+            <button type="button" class="btn" id="btn-drawer-room-minus" data-room-id="${esc(rid)}" data-cur="${curT}">− 0.5°C</button>
+            <strong style="font-size:24px">${curT.toFixed(1)} °C</strong>
+            <button type="button" class="btn" id="btn-drawer-room-plus" data-room-id="${esc(rid)}" data-cur="${curT}">+ 0.5°C</button>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ${rm.room_boost_active ? "btn-warn" : "btn-primary"}" data-room-boost="${esc(rid)}" data-room-boost-active="${rm.room_boost_active ? "1" : "0"}">
+            ${esc(this.t(rm.room_boost_active ? "scada.drawer_room_boost_cancel" : "scada.drawer_room_boost"))}
+          </button>
+          ${rm.manual_override_active ? `<button type="button" class="btn" id="btn-drawer-room-clear-ov" data-room-id="${esc(rid)}">${esc(this.t("scada.drawer_room_clear_ov"))}</button>` : ""}
+        </div>
+        <div class="stat" style="font-size:12.5px;line-height:1.5">
+          <strong>${esc(this.t("scada.drawer_room_smart_info"))}</strong><br>
+          ${esc(this.t("scada.tt_room_rates"))}: <strong>+${sm.heat_rate ?? 1.2} / -${sm.cool_rate ?? 0.4} °C/h</strong> (${sm.heat_samples ?? 0}/${sm.cool_samples ?? 0})<br>
+          ${smBadges.length ? `<strong>${esc(smBadges.join(" · "))}</strong>` : ""}
+        </div>`;
+    } else if (target === "buffer") {
+      title = `🪵 ${this.t("scada.node_buffer")}`;
+      openCat = "sources";
+      body = `
+        <div class="grid-form">
+          ${numF("buffer_min_temp", 40.0, 25, 65, 0.5)}
+          ${numF("buffer_max_safety_temp", 80.0, 60, 95, 1.0)}
+          ${numF("return_min_temp", 30.0, 20, 50, 0.5)}
+          ${numF("fire_reminder_buffer_temp", 45.0, 35, 65, 1.0)}
+        </div>
+        ${boolF("fire_reminder_enabled", true)}`;
+    } else if (target === "pump") {
+      title = `⚙️ ${this.t("scada.node_pump")} & Pump Eco`;
+      openCat = "sources";
+      body = `
+        ${boolF("pump_auto_shutoff", false)}
+        ${boolF("pump_eco_enabled", false)}
+        <div class="grid-form">
+          ${numF("pump_eco_preheat_min", 10, 1, 60, 1)}
+          ${numF("pump_eco_min_run_min", 10, 2, 60, 1)}
+          ${numF("pump_eco_min_off_min", 15, 2, 60, 1)}
+          ${numF("pump_eco_overrun_min", 2, 0, 15, 1)}
+        </div>`;
+    } else if (target === "solar") {
+      title = `☀️ ${this.t("scada.node_pv")} & ${this.t("scada.node_battery")}`;
+      openCat = "solar";
+      body = `
+        <div class="grid-form">
+          ${numF("pv_coverage_percent", 100, 40, 150, 5)}
+          ${numF("ac_unit_watts", 700, 200, 3500, 50)}
+          ${numF("soc_start_percent", 35, 20, 98, 1)}
+          ${numF("soc_stop_percent", 30, 10, 90, 1)}
+        </div>
+        ${boolF("buffer_priority_over_battery", true)}
+        ${boolF("pv_allow_partial_staging", true)}
+        ${boolF("pv_wait_battery_recharge", true)}
+        ${boolF("solar_pause_min_outdoor_enabled", true)}`;
+    } else {
+      title = `🔥 ${this.t("settings_v2.cat_sources")}`;
+      openCat = "sources";
+      body = `
+        <div class="grid-form">
+          ${c.has_a2w_heatpump ? numF("a2w_bivalent_temp", -5, -20, 10, 0.5) : ""}
+          ${c.has_a2w_heatpump ? numF("a2w_buffer_target_temp", 45, 30, 60, 0.5) : ""}
+          ${c.has_a2w_heatpump ? numF("a2w_pv_boost_delta", 5, 0, 15, 0.5) : ""}
+          ${c.has_gas_boiler ? numF("gas_buffer_min_temp", 45, 30, 70, 0.5) : ""}
+          ${c.has_gas_boiler ? numF("gas_buffer_max_temp", 55, 35, 80, 0.5) : ""}
+        </div>`;
+    }
+
+    return `
+      <div class="drawer-bg" id="scada-drawer-bg">
+        <div class="drawer-panel">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <h2 style="margin:0;font-size:17px">${esc(title)}</h2>
+            <button type="button" class="btn btn-sm" id="btn-close-scada-drawer">✕</button>
+          </div>
+          ${body}
+          <div class="row" style="justify-content:space-between;margin-top:auto;padding-top:12px;border-top:1px solid var(--divider-color,#333)">
+            ${!isRoom ? `
+              <button type="button" class="btn btn-sm" id="btn-drawer-open-settings" data-cat="${esc(openCat)}">${esc(this.t("scada.drawer_open_full_settings"))}</button>
+              <button type="button" class="btn btn-ok" id="btn-drawer-save-cfg">${esc(this.t("scada.drawer_save_close"))}</button>
+            ` : `
+              <span></span>
+              <button type="button" class="btn" id="btn-close-scada-drawer-2">${esc(this.t("scada.drawer_close"))}</button>
+            `}
+          </div>
+        </div>
+      </div>`;
+  }
+
   _renderLive(s) {
+    if (this._liveViewMode === "classic") {
+      return `
+        <div class="row" style="justify-content:flex-end;margin-bottom:10px">
+          <button type="button" class="pill" data-live-view="scada">${esc(this.t("scada.view_scada"))}</button>
+          <button type="button" class="pill active" data-live-view="classic">${esc(this.t("scada.view_classic"))}</button>
+        </div>
+        ${this._renderLiveClassic(s)}`;
+    }
+    const modeLabel = this.t(`modes.${s.mode || "standby"}`);
+    const reasonLabel = this.t(`reasons.${s.mode_reason || "no_heating_demand"}`);
+    return `
+      ${s.dry_run ? `
+        <div class="card card-warn" style="padding:10px 14px;margin-bottom:12px">
+          <strong>🧪 ${esc(this.t("live.dry_run_badge"))}</strong> — ${esc(this.t("live.dry_run_banner"))}
+          ${(s.dry_run_actions || []).length ? `<div style="margin-top:6px;font-family:monospace;font-size:12px">${(s.dry_run_actions || []).slice(0, 6).map((a) => `<div>• ${esc(a)}</div>`).join("")}</div>` : ""}
+        </div>
+      ` : ""}
+      <div class="scada-shell">
+        <div class="scada-hdr">
+          <div>
+            <strong style="font-size:15px">${esc(this.t("scada.title"))}</strong>
+            <div style="font-size:12px;opacity:.75;margin-top:2px">${esc(modeLabel)} — ${esc(reasonLabel)}</div>
+          </div>
+          <div class="row" style="gap:6px;align-items:center">
+            <span class="badge badge-muted" style="font-size:11.5px">🌡 ${s.outdoor_temp != null ? `${s.outdoor_temp}°C` : "—"} / 🏠 ${s.indoor_temp != null ? `${s.indoor_temp}°C` : "—"}</span>
+            <button type="button" class="pill active" data-live-view="scada">${esc(this.t("scada.view_scada"))}</button>
+            <button type="button" class="pill" data-live-view="classic">${esc(this.t("scada.view_classic"))}</button>
+          </div>
+        </div>
+        <div class="scada-svg-wrap">${this._renderScadaSvg(s)}</div>
+        <div style="font-size:11.5px;opacity:.68;text-align:center;margin-top:6px">${esc(this.t("scada.tap_hint"))}</div>
+      </div>
+
+      ${this._renderTimeline24h(s)}
+
+      <div class="card" style="padding:10px 14px">
+        <button type="button" class="cfg-eng-btn" id="btn-toggle-live-details">
+          <span>📋 ${esc(this.t("scada.details_drawer_title"))}</span>
+          <span>${this._liveDetailsOpen ? "▲" : "▼"}</span>
+        </button>
+        ${this._liveDetailsOpen ? `<div style="margin-top:12px">${this._renderLiveClassic(s)}</div>` : ""}
+      </div>`;
+  }
+
+  _renderLiveClassic(s) {
     const subs = s.subsystems || {};
     const devs = s.devices || {};
     const circuits = s.circuits || [];
@@ -1921,7 +2755,15 @@ class HybridHeatingPanel extends HTMLElement {
                 return `
                   <tr>
                     <td><strong>${esc(d.friendly_name)}</strong>${d.room_name ? ` <span class="badge badge-muted">${esc(d.room_name)}</span>` : ""}<br><small style="opacity:.65">${esc(eid)}</small></td>
-                    <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                    <td>
+                  ${d.type === "ac"
+                    ? esc(this.t("device_type_ac"))
+                    : `<select data-dev-emitter-type="${esc(eid)}" title="${esc(this.t("devices.col_emitter_type"))}" style="font-size:12px;padding:4px 6px">
+                        <option value="fancoil" ${(d.emitter_type || "fancoil") === "fancoil" ? "selected" : ""}>🌀 ${esc(this.t("scada.emitter_fancoil"))}</option>
+                        <option value="radiator" ${d.emitter_type === "radiator" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_radiator"))}</option>
+                        <option value="underfloor" ${d.emitter_type === "underfloor" ? "selected" : ""}>〰 ${esc(this.t("scada.emitter_underfloor"))}</option>
+                      </select>`}
+                </td>
                     <td><span class="badge ${d.enabled ? "badge-ok" : "badge-muted"}">${esc(d.enabled ? this.t("on") : this.t("off"))}</span></td>
                     <td>${esc(d.hvac_mode)}${d.fan_mode ? `<br><small style="opacity:.7">fan: ${esc(d.fan_mode)}</small>` : ""}</td>
                     <td>${d.current_target != null ? d.current_target + " °C" : "—"}</td>
@@ -2403,7 +3245,7 @@ class HybridHeatingPanel extends HTMLElement {
              <span class="badge ${hasErr ? "badge-err" : "badge-warn"}">${esc(this.t("devices.health_issues_count", { count: warnings.length }))}</span>
            </div>
            <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.45">
-             ${warnings.map((w) => `<li>${esc(w.text)}</li>`).join("")}
+             ${warnings.map((w) => `<li style="margin:3px 0">${esc(w.text)}${w.fixTab ? ` <button type="button" class="btn btn-sm" style="margin-left:6px;padding:2px 8px;font-size:11px" data-fix-tab="${esc(w.fixTab)}" data-fix-cat="${esc(w.fixCat || "")}" data-fix-search="${esc(w.fixSearch || "")}">${esc(this.t("settings_v2.fix_btn"))}</button>` : ""}</li>`).join("")}
            </ul>
          </div>`;
 
@@ -2419,6 +3261,7 @@ class HybridHeatingPanel extends HTMLElement {
               <th>${esc(this.t("devices.room_name"))}</th>
               <th>${esc(this.t("devices.room_temp_sensor"))}</th>
               ${adv ? `<th>${esc(this.t("devices.room_humidity_sensor"))}</th>` : ""}
+              <th>${esc(this.t("devices.room_presence_col"))}</th>
               <th>${esc(this.t("devices.room_devices"))}</th>
               <th>${esc(this.t("devices.room_wall_thermostats"))}</th>
               <th title="${esc(this.t("devices.room_wall_display_only_hint"))}">${esc(this.t("devices.room_wall_display_only"))}</th>
@@ -2426,7 +3269,7 @@ class HybridHeatingPanel extends HTMLElement {
             </tr>
           </thead>
           <tbody>
-            ${rooms.length === 0 ? `<tr><td colspan="${adv ? 7 : 6}">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
+            ${rooms.length === 0 ? `<tr><td colspan="${adv ? 8 : 7}">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
             ${rooms.map((rm, idx) => {
               const mMode = rm.mirror_mode === "follow_active" ? "follow_active" : "per_device";
               const hybridAssigned = rm.hybrid_mirror_thermostats || [];
@@ -2448,6 +3291,26 @@ class HybridHeatingPanel extends HTMLElement {
                     </select>
                   </td>
                 ` : ""}
+                <td>
+                  <div style="min-width:190px;display:flex;flex-direction:column;gap:4px">
+                    <label class="inline-check" style="font-size:12px">
+                      <input type="checkbox" data-room-pres-en="${idx}" ${rm.presence_enabled ? "checked" : ""}>
+                      <span>${esc(this.t("devices.room_presence_en"))}</span>
+                    </label>
+                    <select data-room-pres-sensor="${idx}" style="font-size:12px;padding:4px 6px">
+                      <option value="">${esc(this.t("none"))}</option>
+                      ${(this._data?.available_presence_entities || []).map((ps) => `<option value="${esc(ps.entity_id)}" ${rm.presence_sensor === ps.entity_id ? "selected" : ""}>${esc(ps.name)}</option>`).join("")}
+                    </select>
+                    ${rm.presence_enabled ? `
+                      <div class="row" style="gap:4px;font-size:11px">
+                        <input type="number" min="5" max="240" step="5" style="width:62px;padding:3px 5px" title="${esc(this.t("devices.room_presence_delay"))}" data-room-pres-delay="${idx}" value="${rm.presence_away_delay_min ?? 45}">
+                        <span>p</span>
+                        <input type="number" min="0.5" max="5" step="0.5" style="width:56px;padding:3px 5px" title="${esc(this.t("devices.room_presence_delta"))}" data-room-pres-delta="${idx}" value="${rm.presence_setback_delta ?? 1.5}">
+                        <span>°C</span>
+                      </div>
+                    ` : ""}
+                  </div>
+                </td>
                 <td>
                   <div style="max-height:145px;overflow:auto;min-width:185px">
                     ${allDevIds.map((did) => `<label class="inline-check" style="margin:3px 0">
@@ -2717,17 +3580,63 @@ class HybridHeatingPanel extends HTMLElement {
     `;
   }
 
+  _isSettingModified(key, val) {
+    const defs = this._data?.config_defaults || {};
+    if (!(key in defs)) return false;
+    const d = defs[key];
+    if (typeof d === "boolean") return Boolean(val ?? d) !== d;
+    if (typeof d === "number") return Math.abs(Number(val ?? d) - d) > 1e-6;
+    return String(val ?? d) !== String(d);
+  }
+
+  _renderWeatherCurveSvg(c, outdoorNow) {
+    const oHi = Number(c.wc_outdoor_high ?? 15);
+    const fLo = Number(c.wc_flow_low ?? 30);
+    const oLo = Number(c.wc_outdoor_low ?? -10);
+    const fHi = Number(c.wc_flow_high ?? 48);
+    const xMap = (t) => 36 + ((t - (-20)) / 40) * 264;
+    const yMap = (f) => 112 - ((f - 20) / 50) * 94;
+    const x1 = xMap(oLo), y1 = yMap(fHi), x2 = xMap(oHi), y2 = yMap(fLo);
+    const curOut = outdoorNow != null ? Number(outdoorNow) : 2.0;
+    const ratio = Math.abs(oHi - oLo) >= 1 ? Math.max(0, Math.min(1, (oHi - curOut) / (oHi - oLo))) : 0.5;
+    const curFlow = Math.round((fLo + ratio * (fHi - fLo)) * 2) / 2;
+    const cx = xMap(Math.max(-20, Math.min(20, curOut))), cy = yMap(Math.max(20, Math.min(70, curFlow)));
+    return {
+      curFlow,
+      svg: `
+        <svg viewBox="0 0 320 132" style="width:100%;max-width:360px;height:auto;display:block;margin-top:8px">
+          <rect x="36" y="14" width="264" height="98" rx="6" fill="rgba(0,0,0,0.22)" stroke="#334155"/>
+          <line x1="36" y1="${yMap(30)}" x2="300" y2="${yMap(30)}" stroke="#334155" stroke-dasharray="3 3"/>
+          <line x1="36" y1="${yMap(45)}" x2="300" y2="${yMap(45)}" stroke="#334155" stroke-dasharray="3 3"/>
+          <line x1="36" y1="${yMap(60)}" x2="300" y2="${yMap(60)}" stroke="#334155" stroke-dasharray="3 3"/>
+          <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="${x1}" cy="${y1}" r="4.5" fill="#fb7185"/>
+          <circle cx="${x2}" cy="${y2}" r="4.5" fill="#4ade80"/>
+          <circle cx="${cx}" cy="${cy}" r="6" fill="#facc15" stroke="#0f172a" stroke-width="2"/>
+          <text x="6" y="${yMap(60)+4}" fill="#94a3b8" font-size="10">60°</text>
+          <text x="6" y="${yMap(45)+4}" fill="#94a3b8" font-size="10">45°</text>
+          <text x="6" y="${yMap(30)+4}" fill="#94a3b8" font-size="10">30°</text>
+          <text x="${xMap(-15)}" y="126" fill="#94a3b8" font-size="10">-15°C</text>
+          <text x="${xMap(0)}" y="126" fill="#94a3b8" font-size="10">0°C</text>
+          <text x="${xMap(15)}" y="126" fill="#94a3b8" font-size="10">+15°C</text>
+        </svg>`,
+    };
+  }
+
   _renderSettings(c) {
-    const adv = this._isAdvanced();
     const tempSensors = this._data?.available_temp_sensors || [];
     const humSensors = this._data?.available_humidity_sensors || [];
     const outdoorEntities = this._data?.available_outdoor_entities || [];
     const powerSensors = this._data?.available_power_sensors || [];
+    const pvForecastSensors = this._data?.available_pv_forecast_sensors || powerSensors;
     const batterySensors = this._data?.available_battery_sensors || [];
     const switchEntities = this._data?.available_switch_entities || [];
     const climateEntities = this._data?.available_climate_entities || [];
     const presenceEntities = this._data?.available_presence_entities || [];
     const automations = this._data?.available_automations || [];
+    const status = this._data?.status || {};
+    const presets = this._data?.system_presets || {};
+    const isHu = (this._lang || "en").startsWith("hu");
 
     const hasBuffer = Boolean(c.has_buffer);
     const hasFancoils = Boolean(c.has_fancoils);
@@ -2738,416 +3647,401 @@ class HybridHeatingPanel extends HTMLElement {
     const hasA2W = Boolean(c.has_a2w_heatpump);
     const hasGas = Boolean(c.has_gas_boiler);
     const heatSourceCount = [hasBuffer, hasA2W, hasAcs, hasGas].filter(Boolean).length;
-    const couplingSelect = (key, def) => {
-      const val = c[key] || def;
-      return `
-        <label>${esc(this.t(`settings.${key}`))}
-          <select data-cfg-str="${esc(key)}" data-cfg-structural="1">
-            <option value="main_buffer" ${val === "main_buffer" ? "selected" : ""}>${esc(this.t("settings.coupling_main_buffer"))}</option>
-            <option value="own_buffer" ${val === "own_buffer" ? "selected" : ""}>${esc(this.t("settings.coupling_own_buffer"))}</option>
-            <option value="direct" ${val === "direct" ? "selected" : ""}>${esc(this.t("settings.coupling_direct"))}</option>
-          </select>
-        </label>
-      `;
+
+    const q = String(this._settingsSearch || "").trim().toLowerCase();
+    const modOnly = Boolean(this._settingsModifiedOnly);
+    const defs = this._data?.config_defaults || {};
+    const totalModified = Object.keys(defs).filter((k) => this._isSettingModified(k, c[k])).length;
+
+    const matchField = (key, label) => {
+      const isMod = this._isSettingModified(key, c[key]);
+      if (modOnly && !isMod) return false;
+      if (!q) return true;
+      return key.toLowerCase().includes(q) || String(label || "").toLowerCase().includes(q);
     };
 
-    const numField = (key, def, min, max, step) => `
-      <label>${esc(this.t(`settings.${key}`))}
-        <input type="number" data-cfg-num="${esc(key)}" min="${min}" max="${max}" step="${step}" value="${c[key] ?? def}">
-      </label>
-    `;
-    const strInput = (key, def) => `
-      <label>${esc(this.t(`settings.${key}`))}
-        <input type="text" data-cfg-text="${esc(key)}" value="${esc(c[key] ?? def)}">
-      </label>
-    `;
-    const boolField = (key, def, structural = false) => `
-      <label class="inline-check">
-        <input type="checkbox" data-cfg-bool="${esc(key)}" ${structural ? 'data-cfg-structural="1"' : ""} ${(c[key] ?? def) ? "checked" : ""}>
-        <span>${esc(this.t(`settings.${key}`))}</span>
-      </label>
-    `;
+    const dot = (key) => (this._isSettingModified(key, c[key]) ? `<span class="cfg-mod-dot" title="${esc(this.t("settings_v2.modified_badge"))}"></span>` : "");
 
-    const subsystemsBody = `
-      <p style="font-size:13px; opacity:.8; margin-top:0">${esc(this.t("settings.hint"))}</p>
-      <div class="grid-form">
-        ${boolField("has_buffer", false, true)}
-        ${boolField("has_fancoils", false, true)}
-        ${boolField("has_acs", false, true)}
-        ${boolField("has_pv", false, true)}
-        ${boolField("has_battery", false, true)}
-        ${boolField("has_solar_thermal", false, true)}
-        ${boolField("has_a2w_heatpump", false, true)}
-        ${boolField("has_gas_boiler", false, true)}
-      </div>
-    `;
-
-    const entitiesBody = `
-      <div class="grid-form">
-        ${hasBuffer ? `
-          <label>${esc(this.t("settings.buffer_temp_sensor"))}
-            <select data-cfg-str="buffer_temp_sensor">${this._renderSelectOptionList(tempSensors, c.buffer_temp_sensor, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        ${(hasBuffer || hasFancoils) ? `
-          <label>${esc(this.t("settings.return_temp_sensor"))}
-            <select data-cfg-str="return_temp_sensor">${this._renderSelectOptionList(tempSensors, c.return_temp_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.pump_switch"))}
-            <select data-cfg-str="pump_switch">${this._renderSelectOptionList(switchEntities, c.pump_switch, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        ${hasPv ? `
-          <label>${esc(this.t("settings.pv_power_sensor"))}
-            <select data-cfg-str="pv_power_sensor">${this._renderSelectOptionList(powerSensors, c.pv_power_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.load_power_sensor"))}
-            <select data-cfg-str="load_power_sensor">${this._renderSelectOptionList(powerSensors, c.load_power_sensor, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        ${hasBattery ? `
-          <label>${esc(this.t("settings.battery_soc_sensor"))}
-            <select data-cfg-str="battery_soc_sensor">${this._renderSelectOptionList(batterySensors, c.battery_soc_sensor, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        ${hasSolarThermal ? `
-          ${couplingSelect("solar_thermal_coupling", "main_buffer")}
-          <label>${esc(this.t("settings.solar_thermal_flow_sensor"))}
-            <select data-cfg-str="solar_thermal_flow_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_flow_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.solar_thermal_return_sensor"))}
-            <select data-cfg-str="solar_thermal_return_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_return_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.solar_thermal_pump_switch"))}
-            <select data-cfg-str="solar_thermal_pump_switch">${this._renderSelectOptionList(switchEntities, c.solar_thermal_pump_switch, this.t("none"))}</select>
-          </label>
-          ${(c.solar_thermal_coupling || "main_buffer") === "own_buffer" ? `
-            <label>${esc(this.t("settings.solar_thermal_buffer_sensor"))}
-              <select data-cfg-str="solar_thermal_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.solar_thermal_buffer_sensor, this.t("none"))}</select>
-            </label>
-          ` : ""}
-        ` : ""}
-        ${hasA2W ? `
-          ${couplingSelect("a2w_coupling", "direct")}
-          <label>${esc(this.t("settings.a2w_climate"))}
-            <select data-cfg-str="a2w_climate">${this._renderSelectOptionList(climateEntities, c.a2w_climate, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.a2w_switch"))}
-            <select data-cfg-str="a2w_switch">${this._renderSelectOptionList(switchEntities, c.a2w_switch, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.a2w_flow_sensor"))}
-            <select data-cfg-str="a2w_flow_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_flow_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.a2w_return_sensor"))}
-            <select data-cfg-str="a2w_return_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_return_sensor, this.t("none"))}</select>
-          </label>
-          ${(c.a2w_coupling || "direct") === "own_buffer" ? `
-            <label>${esc(this.t("settings.a2w_buffer_sensor"))}
-              <select data-cfg-str="a2w_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.a2w_buffer_sensor, this.t("none"))}</select>
-            </label>
-          ` : ""}
-          <label>${esc(this.t("settings.a2w_power_sensor"))}
-            <select data-cfg-str="a2w_power_sensor">${this._renderSelectOptionList(powerSensors, c.a2w_power_sensor, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        ${hasGas ? `
-          ${couplingSelect("gas_coupling", "direct")}
-          <label>${esc(this.t("settings.gas_boiler_climate"))}
-            <select data-cfg-str="gas_boiler_climate">${this._renderSelectOptionList(climateEntities, c.gas_boiler_climate, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.gas_boiler_switch"))}
-            <select data-cfg-str="gas_boiler_switch">${this._renderSelectOptionList(switchEntities, c.gas_boiler_switch, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.gas_flow_sensor"))}
-            <select data-cfg-str="gas_flow_sensor">${this._renderSelectOptionList(tempSensors, c.gas_flow_sensor, this.t("none"))}</select>
-          </label>
-          <label>${esc(this.t("settings.gas_return_sensor"))}
-            <select data-cfg-str="gas_return_sensor">${this._renderSelectOptionList(tempSensors, c.gas_return_sensor, this.t("none"))}</select>
-          </label>
-          ${(c.gas_coupling || "direct") === "own_buffer" ? `
-            <label>${esc(this.t("settings.gas_buffer_sensor"))}
-              <select data-cfg-str="gas_buffer_sensor">${this._renderSelectOptionList(tempSensors, c.gas_buffer_sensor, this.t("none"))}</select>
-            </label>
-          ` : ""}
-        ` : ""}
-        <label>${esc(this.t("settings.indoor_temp_sensor"))}
-          <select data-cfg-str="indoor_temp_sensor">${this._renderSelectOptionList(tempSensors, c.indoor_temp_sensor, this.t("none"))}</select>
-        </label>
-        ${adv ? `
-          <label>${esc(this.t("settings.indoor_humidity_sensor"))}
-            <select data-cfg-str="indoor_humidity_sensor">${this._renderSelectOptionList(humSensors, c.indoor_humidity_sensor, this.t("none"))}</select>
-          </label>
-        ` : ""}
-        <label>${esc(this.t("settings.outdoor_temp_sensor"))}
-          <select data-cfg-str="outdoor_temp_sensor">${this._renderSelectOptionList(outdoorEntities, c.outdoor_temp_sensor, this.t("none"))}</select>
-        </label>
-        <label>${esc(this.t("settings.presence_entity"))}
-          <select data-cfg-str="presence_entity">${this._renderSelectOptionList(presenceEntities, c.presence_entity, this.t("none"))}</select>
-        </label>
-      </div>
-
-      <div class="grid-form" style="margin-top:12px">
-        ${hasFancoils ? `
-          <label>${esc(this.t("settings.fancoil_climates"))}
-            <div class="multi-box">
-              ${climateEntities.map((cl) => `<label class="inline-check" style="margin:3px 0">
-                <input type="checkbox" data-cfg-list="fancoil_climates" value="${esc(cl.entity_id)}" ${(c.fancoil_climates || []).includes(cl.entity_id) ? "checked" : ""}>
-                <span>${esc(cl.name)} <small style="opacity:.6">(${esc(cl.entity_id)})</small></span>
-              </label>`).join("")}
-            </div>
-          </label>
-        ` : ""}
-        ${hasAcs ? `
-          <label>${esc(this.t("settings.ac_climates"))}
-            <div class="multi-box">
-              ${climateEntities.map((cl) => `<label class="inline-check" style="margin:3px 0">
-                <input type="checkbox" data-cfg-list="ac_climates" value="${esc(cl.entity_id)}" ${(c.ac_climates || []).includes(cl.entity_id) ? "checked" : ""}>
-                <span>${esc(cl.name)} <small style="opacity:.6">(${esc(cl.entity_id)})</small></span>
-              </label>`).join("")}
-            </div>
-          </label>
-        ` : ""}
-        ${adv ? `
-          <label>${esc(this.t("settings.legacy_automations"))}
-            <div class="multi-box">
-              ${automations.map((au) => `<label class="inline-check" style="margin:3px 0">
-                <input type="checkbox" data-cfg-list="legacy_automations" value="${esc(au.entity_id)}" ${(c.legacy_automations || []).includes(au.entity_id) ? "checked" : ""}>
-                <span>${esc(au.name)} <small style="opacity:.6">(${esc(au.entity_id)})</small></span>
-              </label>`).join("")}
-              ${!automations.length ? `<small>${esc(this.t("none"))}</small>` : ""}
-            </div>
-          </label>
-        ` : ""}
-      </div>
-    `;
-
-    const generalBody = `
-      ${!adv ? `<p style="font-size:12px;opacity:.75;margin-top:0">${esc(this.t("settings.simple_essentials_note"))}</p>` : ""}
-      <div class="grid-form">
-        ${numField("frost_protection_temp", 16.0, 16.0, 22.0, 0.5)}
-        ${numField("manual_override_minutes", 120, 0, 480, 15)}
-        ${adv ? numField("startup_grace_sec", 120, 0, 600, 15) : ""}
-        ${adv ? numField("manual_override_min_temp", 17.0, 16.0, 22.0, 0.5) : ""}
-        ${adv ? numField("manual_override_max_temp", 26.0, 20.0, 30.0, 0.5) : ""}
-        ${adv ? numField("window_open_delay_sec", 30, 0, 600, 5) : ""}
-        ${adv ? numField("window_close_delay_sec", 10, 0, 600, 5) : ""}
-        ${numField("summer_outdoor_cutoff", 18.0, 12.0, 28.0, 0.5)}
-        ${adv ? `
-          <label>${esc(this.t("settings.pause_behavior"))}
-            <select data-cfg-str="pause_behavior">
-              <option value="pause_only" ${(c.pause_behavior || "pause_only") === "pause_only" ? "selected" : ""}>${esc(this.t("settings.pause_only"))}</option>
-              <option value="restore_snapshot" ${c.pause_behavior === "restore_snapshot" ? "selected" : ""}>${esc(this.t("settings.restore_snapshot"))}</option>
-              <option value="all_off" ${c.pause_behavior === "all_off" ? "selected" : ""}>${esc(this.t("settings.all_off"))}</option>
-            </select>
-          </label>
-        ` : ""}
-      </div>
-      <div class="row" style="margin-top:12px">
-        ${adv ? boolField("clear_overrides_on_restart", true) : ""}
-        ${adv ? boolField("restore_legacy_on_pause", true) : ""}
-        ${boolField("dry_run_mode", false)}
-        ${adv ? boolField("enable_diagnostics", false) : ""}
-      </div>
-    `;
-
-    const hydronicBody = `
-      <div class="grid-form">
-        ${hasBuffer ? numField("buffer_min_temp", 40.0, 25.0, 65.0, 0.5) : ""}
-        ${hasBuffer ? numField("buffer_max_safety_temp", 80.0, 60.0, 95.0, 0.5) : ""}
-        ${numField("return_min_temp", 30.0, 20.0, 50.0, 0.5)}
-      </div>
-      <div class="row" style="margin-top:12px">
-        ${boolField("pump_auto_shutoff", false)}
-        ${adv ? boolField("pump_antiseize_enabled", true) : ""}
-      </div>
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color, rgba(128,128,128,0.22))">
-        <div style="font-weight:700;margin-bottom:6px">${esc(this.t("settings.pump_eco_title"))}</div>
-        <div class="hint" style="margin-bottom:10px">${esc(this.t("settings.pump_eco_hint"))}</div>
-        <div class="row" style="margin-bottom:10px;justify-content:space-between">
-          ${boolField("pump_eco_enabled", false)}
-          <button type="button" class="btn btn-sm" id="btn-reset-eco-learn">${esc(this.t("buttons.reset_pump_eco_learning"))}</button>
-        </div>
-        <div class="grid-form">
-          <label>${esc(this.t("settings.pump_eco_mode"))}
-            <select data-cfg-str="pump_eco_mode">
-              <option value="auto" ${(c.pump_eco_mode || "auto") === "auto" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_auto"))}</option>
-              <option value="manual" ${(c.pump_eco_mode || "auto") === "manual" ? "selected" : ""}>${esc(this.t("settings.pump_eco_mode_manual"))}</option>
-            </select>
-          </label>
-          ${numField("pump_eco_preheat_min", 10, 1, 60, 1)}
-          ${adv ? numField("pump_eco_min_run_min", 10, 2, 60, 1) : ""}
-          ${adv ? numField("pump_eco_min_off_min", 15, 2, 60, 1) : ""}
-          ${adv ? numField("pump_eco_overrun_min", 2, 0, 15, 1) : ""}
-        </div>
-      </div>
-    `;
-
-    const solarBody = `
-      <div class="grid-form">
-        ${hasPv ? numField("pv_coverage_percent", 100, 40, 150, 5) : ""}
-        ${hasPv ? numField("ac_unit_watts", 700, 200, 3500, 50) : ""}
-        ${hasPv && adv ? numField("pv_start_delay_sec", 180, 30, 900, 30) : ""}
-        ${hasPv && adv ? numField("pv_stop_delay_sec", 300, 60, 1800, 30) : ""}
-        ${hasBattery ? numField("soc_start_percent", 35, 20, 98, 1) : ""}
-        ${hasBattery ? numField("soc_stop_percent", 30, 10, 90, 1) : ""}
-      </div>
-      ${(hasBuffer || hasFancoils) ? `
-        <div class="row" style="margin-top:12px">
-          ${boolField("solar_pauses_fancoil", true, true)}
-          ${hasBattery ? boolField("buffer_priority_over_battery", true) : ""}
-          ${hasPv ? boolField("pv_allow_partial_staging", true) : ""}
-          ${hasPv && hasBattery ? boolField("pv_wait_battery_recharge", true) : ""}
-          ${adv && (c.solar_pauses_fancoil ?? true) ? boolField("solar_pause_min_outdoor_enabled", true, true) : ""}
-        </div>
-        <p style="font-size:12px;opacity:.78;margin:6px 0 0 0">${esc(this.t("settings.solar_buffer_return_hint"))}</p>
-        ${adv && (c.solar_pauses_fancoil ?? true) && (c.solar_pause_min_outdoor_enabled ?? true) ? `
-          <div class="grid-form" style="margin-top:10px">
-            ${numField("solar_pause_min_outdoor_temp", -5.0, -20.0, 10.0, 0.5)}
+    const fNum = (key, def, min, max, step, eng = false) => {
+      const lbl = this.t(`settings.${key}`);
+      if (!matchField(key, lbl)) return null;
+      return {
+        key, eng,
+        html: `<label><span>${esc(lbl)}${dot(key)}</span>
+          <input type="number" data-cfg-num="${esc(key)}" min="${min}" max="${max}" step="${step}" value="${c[key] ?? def}">
+        </label>`,
+      };
+    };
+    const fBool = (key, def, eng = false, structural = false) => {
+      const lbl = this.t(`settings.${key}`);
+      if (!matchField(key, lbl)) return null;
+      return {
+        key, eng,
+        html: `<label class="inline-check">
+          <input type="checkbox" data-cfg-bool="${esc(key)}" ${structural ? 'data-cfg-structural="1"' : ""} ${(c[key] ?? def) ? "checked" : ""}>
+          <span>${esc(lbl)}${dot(key)}</span>
+        </label>`,
+      };
+    };
+    const fSel = (key, optionsHtml, eng = false, structural = false) => {
+      const lbl = this.t(`settings.${key}`);
+      if (!matchField(key, lbl)) return null;
+      return {
+        key, eng,
+        html: `<label><span>${esc(lbl)}${dot(key)}</span>
+          <select data-cfg-str="${esc(key)}" ${structural ? 'data-cfg-structural="1"' : ""}>${optionsHtml}</select>
+        </label>`,
+      };
+    };
+    const fTxt = (key, def, eng = false, isPin = false) => {
+      const lbl = this.t(`settings.${key}`);
+      if (!matchField(key, lbl)) return null;
+      return {
+        key, eng,
+        html: `<label><span>${esc(lbl)}${dot(key)}</span>
+          <input type="${isPin ? "password" : "text"}" ${isPin ? 'inputmode="numeric" maxlength="8" autocomplete="new-password"' : ""} data-cfg-text="${esc(key)}" value="${esc(c[key] ?? def)}">
+        </label>`,
+      };
+    };
+    const couplingOpts = (key, def) => {
+      const val = c[key] || def;
+      return ["main_buffer", "own_buffer", "direct"]
+        .map((m) => `<option value="${m}" ${val === m ? "selected" : ""}>${esc(this.t(`settings.coupling_${m}`))}</option>`)
+        .join("");
+    };
+    const multiCheckBox = (key, items) => {
+      const lbl = this.t(`settings.${key}`);
+      if (modOnly) return null;
+      if (q && !key.toLowerCase().includes(q) && !lbl.toLowerCase().includes(q)) return null;
+      const curList = Array.isArray(c[key]) ? c[key] : [];
+      return {
+        key, eng: false,
+        html: `<div class="stat" style="margin-top:8px">
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">${esc(lbl)}</div>
+          <div style="max-height:150px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px">
+            ${items.map((it) => `<label class="inline-check"><input type="checkbox" data-cfg-multi="${esc(key)}" value="${esc(it.entity_id)}" ${curList.includes(it.entity_id) ? "checked" : ""}><span>${esc(it.name)}</span></label>`).join("")}
+            ${!items.length ? `<small style="opacity:.65">${esc(this.t("none"))}</small>` : ""}
           </div>
-        ` : ""}
-        ${adv && (c.solar_pauses_fancoil ?? true) ? `<p style="font-size:12px;opacity:.78;margin:8px 0 0 0">${esc(this.t("settings.solar_pause_min_outdoor_hint"))}</p>` : ""}
-      ` : ""}
-    `;
+        </div>`,
+      };
+    };
 
-    const acAwayBody = `
-      <div class="grid-form">
-        ${adv ? numField("ac_stagger_sec", 7, 0, 30, 1) : ""}
-        ${numField("outdoor_bivalent_temp", 0.0, -15.0, 15.0, 0.5)}
-        ${numField("indoor_min_temp", 20.0, 16.0, 25.0, 0.5)}
-        ${adv ? numField("ac_min_run_minutes", 15, 0, 60, 1) : ""}
-        ${adv ? numField("ac_min_off_minutes", 10, 0, 60, 1) : ""}
-        ${numField("away_start_hour", 17, 12, 23, 1)}
-        ${hasBuffer && adv ? numField("away_buffer_delta_t", 2.0, 0.5, 10.0, 0.5) : ""}
-        ${numField("ac_away_target_temp", 17.0, 16.0, 22.0, 0.5)}
-      </div>
-      ${adv ? `
-        <div class="row" style="margin-top:12px">
-          ${boolField("away_only_below_bivalent", false)}
-        </div>
-      ` : ""}
-    `;
+    const renderGroup = (catId, items, extraHtml = "") => {
+      const valid = items.filter(Boolean);
+      const core = valid.filter((x) => !x.eng);
+      const eng = valid.filter((x) => x.eng);
+      if (!valid.length && !extraHtml) return "";
+      const engOpen = Boolean(this._engOpen[catId] || q || modOnly);
+      return `
+        ${core.length ? `<div class="grid-form">${core.map((x) => x.html).join("")}</div>` : ""}
+        ${extraHtml}
+        ${eng.length ? `
+          <div class="cfg-eng-box">
+            <button type="button" class="cfg-eng-btn" data-toggle-eng="${esc(catId)}">
+              <span>🔧 ${esc(this.t("settings_v2.engineering_toggle", { count: eng.length }))}</span>
+              <span>${engOpen ? "▲" : "▼"}</span>
+            </button>
+            ${engOpen ? `<div class="grid-form" style="margin-top:10px">${eng.map((x) => x.html).join("")}</div>` : ""}
+          </div>
+        ` : ""}`;
+    };
 
-    const comfortBody = `
-      <div class="grid-form">
-        ${numField("boost_minutes", 60, 10, 240, 10)}
-        ${numField("boost_delta_temp", 2.0, 0.5, 5.0, 0.5)}
-        ${numField("boost_cool_delta_temp", 1.0, 0.5, 5.0, 0.5)}
-        ${hasBuffer ? numField("fire_reminder_buffer_temp", 45.0, 35.0, 65.0, 1.0) : ""}
-        ${hasBuffer && adv ? numField("fire_reminder_start_hour", 7, 0, 23, 1) : ""}
-        ${hasBuffer && adv ? numField("fire_reminder_end_hour", 22, 0, 23, 1) : ""}
-        ${hasAcs && adv ? numField("night_fan_start_hour", 21, 0, 23, 1) : ""}
-        ${hasAcs && adv ? numField("night_fan_end_hour", 7, 0, 23, 1) : ""}
-        ${hasAcs && adv ? strInput("night_fan_mode", "quiet") : ""}
-        ${hasAcs && adv ? strInput("day_fan_mode", "auto") : ""}
-      </div>
-      <div class="row" style="margin-top:12px">
-        ${adv ? boolField("boost_dual_source", true) : ""}
-        ${hasBuffer ? boolField("fire_reminder_enabled", true) : ""}
-        ${hasBuffer && adv ? boolField("fire_reminder_mute_during_solar", true) : ""}
-        ${hasBuffer && adv ? boolField("fire_reminder_on_dying_fire", true) : ""}
-        ${hasAcs ? boolField("dynamic_ac_calibration", false, true) : ""}
-        ${hasAcs && adv ? boolField("night_fan_enabled", false) : ""}
-      </div>
-      ${hasAcs && (c.dynamic_ac_calibration ?? false) ? `
-        <div class="grid-form" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--divider-color,rgba(128,128,128,0.2))">
-          <label>${esc(this.t("settings.dynamic_ac_calib_mode"))}
-            <select data-cfg-str="dynamic_ac_calib_mode">
-              ${["persist", "reset_on_start", "session"].map((m) =>
-                `<option value="${m}" ${(c.dynamic_ac_calib_mode || "persist") === m ? "selected" : ""}>${esc(this.t(`settings.calib_mode_${m}`))}</option>`
-              ).join("")}
-            </select>
-          </label>
-          ${numField("dynamic_ac_calib_interval_min", 5, 1, 60, 1)}
-        </div>
-        <div class="row" style="margin-top:8px;justify-content:space-between">
-          <p style="font-size:12px;opacity:.78;margin:0;flex:1">${esc(this.t("settings.dynamic_ac_calib_hint"))}</p>
-          <button type="button" class="btn btn-sm" id="btn-reset-dyn-calib">${esc(this.t("buttons.reset_dynamic_calib"))}</button>
-        </div>
-      ` : ""}
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color, rgba(128,128,128,0.22))">
-        <div style="font-weight:700;margin-bottom:6px">${esc(this.t("settings.kids_control_title"))}</div>
-        <div class="hint" style="margin-bottom:10px">${esc(this.t("settings.kids_control_hint"))}</div>
-        <div class="row" style="margin-bottom:10px">
-          ${boolField("kids_control_enabled", false)}
-        </div>
-        <div class="grid-form">
-          <label>${esc(this.t("settings.kids_pin"))}
-            <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" data-cfg-text="kids_pin" value="${esc(c.kids_pin ?? "")}" placeholder="${esc(this.t("settings.kids_pin_placeholder"))}">
-          </label>
-          ${numField("kids_pin_unlock_min", 15, 1, 120, 1)}
-          ${numField("kids_min_temp", 19.5, 16.0, 24.0, 0.5)}
-          ${numField("kids_max_temp", 23.0, 18.0, 26.0, 0.5)}
-        </div>
-      </div>
-    `;
+    const catDefs = [
+      { id: "setup", icon: "🧩", title: this.t("settings_v2.cat_setup"), visible: true },
+      { id: "sources", icon: "🔥", title: this.t("settings_v2.cat_sources"), visible: hasBuffer || hasFancoils || hasSolarThermal || hasA2W || hasGas },
+      { id: "solar", icon: "☀️", title: this.t("settings_v2.cat_solar"), visible: hasPv || hasBattery },
+      { id: "comfort", icon: "🏠", title: this.t("settings_v2.cat_comfort"), visible: true },
+      { id: "smart", icon: "🧠", title: this.t("settings_v2.cat_smart"), visible: true },
+      { id: "backup", icon: "💾", title: this.t("settings_v2.cat_backup"), visible: true },
+    ].filter((x) => x.visible);
 
-    const sourcesBody = `
-      <div class="grid-form">
-        ${heatSourceCount >= 2 ? `
-          <label>${esc(this.t("settings.heating_priority_mild"))}
-            <select data-cfg-str="heating_priority_mild">
-              ${["buffer_a2w_ac_gas", "a2w_buffer_ac_gas", "ac_a2w_buffer_gas", "gas_buffer_a2w_ac"].map((k) =>
-                `<option value="${k}" ${(c.heating_priority_mild || "buffer_a2w_ac_gas") === k ? "selected" : ""}>${esc(this.t(`settings.prio_mild_${k}`))}</option>`
-              ).join("")}
-            </select>
-          </label>
-          <label>${esc(this.t("settings.heating_priority_cold"))}
-            <select data-cfg-str="heating_priority_cold">
-              ${["buffer_gas_a2w_ac", "buffer_a2w_gas_ac", "gas_buffer_a2w_ac", "a2w_gas_buffer_ac"].map((k) =>
-                `<option value="${k}" ${(c.heating_priority_cold || "buffer_gas_a2w_ac") === k ? "selected" : ""}>${esc(this.t(`settings.prio_cold_${k}`))}</option>`
-              ).join("")}
-            </select>
-          </label>
-        ` : ""}
-        ${hasSolarThermal ? numField("solar_thermal_start_delta", 6.0, 2.0, 20.0, 0.5) : ""}
-        ${hasSolarThermal ? numField("solar_thermal_stop_delta", 2.0, 0.5, 10.0, 0.5) : ""}
-        ${hasSolarThermal ? numField("solar_thermal_max_temp", 80.0, 50.0, 95.0, 1.0) : ""}
-        ${hasA2W ? numField("a2w_bivalent_temp", -5.0, -20.0, 10.0, 0.5) : ""}
-        ${hasA2W && (c.a2w_coupling || "direct") !== "direct" ? numField("a2w_buffer_target_temp", 45.0, 30.0, 60.0, 0.5) : ""}
-        ${hasA2W && (c.a2w_coupling || "direct") !== "direct" && hasPv ? numField("a2w_pv_boost_delta", 5.0, 0.0, 15.0, 0.5) : ""}
-        ${hasGas && (c.gas_coupling || "direct") !== "direct" ? numField("gas_buffer_min_temp", 45.0, 30.0, 70.0, 0.5) : ""}
-        ${hasGas && (c.gas_coupling || "direct") !== "direct" ? numField("gas_buffer_max_temp", 55.0, 35.0, 80.0, 0.5) : ""}
-      </div>
-    `;
+    if (!catDefs.some((x) => x.id === this._settingsCat)) {
+      this._settingsCat = "setup";
+    }
 
-    const coolingBody = `
-      <div class="row" style="margin-bottom:12px">
-        ${boolField("auto_summer_cooling", false, true)}
-        ${hasA2W ? boolField("a2w_cooling_enabled", true, true) : ""}
-      </div>
-      <div class="grid-form">
-        ${numField("cooling_outdoor_start_temp", 24.0, 18.0, 35.0, 0.5)}
-        ${hasA2W && adv && (c.a2w_cooling_enabled ?? true) ? numField("a2w_cool_min_flow_temp", 14.0, 7.0, 22.0, 0.5) : ""}
-        ${hasA2W && adv && (c.a2w_cooling_enabled ?? true) ? numField("a2w_dew_point_margin", 2.0, 0.5, 6.0, 0.5) : ""}
-      </div>
-      ${hasA2W && adv ? `<p style="font-size:12px;opacity:.78;margin:8px 0 0 0">${esc(this.t("settings.a2w_dew_point_hint"))}</p>` : ""}
-    `;
+    const renderCatContent = (catId) => {
+      if (catId === "setup") {
+        const subItems = [
+          fBool("has_buffer", false, false, true),
+          fBool("has_fancoils", false, false, true),
+          fBool("has_acs", false, false, true),
+          fBool("has_pv", false, false, true),
+          fBool("has_battery", false, false, true),
+          fBool("has_solar_thermal", false, false, true),
+          fBool("has_a2w_heatpump", false, false, true),
+          fBool("has_gas_boiler", false, false, true),
+        ];
+        const entItems = [
+          hasBuffer ? fSel("buffer_temp_sensor", this._renderSelectOptionList(tempSensors, c.buffer_temp_sensor, this.t("none"))) : null,
+          (hasBuffer || hasFancoils) ? fSel("return_temp_sensor", this._renderSelectOptionList(tempSensors, c.return_temp_sensor, this.t("none"))) : null,
+          (hasBuffer || hasFancoils) ? fSel("pump_switch", this._renderSelectOptionList(switchEntities, c.pump_switch, this.t("none"))) : null,
+          hasPv ? fSel("pv_power_sensor", this._renderSelectOptionList(powerSensors, c.pv_power_sensor, this.t("none"))) : null,
+          hasPv ? fSel("load_power_sensor", this._renderSelectOptionList(powerSensors, c.load_power_sensor, this.t("none"))) : null,
+          hasBattery ? fSel("battery_soc_sensor", this._renderSelectOptionList(batterySensors, c.battery_soc_sensor, this.t("none"))) : null,
+          hasSolarThermal ? fSel("solar_thermal_coupling", couplingOpts("solar_thermal_coupling", "main_buffer"), false, true) : null,
+          hasSolarThermal ? fSel("solar_thermal_flow_sensor", this._renderSelectOptionList(tempSensors, c.solar_thermal_flow_sensor, this.t("none"))) : null,
+          hasSolarThermal ? fSel("solar_thermal_return_sensor", this._renderSelectOptionList(tempSensors, c.solar_thermal_return_sensor, this.t("none"))) : null,
+          hasSolarThermal ? fSel("solar_thermal_pump_switch", this._renderSelectOptionList(switchEntities, c.solar_thermal_pump_switch, this.t("none"))) : null,
+          hasSolarThermal && (c.solar_thermal_coupling === "own_buffer") ? fSel("solar_thermal_buffer_sensor", this._renderSelectOptionList(tempSensors, c.solar_thermal_buffer_sensor, this.t("none"))) : null,
+          hasA2W ? fSel("a2w_coupling", couplingOpts("a2w_coupling", "direct"), false, true) : null,
+          hasA2W ? fSel("a2w_climate", this._renderSelectOptionList(climateEntities, c.a2w_climate, this.t("none"))) : null,
+          hasA2W ? fSel("a2w_switch", this._renderSelectOptionList(switchEntities, c.a2w_switch, this.t("none"))) : null,
+          hasA2W ? fSel("a2w_flow_sensor", this._renderSelectOptionList(tempSensors, c.a2w_flow_sensor, this.t("none")), true) : null,
+          hasA2W ? fSel("a2w_return_sensor", this._renderSelectOptionList(tempSensors, c.a2w_return_sensor, this.t("none")), true) : null,
+          hasA2W ? fSel("a2w_power_sensor", this._renderSelectOptionList(powerSensors, c.a2w_power_sensor, this.t("none")), true) : null,
+          hasA2W && (c.a2w_coupling === "own_buffer") ? fSel("a2w_buffer_sensor", this._renderSelectOptionList(tempSensors, c.a2w_buffer_sensor, this.t("none"))) : null,
+          hasGas ? fSel("gas_coupling", couplingOpts("gas_coupling", "direct"), false, true) : null,
+          hasGas ? fSel("gas_boiler_climate", this._renderSelectOptionList(climateEntities, c.gas_boiler_climate, this.t("none"))) : null,
+          hasGas ? fSel("gas_boiler_switch", this._renderSelectOptionList(switchEntities, c.gas_boiler_switch, this.t("none"))) : null,
+          hasGas ? fSel("gas_flow_sensor", this._renderSelectOptionList(tempSensors, c.gas_flow_sensor, this.t("none")), true) : null,
+          hasGas ? fSel("gas_return_sensor", this._renderSelectOptionList(tempSensors, c.gas_return_sensor, this.t("none")), true) : null,
+          hasGas && (c.gas_coupling === "own_buffer") ? fSel("gas_buffer_sensor", this._renderSelectOptionList(tempSensors, c.gas_buffer_sensor, this.t("none"))) : null,
+          fSel("indoor_temp_sensor", this._renderSelectOptionList(tempSensors, c.indoor_temp_sensor, this.t("none")), true),
+          fSel("indoor_humidity_sensor", this._renderSelectOptionList(humSensors, c.indoor_humidity_sensor, this.t("none")), true),
+          fSel("outdoor_temp_sensor", this._renderSelectOptionList(outdoorEntities, c.outdoor_temp_sensor, this.t("none"))),
+          fSel("presence_entity", this._renderSelectOptionList(presenceEntities, c.presence_entity, this.t("none")), true),
+        ];
+        const multiHtml = [
+          hasFancoils ? multiCheckBox("fancoil_climates", climateEntities) : null,
+          hasAcs ? multiCheckBox("ac_climates", climateEntities) : null,
+        ].filter(Boolean).map((x) => x.html).join("");
+
+        const presetHtml = (!q && !modOnly) ? `
+          <div class="card">
+            <h3 style="margin:0 0 4px 0">${esc(this.t("settings_v2.presets_title"))}</h3>
+            <p style="font-size:12.5px;opacity:.8;margin:0">${esc(this.t("settings_v2.presets_desc"))}</p>
+            <div class="preset-grid">
+              ${Object.entries(presets).map(([pid, pr]) => `
+                <div class="preset-card">
+                  <div>
+                    <div style="font-weight:700;font-size:13px">${esc(isHu ? pr.title_hu : pr.title_en)}</div>
+                    <div style="font-size:11.5px;opacity:.78;margin-top:4px;line-height:1.4">${esc(isHu ? pr.desc_hu : pr.desc_en)}</div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-primary" data-apply-preset="${esc(pid)}" data-preset-name="${esc(isHu ? pr.title_hu : pr.title_en)}">${esc(this.t("settings_v2.preset_apply"))}</button>
+                </div>`).join("")}
+            </div>
+          </div>` : "";
+
+        const b1 = renderGroup("setup_sub", subItems);
+        const b2 = renderGroup("setup_ent", entItems, multiHtml);
+        return `
+          ${presetHtml}
+          ${b1 ? `<div class="card"><h3 style="margin:0 0 8px 0">${esc(this.t("settings.subsystems_title"))}</h3>${b1}</div>` : ""}
+          ${b2 ? `<div class="card"><h3 style="margin:0 0 8px 0">${esc(this.t("settings.entities_title"))}</h3>${b2}</div>` : ""}`;
+      }
+
+      if (catId === "sources") {
+        const prioMildOpts = ["buffer_a2w_ac_gas", "a2w_buffer_ac_gas", "ac_a2w_buffer_gas", "gas_buffer_a2w_ac"]
+          .map((k) => `<option value="${k}" ${(c.heating_priority_mild || "buffer_a2w_ac_gas") === k ? "selected" : ""}>${esc(this.t(`settings.prio_mild_${k}`))}</option>`).join("");
+        const prioColdOpts = ["buffer_gas_a2w_ac", "buffer_a2w_gas_ac", "gas_buffer_a2w_ac", "a2w_gas_buffer_ac"]
+          .map((k) => `<option value="${k}" ${(c.heating_priority_cold || "buffer_gas_a2w_ac") === k ? "selected" : ""}>${esc(this.t(`settings.prio_cold_${k}`))}</option>`).join("");
+        const ecoModeOpts = ["auto", "manual"]
+          .map((m) => `<option value="${m}" ${(c.pump_eco_mode || "auto") === m ? "selected" : ""}>${esc(this.t(`settings.pump_eco_mode_${m}`))}</option>`).join("");
+        const items = [
+          hasBuffer ? fNum("buffer_min_temp", 40.0, 25, 65, 0.5) : null,
+          hasBuffer ? fNum("buffer_max_safety_temp", 80.0, 60, 95, 1.0) : null,
+          (hasBuffer || hasFancoils) ? fNum("return_min_temp", 30.0, 20, 50, 0.5) : null,
+          (hasBuffer || hasFancoils) ? fBool("pump_auto_shutoff", false) : null,
+          (hasBuffer || hasFancoils) ? fBool("pump_eco_enabled", false) : null,
+          (hasBuffer || hasFancoils) ? fSel("pump_eco_mode", ecoModeOpts) : null,
+          (hasBuffer || hasFancoils) ? fNum("pump_eco_preheat_min", 10, 1, 60, 1) : null,
+          (hasBuffer || hasFancoils) ? fNum("pump_eco_min_run_min", 10, 2, 60, 1, true) : null,
+          (hasBuffer || hasFancoils) ? fNum("pump_eco_min_off_min", 15, 2, 60, 1, true) : null,
+          (hasBuffer || hasFancoils) ? fNum("pump_eco_overrun_min", 2, 0, 15, 1, true) : null,
+          (hasBuffer || hasFancoils) ? fBool("pump_antiseize_enabled", true, true) : null,
+          heatSourceCount >= 2 ? fSel("heating_priority_mild", prioMildOpts) : null,
+          heatSourceCount >= 2 ? fSel("heating_priority_cold", prioColdOpts) : null,
+          hasSolarThermal ? fNum("solar_thermal_start_delta", 6.0, 2, 20, 0.5) : null,
+          hasSolarThermal ? fNum("solar_thermal_stop_delta", 2.0, 0.5, 10, 0.5) : null,
+          hasSolarThermal ? fNum("solar_thermal_max_temp", 80.0, 50, 95, 1.0, true) : null,
+          hasA2W ? fNum("a2w_bivalent_temp", -5.0, -20, 10, 0.5) : null,
+          hasA2W ? fNum("a2w_buffer_target_temp", 45.0, 30, 60, 0.5) : null,
+          hasA2W && hasPv ? fNum("a2w_pv_boost_delta", 5.0, 0, 15, 0.5) : null,
+          hasGas ? fNum("gas_buffer_min_temp", 45.0, 30, 70, 0.5) : null,
+          hasGas ? fNum("gas_buffer_max_temp", 55.0, 35, 80, 0.5) : null,
+        ];
+        const body = renderGroup("sources", items);
+        return body ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">🔥 ${esc(this.t("settings_v2.cat_sources"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="sources">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${body}</div>` : "";
+      }
+
+      if (catId === "solar") {
+        const items = [
+          hasPv ? fNum("pv_coverage_percent", 100, 40, 150, 5) : null,
+          hasPv ? fNum("ac_unit_watts", 700, 200, 3500, 50) : null,
+          hasBattery ? fNum("soc_start_percent", 35, 20, 98, 1) : null,
+          hasBattery ? fNum("soc_stop_percent", 30, 10, 90, 1) : null,
+          fBool("solar_pauses_fancoil", true),
+          hasBuffer && hasBattery ? fBool("buffer_priority_over_battery", true) : null,
+          hasPv && hasAcs ? fBool("pv_allow_partial_staging", true) : null,
+          hasPv && hasBattery ? fBool("pv_wait_battery_recharge", true) : null,
+          fBool("solar_pause_min_outdoor_enabled", true),
+          fNum("solar_pause_min_outdoor_temp", -5.0, -20, 10, 0.5, true),
+          hasPv ? fNum("pv_start_delay_sec", 180, 30, 900, 15, true) : null,
+          hasPv ? fNum("pv_stop_delay_sec", 300, 60, 1800, 15, true) : null,
+        ];
+        const curLoad = Math.round(Number(status.load_watts || 500));
+        const cov = Number(c.pv_coverage_percent ?? 100);
+        const unitW = Number(c.ac_unit_watts ?? 700);
+        const w1 = Math.round((curLoad + unitW) * cov / 100);
+        const w2 = Math.round((curLoad + 2 * unitW) * cov / 100);
+        const sStop = Number(c.soc_stop_percent ?? 30);
+        const sStart = Number(c.soc_start_percent ?? 35);
+        const livePreview = (!q && !modOnly) ? `
+          <div class="cfg-live-box">
+            <strong>💡 ${esc(this.t("settings_v2.live_pv_preview_title"))}</strong><br>
+            ${hasPv ? `${esc(this.t("settings_v2.live_pv_preview_text", { load: curLoad, cov, w1, w2 }))}<br>` : ""}
+            ${hasBattery ? esc(this.t("settings_v2.live_batt_preview_text", { stop: sStop, start: sStart, band: Math.max(0, sStart - sStop) })) : ""}
+          </div>` : "";
+        const body = renderGroup("solar", items, livePreview);
+        return body ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">☀️ ${esc(this.t("settings_v2.cat_solar"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="solar">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${body}</div>` : "";
+      }
+
+      if (catId === "comfort") {
+        const calibOpts = ["persist", "session", "reset_on_start"]
+          .map((m) => `<option value="${m}" ${(c.dynamic_ac_calib_mode || "persist") === m ? "selected" : ""}>${esc(this.t(`settings.calib_mode_${m}`))}</option>`).join("");
+        const items = [
+          fNum("frost_protection_temp", 16.0, 16, 22, 0.5),
+          fNum("summer_outdoor_cutoff", 18.0, 12, 28, 0.5),
+          fNum("manual_override_minutes", 120, 0, 480, 10),
+          fNum("boost_minutes", 60, 10, 240, 5),
+          fNum("boost_delta_temp", 2.0, 0.5, 5.0, 0.5),
+          fNum("boost_cool_delta_temp", 1.0, 0.5, 5.0, 0.5, true),
+          (hasFancoils && hasAcs) ? fBool("boost_dual_source", true) : null,
+          fBool("kids_control_enabled", false),
+          fTxt("kids_pin", "", false, true),
+          fNum("kids_min_temp", 19.5, 16, 24, 0.5),
+          fNum("kids_max_temp", 23.0, 18, 26, 0.5),
+          fNum("kids_pin_unlock_min", 15, 1, 120, 1, true),
+          hasAcs ? fNum("outdoor_bivalent_temp", 0.0, -15, 15, 0.5) : null,
+          hasAcs ? fNum("indoor_min_temp", 20.0, 16, 25, 0.5) : null,
+          hasAcs ? fBool("dynamic_ac_calibration", false) : null,
+          hasAcs ? fSel("dynamic_ac_calib_mode", calibOpts, true) : null,
+          hasAcs ? fNum("dynamic_ac_calib_interval_min", 5, 1, 60, 1, true) : null,
+          hasAcs ? fBool("night_fan_enabled", false, true) : null,
+          hasAcs ? fNum("night_fan_start_hour", 21, 0, 23, 1, true) : null,
+          hasAcs ? fNum("night_fan_end_hour", 7, 0, 23, 1, true) : null,
+          hasAcs ? fTxt("night_fan_mode", "quiet", true) : null,
+          hasAcs ? fTxt("day_fan_mode", "auto", true) : null,
+          hasAcs ? fNum("ac_stagger_sec", 7, 0, 30, 1, true) : null,
+          hasAcs ? fNum("ac_min_run_minutes", 15, 0, 60, 1, true) : null,
+          hasAcs ? fNum("ac_min_off_minutes", 10, 0, 60, 1, true) : null,
+          hasAcs ? fNum("away_start_hour", 17, 12, 23, 1, true) : null,
+          hasBuffer ? fNum("away_buffer_delta_t", 2.0, 0.5, 10, 0.5, true) : null,
+          hasAcs ? fNum("ac_away_target_temp", 17.0, 16, 22, 0.5, true) : null,
+          hasAcs ? fBool("away_only_below_bivalent", false, true) : null,
+          hasBuffer ? fBool("fire_reminder_enabled", true) : null,
+          hasBuffer ? fNum("fire_reminder_buffer_temp", 45.0, 35, 65, 1.0) : null,
+          hasBuffer ? fNum("fire_reminder_start_hour", 7, 0, 23, 1, true) : null,
+          hasBuffer ? fNum("fire_reminder_end_hour", 22, 0, 23, 1, true) : null,
+          hasBuffer ? fBool("fire_reminder_mute_during_solar", true, true) : null,
+          hasBuffer ? fBool("fire_reminder_on_dying_fire", true, true) : null,
+          fNum("window_open_delay_sec", 30, 0, 600, 5, true),
+          fNum("window_close_delay_sec", 10, 0, 600, 5, true),
+          fNum("startup_grace_sec", 120, 0, 600, 10, true),
+          fBool("clear_overrides_on_restart", true, true),
+          fNum("manual_override_min_temp", 17.0, 16, 22, 0.5, true),
+          fNum("manual_override_max_temp", 26.0, 20, 30, 0.5, true),
+          (hasAcs || hasA2W) ? fBool("auto_summer_cooling", false) : null,
+          (hasAcs || hasA2W) ? fNum("cooling_outdoor_start_temp", 24.0, 18, 35, 0.5) : null,
+          hasA2W ? fBool("a2w_cooling_enabled", true) : null,
+          hasA2W ? fNum("a2w_cool_min_flow_temp", 14.0, 7, 22, 0.5, true) : null,
+          hasA2W ? fNum("a2w_dew_point_margin", 2.0, 0.5, 6.0, 0.5, true) : null,
+        ];
+        const extraBtns = hasAcs && !q && !modOnly ? `<div class="row" style="margin-top:8px;justify-content:flex-end"><button type="button" class="btn btn-sm" id="btn-reset-dyn-calib">${esc(this.t("buttons.reset_dynamic_calib"))}</button></div>` : "";
+        const body = renderGroup("comfort", items, extraBtns);
+        return body ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">🏠 ${esc(this.t("settings_v2.cat_comfort"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="comfort">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${body}</div>` : "";
+      }
+
+      if (catId === "smart") {
+        const thermalItems = [
+          fBool("optimal_start_enabled", false),
+          fNum("optimal_start_max_lead_min", 90, 10, 180, 5),
+          fBool("optimal_stop_enabled", false),
+          fNum("optimal_stop_max_lead_min", 60, 5, 120, 5),
+          fBool("passive_solar_gain_guard", false),
+        ];
+        const forecastItems = [
+          fSel("pv_forecast_sensor", this._renderSelectOptionList(pvForecastSensors, c.pv_forecast_sensor, this.t("none"))),
+          fBool("forecast_solar_wait_enabled", false),
+          fNum("forecast_solar_wait_watts", 1200, 300, 15000, 100, true),
+          fNum("forecast_solar_wait_delta", 0.5, 0.2, 2.0, 0.1, true),
+          fBool("forecast_preheat_enabled", false),
+          fNum("forecast_preheat_cold_temp", -2.0, -20, 10, 0.5, true),
+          fNum("forecast_preheat_delta", 0.5, 0.5, 2.0, 0.5, true),
+        ];
+        const wcItems = [
+          fBool("weather_comp_enabled", false),
+          fNum("wc_outdoor_high", 15.0, 5, 25, 0.5),
+          fNum("wc_flow_low", 30.0, 20, 50, 0.5),
+          fNum("wc_outdoor_low", -10.0, -25, 5, 0.5),
+          fNum("wc_flow_high", 48.0, 30, 75, 0.5),
+          fNum("wc_room_feedback_gain", 1.0, 0, 4.0, 0.2, true),
+        ];
+        const wcVis = this._renderWeatherCurveSvg(c, status.outdoor_temp);
+        const wcBox = (!q && !modOnly) ? `
+          <div class="cfg-live-box">
+            <strong>📈 ${esc(this.t("settings_v2.wc_preview_title"))}</strong><br>
+            ${esc(this.t("settings_v2.wc_current_point", { out: status.outdoor_temp ?? 2.0, target: wcVis.curFlow }))}
+            ${wcVis.svg}
+          </div>` : "";
+        const b1 = renderGroup("smart_th", thermalItems);
+        const b2 = renderGroup("smart_fc", forecastItems);
+        const b3 = renderGroup("smart_wc", wcItems, wcBox);
+        return `
+          ${b1 ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">⚡ ${esc(this.t("settings_v2.smart_thermal_title"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="smart">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${b1}<p style="font-size:12px;opacity:.75;margin:8px 0 0 0">🚶 ${esc(this.t("settings_v2.smart_presence_hint"))}</p></div>` : ""}
+          ${b2 ? `<div class="card"><h3 style="margin:0 0 8px 0">🌤 ${esc(this.t("settings_v2.smart_forecast_title"))}</h3>${b2}</div>` : ""}
+          ${b3 ? `<div class="card"><h3 style="margin:0 0 8px 0">📈 ${esc(this.t("settings_v2.smart_wc_title"))}</h3>${b3}</div>` : ""}`;
+      }
+
+      if (catId === "backup") {
+        const pauseOpts = ["pause_only", "restore_snapshot", "all_off"]
+          .map((m) => `<option value="${m}" ${(c.pause_behavior || "pause_only") === m ? "selected" : ""}>${esc(this.t(`settings.pause_behavior_${m}`))}</option>`).join("");
+        const items = [
+          fBool("dry_run_mode", false),
+          fBool("enable_diagnostics", false),
+          fBool("restore_legacy_on_pause", true, true),
+          fSel("pause_behavior", pauseOpts, true),
+        ];
+        const legMulti = multiCheckBox("legacy_automations", automations);
+        const body = renderGroup("backup_sys", items, legMulti ? legMulti.html : "");
+        const backupCard = (!q && !modOnly) ? `
+          <div class="card">
+            <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+              <div style="flex:1;min-width:240px">
+                <h3 style="margin:0 0 6px 0">${esc(this.t("backup.card_title"))}</h3>
+                <p style="font-size:12.5px;opacity:.85;margin:0">${esc(this.t("backup.card_desc"))}</p>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary" id="btn-export-full-backup">⬇ ${esc(this.t("backup.btn_export_full"))}</button>
+                <button type="button" class="btn btn-ok" id="btn-import-full-backup">⬆ ${esc(this.t("backup.btn_import_full"))}</button>
+                <input type="file" id="inp-import-full-backup" accept=".json,application/json" hidden>
+              </div>
+            </div>
+          </div>` : "";
+        return `${backupCard}${body ? `<div class="card"><h3 style="margin:0 0 8px 0">🛡 ${esc(this.t("settings_v2.cat_backup"))}</h3>${body}</div>` : ""}`;
+      }
+      return "";
+    };
+
+    const mainHtml = (q || modOnly)
+      ? catDefs.map((cd) => renderCatContent(cd.id)).filter(Boolean).join("") || `<div class="card"><p style="margin:0;opacity:.75">${esc(this.t("settings_v2.search_empty"))}</p></div>`
+      : renderCatContent(this._settingsCat);
 
     return `
-      ${this._renderModeBar()}
-      <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-          <div style="flex:1;min-width:260px">
-            <h2 style="margin:0 0 6px 0">${esc(this.t("backup.card_title"))}</h2>
-            <p style="font-size:13px;opacity:.85;margin:0">${esc(this.t("backup.card_desc"))}</p>
-          </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary" id="btn-export-full-backup">⬇ ${esc(this.t("backup.btn_export_full"))}</button>
-            <button type="button" class="btn btn-ok" id="btn-import-full-backup">⬆ ${esc(this.t("backup.btn_import_full"))}</button>
-            <input type="file" id="inp-import-full-backup" accept=".json,application/json" hidden>
-          </div>
-        </div>
+      <div class="cfg-v2-toolbar">
+        <input type="search" class="cfg-v2-search" id="inp-settings-search" placeholder="${esc(this.t("settings_v2.search_placeholder"))}" value="${esc(this._settingsSearch)}">
+        <button type="button" class="pill ${!modOnly ? "active" : ""}" id="btn-cfg-filter-all">${esc(this.t("settings_v2.filter_all"))}</button>
+        <button type="button" class="pill ${modOnly ? "active" : ""}" id="btn-cfg-filter-mod">${esc(this.t("settings_v2.filter_modified", { count: totalModified }))}</button>
       </div>
-      ${this._renderCollapsibleCard("cfg_subsystems", this.t("settings.subsystems_title"), subsystemsBody, { defaultOpen: true })}
-      ${this._renderCollapsibleCard("cfg_entities", this.t("settings.entities_title"), entitiesBody, { defaultOpen: true })}
-      ${this._renderCollapsibleCard("cfg_general", this.t("settings.params_general_title"), generalBody, { defaultOpen: true })}
-      ${(hasBuffer || hasFancoils) ? this._renderCollapsibleCard("cfg_hydronic", this.t("settings.params_hydronic_title"), hydronicBody, { defaultOpen: true }) : ""}
-      ${(hasPv || hasBattery) ? this._renderCollapsibleCard("cfg_solar", this.t("settings.params_solar_title"), solarBody, { defaultOpen: true }) : ""}
-      ${hasAcs ? this._renderCollapsibleCard("cfg_ac_away", this.t("settings.params_ac_away_title"), acAwayBody, { defaultOpen: adv }) : ""}
-      ${this._renderCollapsibleCard("cfg_comfort", this.t("settings.params_comfort_title"), comfortBody, { defaultOpen: true })}
-      ${(hasSolarThermal || hasA2W || hasGas || heatSourceCount >= 2) ? this._renderCollapsibleCard("cfg_sources", this.t("settings.params_sources_title"), sourcesBody, { defaultOpen: adv }) : ""}
-      ${(hasAcs || hasA2W) ? this._renderCollapsibleCard("cfg_cooling", this.t("settings.params_cooling_title"), coolingBody, { defaultOpen: adv }) : ""}
-    `;
+      <div class="cfg-v2-layout">
+        <nav class="cfg-v2-nav">
+          ${catDefs.map((cd) => `
+            <button type="button" class="cfg-v2-nav-btn ${(!q && !modOnly && this._settingsCat === cd.id) ? "active" : ""}" data-cfg-cat="${esc(cd.id)}">
+              <span>${cd.icon} ${esc(cd.title)}</span>
+            </button>`).join("")}
+        </nav>
+        <div>${mainHtml}</div>
+      </div>`;
   }
 
   _docGithubUrls(lang) {
@@ -3276,7 +4170,185 @@ class HybridHeatingPanel extends HTMLElement {
     const on = (sel, ev, fn) => { const el = r.querySelector(sel); if (el) el.addEventListener(ev, fn); };
     const status = this._data?.status || {};
 
+    on("#btn-ha-menu", "click", () => {
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     on("#btn-version-info", "click", () => { this._showReleaseModal = true; this._render(); });
+
+    r.querySelectorAll("[data-live-view]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._liveViewMode = btn.dataset.liveView;
+        this._render();
+      })
+    );
+    on("#btn-toggle-live-details", "click", () => {
+      this._liveDetailsOpen = !this._liveDetailsOpen;
+      this._render();
+    });
+    const ttEl = r.querySelector("#scada-tooltip");
+    if (ttEl) {
+      r.querySelectorAll("[data-tt]").forEach((el) => {
+        el.addEventListener("mouseenter", (e) => {
+          try {
+            const payload = JSON.parse(el.dataset.tt || "{}");
+            const rowsHtml = (payload.rows || []).map(([k, v]) => `<div class="scada-tt-row"><span class="scada-tt-k">${esc(k)}</span><span class="scada-tt-v">${esc(v)}</span></div>`).join("");
+            ttEl.innerHTML = `<h4>${esc(payload.title || "")}</h4>${rowsHtml}`;
+            ttEl.style.display = "block";
+            ttEl.style.left = `${Math.min(window.innerWidth - 325, e.clientX + 14)}px`;
+            ttEl.style.top = `${Math.min(window.innerHeight - 180, e.clientY + 14)}px`;
+          } catch (_e) {}
+        });
+        el.addEventListener("mousemove", (e) => {
+          ttEl.style.left = `${Math.min(window.innerWidth - 325, e.clientX + 14)}px`;
+          ttEl.style.top = `${Math.min(window.innerHeight - 180, e.clientY + 14)}px`;
+        });
+        el.addEventListener("mouseleave", () => { ttEl.style.display = "none"; });
+      });
+    }
+    r.querySelectorAll("[data-scada-open]").forEach((el) =>
+      el.addEventListener("click", () => {
+        this._scadaDrawer = el.dataset.scadaOpen;
+        this._render();
+      })
+    );
+    const closeDrawer = () => { this._scadaDrawer = null; this._render(); };
+    on("#btn-close-scada-drawer", "click", closeDrawer);
+    on("#btn-close-scada-drawer-2", "click", closeDrawer);
+    on("#scada-drawer-bg", "click", (e) => { if (e.target.id === "scada-drawer-bg") closeDrawer(); });
+    on("#btn-drawer-open-settings", "click", (e) => {
+      this._settingsCat = e.currentTarget.dataset.cat || "setup";
+      this._scadaDrawer = null;
+      this._tab = "settings";
+      this._render();
+    });
+    on("#btn-drawer-save-cfg", "click", async () => {
+      this._scadaDrawer = null;
+      await this._saveConfig();
+    });
+    on("#btn-drawer-room-minus", "click", (e) => {
+      const rid = e.currentTarget.dataset.roomId;
+      const nxt = Math.max(16, Math.round((Number(e.currentTarget.dataset.cur) - 0.5) * 2) / 2);
+      this._runAction("set_room_override", { room_id: rid, temp: nxt, hvac_mode: this._data?.status?.cooling_mode_active ? "cool" : "heat" });
+    });
+    on("#btn-drawer-room-plus", "click", (e) => {
+      const rid = e.currentTarget.dataset.roomId;
+      const nxt = Math.min(28, Math.round((Number(e.currentTarget.dataset.cur) + 0.5) * 2) / 2);
+      this._runAction("set_room_override", { room_id: rid, temp: nxt, hvac_mode: this._data?.status?.cooling_mode_active ? "cool" : "heat" });
+    });
+    on("#btn-drawer-room-clear-ov", "click", (e) => {
+      this._runAction("clear_room_override", { room_id: e.currentTarget.dataset.roomId });
+    });
+
+    r.querySelectorAll("[data-fix-tab]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._tab = btn.dataset.fixTab || "devices";
+        if (btn.dataset.fixCat) this._settingsCat = btn.dataset.fixCat;
+        if (btn.dataset.fixSearch) this._settingsSearch = btn.dataset.fixSearch;
+        this._render();
+      })
+    );
+
+    r.querySelectorAll("[data-cfg-cat]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._settingsCat = btn.dataset.cfgCat;
+        this._settingsSearch = "";
+        this._settingsModifiedOnly = false;
+        this._render();
+      })
+    );
+    const searchInp = r.querySelector("#inp-settings-search");
+    if (searchInp) {
+      searchInp.addEventListener("input", (e) => {
+        this._settingsSearch = e.target.value;
+        const posEnd = e.target.selectionStart;
+        this._render();
+        const ref = this.shadowRoot.querySelector("#inp-settings-search");
+        if (ref) { ref.focus(); try { ref.setSelectionRange(posEnd, posEnd); } catch (_err) {} }
+      });
+    }
+    on("#btn-cfg-filter-all", "click", () => { this._settingsModifiedOnly = false; this._render(); });
+    on("#btn-cfg-filter-mod", "click", () => { this._settingsModifiedOnly = true; this._render(); });
+    r.querySelectorAll("[data-toggle-eng]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.toggleEng;
+        this._engOpen[k] = !this._engOpen[k];
+        this._render();
+      })
+    );
+    r.querySelectorAll("[data-apply-preset]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const pid = btn.dataset.applyPreset;
+        const pname = btn.dataset.presetName || pid;
+        if (!window.confirm(this.t("settings_v2.preset_confirm", { name: pname }))) return;
+        await this._runAction("apply_preset", { preset_id: pid });
+        this._showToast(this.t("settings_v2.preset_applied", { name: pname }));
+        window.setTimeout(() => this._loadState(true, true), 1300);
+      })
+    );
+    r.querySelectorAll("[data-reset-cat]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        if (!this._configDraft) return;
+        const cat = btn.dataset.resetCat;
+        const defs = this._data?.config_defaults || {};
+        const catKeys = {
+          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
+          solar: ["pv_coverage_percent","ac_unit_watts","soc_start_percent","soc_stop_percent","solar_pauses_fancoil","buffer_priority_over_battery","pv_allow_partial_staging","pv_wait_battery_recharge","solar_pause_min_outdoor_enabled","solar_pause_min_outdoor_temp","pv_start_delay_sec","pv_stop_delay_sec"],
+          comfort: ["frost_protection_temp","summer_outdoor_cutoff","manual_override_minutes","boost_minutes","boost_delta_temp","boost_cool_delta_temp","boost_dual_source","kids_control_enabled","kids_min_temp","kids_max_temp","kids_pin_unlock_min","outdoor_bivalent_temp","indoor_min_temp","dynamic_ac_calibration","dynamic_ac_calib_mode","dynamic_ac_calib_interval_min","night_fan_enabled","night_fan_start_hour","night_fan_end_hour","night_fan_mode","day_fan_mode","ac_stagger_sec","ac_min_run_minutes","ac_min_off_minutes","away_start_hour","away_buffer_delta_t","ac_away_target_temp","away_only_below_bivalent","fire_reminder_enabled","fire_reminder_buffer_temp","fire_reminder_start_hour","fire_reminder_end_hour","fire_reminder_mute_during_solar","fire_reminder_on_dying_fire","window_open_delay_sec","window_close_delay_sec","startup_grace_sec","clear_overrides_on_restart","manual_override_min_temp","manual_override_max_temp","auto_summer_cooling","cooling_outdoor_start_temp","a2w_cooling_enabled","a2w_cool_min_flow_temp","a2w_dew_point_margin"],
+          smart: ["optimal_start_enabled","optimal_start_max_lead_min","optimal_stop_enabled","optimal_stop_max_lead_min","passive_solar_gain_guard","forecast_solar_wait_enabled","forecast_solar_wait_watts","forecast_solar_wait_delta","forecast_preheat_enabled","forecast_preheat_cold_temp","forecast_preheat_delta","weather_comp_enabled","wc_outdoor_high","wc_flow_low","wc_outdoor_low","wc_flow_high","wc_room_feedback_gain"],
+        }[cat] || [];
+        catKeys.forEach((k) => { if (k in defs) this._configDraft[k] = defs[k]; });
+        this._markConfigDirty();
+        this._showToast(this.t("settings_v2.reset_cat_done"));
+        this._render();
+      })
+    );
+
+    r.querySelectorAll("[data-room-pres-en]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        const idx = parseInt(chk.dataset.roomPresEn, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          this._schedule.rooms[idx].presence_enabled = e.target.checked;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-room-pres-sensor]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.roomPresSensor, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          this._schedule.rooms[idx].presence_sensor = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-room-pres-delay]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const idx = parseInt(inp.dataset.roomPresDelay, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          this._schedule.rooms[idx].presence_away_delay_min = parseInt(e.target.value, 10) || 45;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-room-pres-delta]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const idx = parseInt(inp.dataset.roomPresDelta, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          this._schedule.rooms[idx].presence_setback_delta = parseFloat(e.target.value) || 1.5;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-emitter-type]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const eid = sel.dataset.devEmitterType;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].emitter_type = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
     on("#btn-close-release", "click", () => { this._showReleaseModal = false; this._render(); });
     on("#btn-export-full-backup", "click", () => this._exportFullBackup());
     on("#btn-import-full-backup", "click", () => r.querySelector("#inp-import-full-backup")?.click());

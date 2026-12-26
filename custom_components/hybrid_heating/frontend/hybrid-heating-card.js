@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v1.9.9) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.0.0) */
 
 (() => {
-  const CARD_VERSION = "1.9.9";
+  const CARD_VERSION = "2.0.0";
 
   const I18N = {
     hu: {
@@ -2801,6 +2801,43 @@
       preview: true,
     });
   }
+
+
+  // v2.0.0: Per-user dynamic sidebar title sync (Hibrid Fűtés <-> Hybrid Heating)
+  (function installSidebarLangSync() {
+    if (window.__hhSidebarLangSyncInstalled) return;
+    window.__hhSidebarLangSyncInstalled = true;
+    const desiredTitle = (lang) => (String(lang || "en").toLowerCase().startsWith("hu") ? "Hibrid Fűtés" : "Hybrid Heating");
+    const syncOnce = () => {
+      try {
+        const haEl = document.querySelector("home-assistant");
+        if (!haEl || !haEl.hass) return;
+        const lang = haEl.hass.language || haEl.hass.locale?.language || "en";
+        const title = desiredTitle(lang);
+        const panels = haEl.hass.panels;
+        if (panels && panels["hybrid-heating"] && panels["hybrid-heating"].title !== title) {
+          panels["hybrid-heating"].title = title;
+        }
+        const main = haEl.shadowRoot?.querySelector("home-assistant-main");
+        const drawer = main?.shadowRoot?.querySelector("ha-drawer");
+        const sidebar = drawer?.querySelector("ha-sidebar") || main?.shadowRoot?.querySelector("ha-sidebar");
+        if (sidebar?.shadowRoot) {
+          const item = sidebar.shadowRoot.querySelector('a[href="/hybrid-heating"], a[data-panel="hybrid-heating"]');
+          if (item) {
+            const txtEl = item.querySelector(".item-text") || item.querySelector("span.item-text");
+            if (txtEl && txtEl.textContent?.trim() !== title) {
+              txtEl.textContent = title;
+            }
+            if (item.getAttribute("aria-label") && item.getAttribute("aria-label") !== title) {
+              item.setAttribute("aria-label", title);
+            }
+          }
+        }
+      } catch (_e) {}
+    };
+    window.setInterval(syncOnce, 2500);
+    window.setTimeout(syncOnce, 500);
+  })();
 
   console.info(`%c HYBRID-HEATING-CARD %c v${CARD_VERSION} `, "background:#ef6c00;color:#fff;font-weight:700;padding:2px 6px;border-radius:4px 0 0 4px", "background:#1e1e1e;color:#eee;padding:2px 6px;border-radius:0 4px 4px 0");
 })();

@@ -39,7 +39,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
 
 def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str]]]:
     temp_sensors, humidity_sensors, outdoor_entities = [], [], []
-    power_sensors, battery_sensors, switch_entities = [], [], []
+    power_sensors, pv_forecast_sensors, battery_sensors, switch_entities = [], [], [], []
     circuit_control_entities, climate_entities = [], []
     presence_entities, window_sensors, automations = [], [], []
 
@@ -56,6 +56,9 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
                 humidity_sensors.append(item)
             elif dc == "power":
                 power_sensors.append(item)
+                pv_forecast_sensors.append(item)
+            elif dc == "energy":
+                pv_forecast_sensors.append(item)
             elif dc == "battery":
                 battery_sensors.append(item)
         elif st.domain == "weather":
@@ -82,7 +85,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
                 window_sensors.append(item)
 
     for lst in (
-        temp_sensors, humidity_sensors, outdoor_entities, power_sensors, battery_sensors,
+        temp_sensors, humidity_sensors, outdoor_entities, power_sensors, pv_forecast_sensors, battery_sensors,
         switch_entities, circuit_control_entities, climate_entities,
         presence_entities, window_sensors, automations,
     ):
@@ -93,6 +96,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
         "available_humidity_sensors": humidity_sensors,
         "available_outdoor_entities": outdoor_entities,
         "available_power_sensors": power_sensors,
+        "available_pv_forecast_sensors": pv_forecast_sensors,
         "available_battery_sensors": battery_sensors,
         "available_switch_entities": switch_entities,
         "available_circuit_control_entities": circuit_control_entities,
@@ -100,6 +104,114 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
         "available_presence_entities": presence_entities,
         "available_window_sensors": window_sensors,
         "available_automations": automations,
+    }
+
+
+def _build_config_defaults() -> dict:
+    return {
+        CONF_BUFFER_MIN: DEFAULT_BUFFER_MIN,
+        CONF_BUFFER_MAX_SAFETY: DEFAULT_BUFFER_MAX_SAFETY,
+        CONF_RETURN_MIN: DEFAULT_RETURN_MIN,
+        CONF_PUMP_AUTO_SHUTOFF: DEFAULT_PUMP_AUTO_SHUTOFF,
+        CONF_PUMP_ECO_ENABLED: DEFAULT_PUMP_ECO_ENABLED,
+        CONF_PUMP_ECO_MODE: DEFAULT_PUMP_ECO_MODE,
+        CONF_PUMP_ECO_PREHEAT_MIN: DEFAULT_PUMP_ECO_PREHEAT_MIN,
+        CONF_PUMP_ECO_MIN_RUN_MIN: DEFAULT_PUMP_ECO_MIN_RUN_MIN,
+        CONF_PUMP_ECO_MIN_OFF_MIN: DEFAULT_PUMP_ECO_MIN_OFF_MIN,
+        CONF_PUMP_ECO_OVERRUN_MIN: DEFAULT_PUMP_ECO_OVERRUN_MIN,
+        CONF_PV_COVERAGE_PCT: DEFAULT_PV_COVERAGE_PCT,
+        CONF_AC_UNIT_WATTS: DEFAULT_AC_UNIT_WATTS,
+        CONF_PV_START_DELAY: DEFAULT_PV_START_DELAY,
+        CONF_PV_STOP_DELAY: DEFAULT_PV_STOP_DELAY,
+        CONF_SOC_START: DEFAULT_SOC_START,
+        CONF_SOC_STOP: DEFAULT_SOC_STOP,
+        CONF_SOLAR_PAUSES_FANCOIL: True,
+        CONF_BUFFER_PRIORITY_OVER_BATTERY: DEFAULT_BUFFER_PRIORITY_OVER_BATTERY,
+        CONF_PV_ALLOW_PARTIAL_STAGING: DEFAULT_PV_ALLOW_PARTIAL_STAGING,
+        CONF_PV_WAIT_BATTERY_RECHARGE: DEFAULT_PV_WAIT_BATTERY_RECHARGE,
+        CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED: DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
+        CONF_SOLAR_PAUSE_MIN_OUTDOOR_TEMP: DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_TEMP,
+        CONF_AC_STAGGER_SEC: DEFAULT_AC_STAGGER_SEC,
+        CONF_OUTDOOR_BIVALENT: DEFAULT_OUTDOOR_BIVALENT,
+        CONF_INDOOR_MIN_TEMP: DEFAULT_INDOOR_MIN_TEMP,
+        CONF_AC_MIN_RUN_MIN: DEFAULT_AC_MIN_RUN_MIN,
+        CONF_AC_MIN_OFF_MIN: DEFAULT_AC_MIN_OFF_MIN,
+        CONF_AWAY_START_HOUR: DEFAULT_AWAY_START_HOUR,
+        CONF_AWAY_BUFFER_DELTA: DEFAULT_AWAY_BUFFER_DELTA,
+        CONF_AC_AWAY_TARGET: DEFAULT_AC_AWAY_TARGET,
+        CONF_AWAY_ONLY_BELOW_BIVALENT: False,
+        CONF_FROST_TEMP: DEFAULT_FROST_TEMP,
+        CONF_SUMMER_CUTOFF: DEFAULT_SUMMER_CUTOFF,
+        CONF_MANUAL_OVERRIDE_MIN: DEFAULT_MANUAL_OVERRIDE_MIN,
+        CONF_WINDOW_DELAY_SEC: DEFAULT_WINDOW_OPEN_DELAY_SEC,
+        CONF_WINDOW_CLOSE_DELAY_SEC: DEFAULT_WINDOW_CLOSE_DELAY_SEC,
+        CONF_STARTUP_GRACE_SEC: DEFAULT_STARTUP_GRACE_SEC,
+        CONF_CLEAR_OVERRIDES_ON_RESTART: DEFAULT_CLEAR_OVERRIDES_ON_RESTART,
+        CONF_OVERRIDE_MIN_TEMP: DEFAULT_OVERRIDE_MIN_TEMP,
+        CONF_OVERRIDE_MAX_TEMP: DEFAULT_OVERRIDE_MAX_TEMP,
+        CONF_KIDS_CONTROL_ENABLED: DEFAULT_KIDS_CONTROL_ENABLED,
+        CONF_KIDS_MIN_TEMP: DEFAULT_KIDS_MIN_TEMP,
+        CONF_KIDS_MAX_TEMP: DEFAULT_KIDS_MAX_TEMP,
+        CONF_KIDS_PIN: DEFAULT_KIDS_PIN,
+        CONF_KIDS_PIN_UNLOCK_MIN: DEFAULT_KIDS_PIN_UNLOCK_MIN,
+        CONF_ENABLE_DIAGNOSTICS: False,
+        CONF_PUMP_ANTISEIZE: True,
+        CONF_DYNAMIC_AC_CALIBRATION: False,
+        CONF_DYNAMIC_AC_CALIB_MODE: DEFAULT_DYNAMIC_AC_CALIB_MODE,
+        CONF_DYNAMIC_AC_CALIB_INTERVAL_MIN: DEFAULT_DYNAMIC_AC_CALIB_INTERVAL_MIN,
+        CONF_NIGHT_FAN_ENABLED: False,
+        CONF_NIGHT_FAN_START_HOUR: DEFAULT_NIGHT_FAN_START_HOUR,
+        CONF_NIGHT_FAN_END_HOUR: DEFAULT_NIGHT_FAN_END_HOUR,
+        CONF_NIGHT_FAN_MODE: DEFAULT_NIGHT_FAN_MODE,
+        CONF_DAY_FAN_MODE: DEFAULT_DAY_FAN_MODE,
+        CONF_BOOST_MINUTES: DEFAULT_BOOST_MINUTES,
+        CONF_BOOST_DELTA_TEMP: DEFAULT_BOOST_DELTA_TEMP,
+        CONF_BOOST_COOL_DELTA_TEMP: DEFAULT_BOOST_COOL_DELTA_TEMP,
+        CONF_BOOST_DUAL_SOURCE: DEFAULT_BOOST_DUAL_SOURCE,
+        CONF_FIRE_REMINDER_ENABLED: True,
+        CONF_FIRE_REMINDER_BUFFER_TEMP: DEFAULT_FIRE_REMINDER_BUFFER_TEMP,
+        CONF_FIRE_REMINDER_START_HOUR: DEFAULT_FIRE_REMINDER_START_HOUR,
+        CONF_FIRE_REMINDER_END_HOUR: DEFAULT_FIRE_REMINDER_END_HOUR,
+        CONF_FIRE_REMINDER_MUTE_SOLAR: True,
+        CONF_FIRE_REMINDER_DYING_FIRE: True,
+        CONF_RESTORE_LEGACY_ON_PAUSE: True,
+        CONF_PAUSE_BEHAVIOR: PAUSE_BEHAVIOR_ONLY,
+        CONF_DRY_RUN: False,
+        CONF_SOLAR_THERMAL_COUPLING: DEFAULT_SOLAR_THERMAL_COUPLING,
+        CONF_SOLAR_THERMAL_START_DELTA: DEFAULT_SOLAR_THERMAL_START_DELTA,
+        CONF_SOLAR_THERMAL_STOP_DELTA: DEFAULT_SOLAR_THERMAL_STOP_DELTA,
+        CONF_SOLAR_THERMAL_MAX_TEMP: DEFAULT_SOLAR_THERMAL_MAX_TEMP,
+        CONF_A2W_COUPLING: DEFAULT_A2W_COUPLING,
+        CONF_A2W_BIVALENT: DEFAULT_A2W_BIVALENT,
+        CONF_A2W_BUFFER_TARGET: DEFAULT_A2W_BUFFER_TARGET,
+        CONF_A2W_PV_BOOST_DELTA: DEFAULT_A2W_PV_BOOST_DELTA,
+        CONF_A2W_COOLING_ENABLED: DEFAULT_A2W_COOLING_ENABLED,
+        CONF_A2W_COOL_MIN_FLOW: DEFAULT_A2W_COOL_MIN_FLOW,
+        CONF_A2W_DEW_POINT_MARGIN: DEFAULT_A2W_DEW_POINT_MARGIN,
+        CONF_GAS_COUPLING: DEFAULT_GAS_COUPLING,
+        CONF_GAS_BUFFER_MIN: DEFAULT_GAS_BUFFER_MIN,
+        CONF_GAS_BUFFER_MAX: DEFAULT_GAS_BUFFER_MAX,
+        CONF_PRIORITY_MILD: DEFAULT_PRIORITY_MILD,
+        CONF_PRIORITY_COLD: DEFAULT_PRIORITY_COLD,
+        CONF_AUTO_SUMMER_COOLING: DEFAULT_AUTO_SUMMER_COOLING,
+        CONF_COOLING_OUTDOOR_START: DEFAULT_COOLING_OUTDOOR_START,
+        CONF_OPTIMAL_START_ENABLED: DEFAULT_OPTIMAL_START_ENABLED,
+        CONF_OPTIMAL_START_MAX_LEAD_MIN: DEFAULT_OPTIMAL_START_MAX_LEAD_MIN,
+        CONF_OPTIMAL_STOP_ENABLED: DEFAULT_OPTIMAL_STOP_ENABLED,
+        CONF_OPTIMAL_STOP_MAX_LEAD_MIN: DEFAULT_OPTIMAL_STOP_MAX_LEAD_MIN,
+        CONF_PASSIVE_SOLAR_GAIN_GUARD: DEFAULT_PASSIVE_SOLAR_GAIN_GUARD,
+        CONF_FORECAST_SOLAR_WAIT_ENABLED: DEFAULT_FORECAST_SOLAR_WAIT_ENABLED,
+        CONF_FORECAST_SOLAR_WAIT_WATTS: DEFAULT_FORECAST_SOLAR_WAIT_WATTS,
+        CONF_FORECAST_SOLAR_WAIT_DELTA: DEFAULT_FORECAST_SOLAR_WAIT_DELTA,
+        CONF_FORECAST_PREHEAT_ENABLED: DEFAULT_FORECAST_PREHEAT_ENABLED,
+        CONF_FORECAST_PREHEAT_COLD_TEMP: DEFAULT_FORECAST_PREHEAT_COLD_TEMP,
+        CONF_FORECAST_PREHEAT_DELTA: DEFAULT_FORECAST_PREHEAT_DELTA,
+        CONF_WEATHER_COMP_ENABLED: DEFAULT_WEATHER_COMP_ENABLED,
+        CONF_WC_OUTDOOR_HIGH: DEFAULT_WC_OUTDOOR_HIGH,
+        CONF_WC_FLOW_LOW: DEFAULT_WC_FLOW_LOW,
+        CONF_WC_OUTDOOR_LOW: DEFAULT_WC_OUTDOOR_LOW,
+        CONF_WC_FLOW_HIGH: DEFAULT_WC_FLOW_HIGH,
+        CONF_WC_ROOM_FEEDBACK_GAIN: DEFAULT_WC_ROOM_FEEDBACK_GAIN,
     }
 
 
@@ -119,6 +231,8 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         "entry_id": coord.entry_id,
         "version": VERSION,
         "release_info": RELEASE_INFO,
+        "system_presets": SYSTEM_PRESETS,
+        "config_defaults": _build_config_defaults(),
         "static_url": STATIC_URL_PATH,
         "status": coord.data or {},
         "schedule": coord.schedule.get_snapshot(),
@@ -196,6 +310,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_NIGHT_FAN_ENABLED, CONF_BOOST_DUAL_SOURCE, CONF_FIRE_REMINDER_ENABLED,
         CONF_FIRE_REMINDER_MUTE_SOLAR, CONF_FIRE_REMINDER_DYING_FIRE,
         CONF_A2W_COOLING_ENABLED, CONF_AUTO_SUMMER_COOLING, CONF_CLEAR_OVERRIDES_ON_RESTART,
+        CONF_OPTIMAL_START_ENABLED, CONF_OPTIMAL_STOP_ENABLED, CONF_PASSIVE_SOLAR_GAIN_GUARD,
+        CONF_FORECAST_SOLAR_WAIT_ENABLED, CONF_FORECAST_PREHEAT_ENABLED, CONF_WEATHER_COMP_ENABLED,
     ]
     for k in bool_keys:
         if k in raw:
@@ -208,6 +324,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_SOLAR_THERMAL_FLOW, CONF_SOLAR_THERMAL_RETURN, CONF_SOLAR_THERMAL_PUMP, CONF_SOLAR_THERMAL_BUFFER,
         CONF_A2W_CLIMATE, CONF_A2W_SWITCH, CONF_A2W_FLOW, CONF_A2W_RETURN, CONF_A2W_POWER, CONF_A2W_BUFFER,
         CONF_GAS_CLIMATE, CONF_GAS_SWITCH, CONF_GAS_FLOW, CONF_GAS_RETURN, CONF_GAS_BUFFER,
+        CONF_PV_FORECAST_SENSOR,
     ]
     for k in opt_str_keys:
         if k in raw:
@@ -266,6 +383,15 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_COOLING_OUTDOOR_START: (18.0, 35.0),
         CONF_OVERRIDE_MIN_TEMP: (16.0, 22.0),
         CONF_OVERRIDE_MAX_TEMP: (20.0, 30.0),
+        CONF_FORECAST_SOLAR_WAIT_WATTS: (300.0, 15000.0),
+        CONF_FORECAST_SOLAR_WAIT_DELTA: (0.2, 2.0),
+        CONF_FORECAST_PREHEAT_COLD_TEMP: (-20.0, 10.0),
+        CONF_FORECAST_PREHEAT_DELTA: (0.5, 2.0),
+        CONF_WC_OUTDOOR_HIGH: (5.0, 25.0),
+        CONF_WC_FLOW_LOW: (20.0, 50.0),
+        CONF_WC_OUTDOOR_LOW: (-25.0, 5.0),
+        CONF_WC_FLOW_HIGH: (30.0, 75.0),
+        CONF_WC_ROOM_FEEDBACK_GAIN: (0.0, 4.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -299,6 +425,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_PUMP_ECO_MIN_OFF_MIN: (2, 60),
         CONF_PUMP_ECO_OVERRUN_MIN: (0, 15),
         CONF_KIDS_PIN_UNLOCK_MIN: (1, 120),
+        CONF_OPTIMAL_START_MAX_LEAD_MIN: (10, 180),
+        CONF_OPTIMAL_STOP_MAX_LEAD_MIN: (5, 120),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -405,6 +533,7 @@ BACKUP_SINGLE_ENTITY_KEYS = frozenset({
     CONF_GAS_FLOW,
     CONF_GAS_RETURN,
     CONF_GAS_BUFFER,
+    CONF_PV_FORECAST_SENSOR,
 })
 
 BACKUP_LIST_ENTITY_KEYS = frozenset({
@@ -425,6 +554,7 @@ DEVICE_SETTING_KEYS = (
     "room_temp_sensor",
     "window_sensors",
     "mirror_thermostats",
+    "emitter_type",
 )
 
 
@@ -461,7 +591,7 @@ def _collect_backup_entity_labels(hass: HomeAssistant, cfg: dict, sched: dict, r
     for rm in sched.get("rooms") or []:
         if not isinstance(rm, dict):
             continue
-        for k in ("room_temp_sensor", "room_humidity_sensor"):
+        for k in ("room_temp_sensor", "room_humidity_sensor", "presence_sensor"):
             v = rm.get(k)
             if isinstance(v, str) and v.strip():
                 eids.add(v.strip())
@@ -759,6 +889,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
                     nrm["devices"] = r_devs
                     nrm["room_temp_sensor"] = _resolve_aux_entity(rm.get("room_temp_sensor")) or ""
                     nrm["room_humidity_sensor"] = _resolve_aux_entity(rm.get("room_humidity_sensor")) or ""
+                    nrm["presence_sensor"] = _resolve_aux_entity(rm.get("presence_sensor")) or ""
                     nrm["hybrid_mirror_thermostats"] = _resolve_aux_list(rm.get("hybrid_mirror_thermostats"))
                     nrm["wall_thermostats"] = _resolve_aux_list(rm.get("wall_thermostats"))
                     remapped_rooms.append(nrm)
@@ -847,6 +978,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     vol.Optional("min_temp"): vol.Coerce(float),
     vol.Optional("max_temp"): vol.Coerce(float),
     vol.Optional("merge_only_sampled"): bool,
+    vol.Optional("preset_id"): str,
     vol.Required("action"): vol.In([
         "toggle_automation",
         "set_control_mode",
@@ -877,6 +1009,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
         "learning_discard",
         "force_refresh",
         "add_hu_holidays",
+        "apply_preset",
     ]),
 })
 @websocket_api.async_response
@@ -1074,6 +1207,24 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         await coord.schedule.async_set_active_season(season)
         coord.reset_applied_keys()
         coord._log_decision("season_profile_changed", {"season": season})
+    elif act == "apply_preset":
+        pid = str(msg.get("preset_id") or "")
+        preset = SYSTEM_PRESETS.get(pid)
+        if not preset:
+            connection.send_error(msg["id"], "invalid_preset", f"Unknown preset: {pid}")
+            return
+        entry = hass.config_entries.async_get_entry(coord.entry_id)
+        if entry is None:
+            connection.send_error(msg["id"], "not_found", "ConfigEntry not found")
+            return
+        current = {**entry.data, **entry.options}
+        updated, err = _sanitize_config_payload(current, preset["params"])
+        if err:
+            connection.send_error(msg["id"], "invalid_config", err)
+            return
+        hass.config_entries.async_update_entry(entry, options=updated)
+        connection.send_result(msg["id"], {"ok": True, "preset_id": pid, "config": updated, "reloaded": True})
+        return
     elif act == "add_hu_holidays":
         lang = msg.get("lang") or hass.config.language or "en"
         added = coord.schedule.add_hungarian_fixed_holidays(lang=lang)

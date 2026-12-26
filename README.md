@@ -25,6 +25,14 @@
 
 A **Hybrid Heating Controller** egyetlen helyi (felhőmentes) rendszerben hangolja össze az otthoni fűtési és nyári hűtési forrásokat. **Semmi sem kötelező** — pontosan azokat az alrendszereket kapcsolod be, amelyek nálad ténylegesen megvannak.
 
+#### 🚀 Újdonságok a `v2.0.0`-ban (Grafikus SCADA + Tiszta energiaspóroló motor)
+
+* **Tisztán grafikus, dinamikus SCADA főablak:** Az **Élő állapot** fül önálló, 100%-ban lokális SVG folyamatábrát rajzol ki **kizárólag a nálad létező hardverekből és hidraulikai bekötésekből** (rétegződő puffer belső hőcserélővel, forgó szivattyú-járókerék, szegmentált LFP akku, animált csőáramlások, napkollektor, A2W, gázkazán, valamint fancoil / radiátor / padlófűtés szobai ikonok). A nem kardinális műszaki részletek lebegő **egér-ráhúzásos tooltipeken** jelennek meg, bármelyik eszközre kattintva pedig becsúszik a saját **rátapintós beállító fiókja**.
+* **Újratervezett, kereshető Beállítások felület:** Bal oldali kategória-menü, **azonnali élő kereső** mind a 140 paraméterre, **„Csak a módosítottak”** szűrő, Alap / Mérnöki szétválasztás (egyetlen paraméter sem tűnt el!), **4 egykattintásos Rendszer-sablon** (gyors indítóprofil), élő PV/akku/fűtési görbe előnézet és kattintható **„Javítás →”** gombok az ellenőrzőlistában.
+* **Tiszta hőfizikai energiaspóroló motor (pénzügyi és tarifaoptimalizálás nélkül):** Öntanuló szobai **Optimal Start** és **Optimal Stop** kigurulás, **passzív napsütés-felismerés**, opcionális **PV- és időjárás-előrejelzés** alapú napsütés-kivárás és fagy előtti hőtárolás, **időjárás-követő fűtési görbe** (A2W / gáz), **szobai jelenlét-alapú Eco visszavétel**, **24 órás grafikus üzemmód-idővonal** és **6 natív Home Assistant szolgáltatás** (`services.yaml`).
+* **Mobilos és többnyelvű csiszolások:** Automatikus **`☰` hamburger menü gomb** a Home Assistant Companion Appban és elrejtett asztali oldalsávnál, valamint felhasználói profilhoz kötött, valós idejű **`Hibrid Fűtés` ↔ `Hybrid Heating`** oldalsáv-cím szinkron.
+* **Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`):** Egyetlen hordozható JSON mentés minden paraméterrel, entitással, órarenddel és tanult állandóval, 7 checkboxos szelektív visszaállítással és intelligens **entitás-átirányítással** új HA szerverhez.
+
 #### 1. Moduláris alrendszerek és hőforrás-prioritás
 * **Támogatott alrendszerek:** Vegyestüzelésű kazán + Puffertartály, Fancoilok és elektromosan vezérelt fűtési körök (radiátor / padlófűtés / szelepek), Split klímák, Napelem (PV) termelés és akkumulátor (SOC), Napkollektor (Solar Thermal), Levegő-víz (A2W) hőszivattyú, valamint Gázkazán.
 * **Független hidraulikus csatolás forrásonként:** A napkollektor, a hőszivattyú és a gázkazán külön-külön beállítható úgy, hogy a **közös fő pufferre**, **saját külön tartályra** (önálló hőmérővel), vagy **közvetlenül a fűtési körökre** dolgozzon.
@@ -185,6 +193,14 @@ show_panel_link: false
 ### What It Can Do
 
 **Hybrid Heating Controller** orchestrates your home's heating and summer cooling sources locally (100% cloud-free) inside Home Assistant. **Nothing is mandatory** — enable only the subsystems installed in your home.
+
+#### 🚀 What's New in `v2.0.0` (Graphical SCADA + Pure Energy-Saving Engine)
+
+* **Dynamic Graphical SCADA Main View:** The **Live Status** tab renders a 100% local animated SVG schematic **tailored strictly to your real hardware and hydraulic couplings** (stratified buffer tank with internal coil, spinning pump impeller, segmented LFP battery, animated pipe flows, solar thermal, A2W, gas boiler, and fancoil / radiator / underfloor room icons). Non-critical technical details appear cleanly in **floating hover tooltips**, and clicking any hardware node opens its **tap-to-configure slide-over drawer**.
+* **Redesigned Searchable Settings UI:** Left category sidebar, **instant live search** across all 140 parameters, **Modified Only** filter, Core vs. collapsible Engineering split (zero parameters removed!), **4 one-click Quick-Start System Presets**, live PV/battery/heating-curve previews, and clickable **Fix →** buttons in the Health Check banner.
+* **Pure Thermal-Physics Energy-Saving Engine (Zero Tariffs / Pricing):** Self-learning per-room **Optimal Start** & **Optimal Stop** coast-down, **passive solar gain guard**, optional **PV & weather forecast** solar wait and pre-cold thermal storage, **Weather Compensation heating curve** (A2W / gas), **room-level presence Eco setback**, **24-hour graphical mode timeline**, and **6 native Home Assistant services** (`services.yaml`).
+* **Mobile & Multilanguage Polish:** Automatic **`☰` hamburger menu button** in the Home Assistant Companion App and when the desktop sidebar is hidden, plus live per-user **`Hybrid Heating` ↔ `Hibrid Fűtés`** sidebar title language sync.
+* **Full Configuration Backup & Selective Restore (`v1.9.9+`):** One-click portable JSON backup of every parameter, entity, schedule, and learned constant, with a 7-checkbox selective restore wizard and **smart entity remapping** for server migrations.
 
 #### 1. Modular Subsystems & Weather-Aware Source Priorities
 * **Supported subsystems:** Solid-Fuel Boiler + Buffer Tank, Fancoils & Electrically Controlled Hydronic Circuits (radiators / underfloor / valves), Split ACs, Solar PV & Battery Storage (SOC), Solar Thermal Collectors, Air-to-Water (A2W) Heat Pump, and Gas Central Heating Boiler.
