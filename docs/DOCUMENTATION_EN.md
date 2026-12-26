@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v1.9.8`  
+> **Version:** `v1.9.9`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -1155,11 +1155,21 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Active **Self-Learning** recorder state and collected hourly sample buckets |
 | Browser `localStorage` *(client-side)* | **Simple / Advanced** UI view (`hybrid_heating_ui_mode`) and Settings / Devices collapsible card states (`hybrid_heating_card_states`) |
 
-### 11.2 Backups & Moving to a New Server
+### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-* **Quick Schedule Backup (JSON):** Click **Export Schedule (JSON)** on the **Schedule (1–4 weeks)** tab anytime — exports both seasons, all templates, special days, rooms, and circuit configs into a single portable file that can be restored via **Import** on any HA instance.
-* **Full Home Assistant Backup / Migration (new hardware or Proxmox migration):** A standard Home Assistant Full Backup automatically includes `/config/custom_components/hybrid_heating` and the entire `/config/.storage/` directory — restoring preserves all settings, schedules, your learned Pump Eco `k` constant, and persistent AC calibration offsets.
-* **Manual Re-install Note:** If you set up a fresh integration entry on a new machine instead of restoring a full backup, Home Assistant assigns a new `<entry_id>` — use the built-in **JSON Export → Import** rather than manually renaming `.storage` files.
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v1.9.9-YYYY-MM-DD.json`):
+
+* **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 122 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
+* **Selective Restore Wizard (granular checkboxes):** Click **Restore Config from File…** (also supports legacy schedule-only JSON backups!) and choose with 7 checkboxes exactly what to overwrite in your running system:
+  1. *Parameters & thresholds* (100% entity-independent — safe even if every entity ID changed on a new server!)
+  2. *Active subsystem toggles*
+  3. *System entities* (sensors, pump, ACs, fancoils, A2W, gas)
+  4. *Schedules* (Winter & Summer 1–4 weeks, templates, special days)
+  5. *Per-device tuning* (offsets, hysteresis, PV priority, window & mirror thermostats)
+  6. *Rooms (zones) & heating circuits*
+  7. *Learned runtime tuning* (Pump Eco `k` constant, dynamic AC offsets)
+* **Smart Entity Remapping:** If a backed-up thermostat, sensor, switch, or window sensor was renamed or does not exist on your new HA server, the restore wizard highlights every missing entity (with its original friendly name) and lets you pick a replacement entity from domain-filtered dropdowns so schedules, rooms, circuits, and calibration offsets transfer cleanly — or choose *Skip* / *Keep current*.
+* **Quick Schedule Export & Full HA Backup:** The quick schedule JSON export remains available on the **Schedule (1–4 weeks)** tab, and standard Home Assistant Full Backups automatically include `/config/custom_components/hybrid_heating` and `/config/.storage/`.
 
 ---
 
@@ -1196,4 +1206,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v1.9.8`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v1.9.9`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

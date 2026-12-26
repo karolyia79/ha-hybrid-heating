@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v1.9.8`  
+> **Verzió:** `v1.9.9`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -1152,11 +1152,21 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Az **Öntanuló** rögzítő aktuális állapota és összegyűjtött órás mintái |
 | Böngésző `localStorage` *(kliensoldali)* | Az **Egyszerű / Haladó** UI nézet (`hybrid_heating_ui_mode`) és a Beállítások / Eszközök fül összecsukott/kinyitott blokkjainak állapota (`hybrid_heating_card_states`) |
 
-### 11.2 Biztonsági mentés és szerverköltöztetés
+### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-* **Órarend gyors mentése (JSON):** Az **Órarend (1–4 hét)** fülön bármikor kattinthatsz az **Órarend exportálása (JSON)** gombra — egyetlen fájlba menti mindkét szezont, minden sablont, különleges napot, szobát és körbeállítást, és az **Importálás** gombbal egy másik Home Assistant példányra is áthozható.
-* **Teljes Home Assistant mentés / költöztetés (új szerverre vagy Proxmox migrációnál):** A szabványos Home Assistant Full Backup automatikusan tartalmazza a `/config/custom_components/hybrid_heating` mappát és a teljes `/config/.storage/` könyvtárat is — visszaállítás után a beállítások, az órarend, a Pump Eco öntanult `k` állandója és a tartós klíma-kalibráció is hiánytalanul megmarad.
-* **Kézi költöztetésnél figyelj rá:** Ha nem teljes backupból költözöl, hanem új integrációt veszel fel egy új gépen, az új példány más `<entry_id>` azonosítót kap — ilyenkor az órarendet egyszerűen a beépített **JSON Export → Import** funkcióval vidd át, ne fájlátnevezéssel!
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v1.9.9-ÉÉÉÉ-HH-NN.json`):
+
+* **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 122 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
+* **Szelektív visszaállítás (checkboxokkal):** A **Konfig betöltése fájlból…** gomb megnyitja a visszaállítási varázslót (régebbi, csak órarendet tartalmazó JSON fájlokat is kezel!), ahol 7 külön pipával döntheted el, mit írj felül a futó rendszerben:
+  1. *Paraméterek és küszöbértékek* (entitásfüggetlen — akkor is 100%-ban biztonságos, ha egy új szerveren minden entitásnév megváltozott!)
+  2. *Aktív alrendszerek kapcsolói*
+  3. *Rendszer-entitások* (szenzorok, szivattyú, klímák, fancoilok, A2W, gáz)
+  4. *Órarendek* (Téli & Nyári 1–4 hét, sablonok, különleges napok)
+  5. *Eszköz-beállítások* (eltolások, hiszterézis, PV-prioritás, ablak- és tükörtermosztátok)
+  6. *Helyiségek (szobák) és fűtőkörök*
+  7. *Tanult futásidejű értékek* (Pump Eco `k` állandó, dinamikus klíma-eltolások)
+* **Intelligens entitás-átirányítás (Entity Remapping):** Ha egy új HA szerveren vagy eszközcsere után egy mentett termosztát, hőmérő, kapcsoló vagy ablakérzékelő már nem létezik a régi `entity_id`-ján, a varázsló kiemeli a hiányzó entitásokat (megjelenítve a régi barátságos nevüket is), és legördülő listából pontosan megadhatod, melyik új entitásra kerüljenek át az órarendjei, szobái, fűtőkörei és kalibrációi — vagy választhatod a *Kihagyás* / *Jelenlegi megtartása* opciót.
+* **Órarend gyors mentése és teljes HA backup:** Az **Órarend (1–4 hét)** fülön továbbra is megmaradt a gyors órarend-export, a szabványos Home Assistant Full Backup pedig automatikusan menti a `/config/custom_components/hybrid_heating` és `/config/.storage/` mappákat is.
 
 ---
 
@@ -1193,4 +1203,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v1.9.8` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v1.9.9` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

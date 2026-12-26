@@ -481,6 +481,82 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     # ------------------------------------------------------------------
     # Startup Snapshot, Legacy Automations & Shutdown Restore
     # ------------------------------------------------------------------
+    def export_runtime_backup(self) -> dict[str, Any]:
+        """Exports portable learned runtime tuning & control state for full configuration backups."""
+        return {
+            "control_mode": self.control_mode,
+            "auto_away_enabled": bool(self.auto_away_enabled),
+            "pump_eco": {
+                "k_factor": round(float(self._eco_k_factor), 2),
+                "learned_samples": int(self._eco_learned_samples),
+                "last_warmup_min": self._eco_last_warmup_min,
+            },
+            "dynamic_offsets": {
+                str(eid): round(float(val), 1)
+                for eid, val in self._dynamic_offsets.items()
+                if abs(float(val)) >= 0.05
+            },
+        }
+
+    async def async_restore_runtime_backup(
+        self,
+        runtime_data: dict[str, Any],
+        device_mapping: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Restores learned Pump Eco k_factor & dynamic AC offsets (with optional device remapping)."""
+        if not isinstance(runtime_data, dict):
+            return {"restored": False}
+        dmap = device_mapping or {}
+        applied_items: list[str] = []
+
+        eco = runtime_data.get("pump_eco")
+        if isinstance(eco, dict):
+            if eco.get("k_factor") is not None:
+                try:
+                    self._eco_k_factor = max(2.0, min(60.0, float(eco["k_factor"])))
+                    applied_items.append("pump_eco_k_factor")
+                except (TypeError, ValueError):
+                    pass
+            if eco.get("learned_samples") is not None:
+                try:
+                    self._eco_learned_samples = max(0, int(eco["learned_samples"]))
+                except (TypeError, ValueError):
+                    pass
+            if "last_warmup_min" in eco:
+                lw = eco.get("last_warmup_min")
+                try:
+                    self._eco_last_warmup_min = float(lw) if lw is not None else None
+                except (TypeError, ValueError):
+                    pass
+
+        raw_dyn = runtime_data.get("dynamic_offsets")
+        if isinstance(raw_dyn, dict):
+            new_offsets: dict[str, float] = {}
+            for old_eid, val in raw_dyn.items():
+                old_s = str(old_eid).strip()
+                if old_s in dmap:
+                    target_eid = str(dmap[old_s] or "").strip()
+                else:
+                    target_eid = old_s
+                if not target_eid:
+                    continue
+                try:
+                    clamped = max(-3.0, min(3.0, round(float(val) * 2) / 2))
+                    if abs(clamped) >= 0.05:
+                        new_offsets[target_eid] = clamped
+                except (TypeError, ValueError):
+                    continue
+            self._dynamic_offsets = new_offsets
+            self._dynamic_calib_ts.clear()
+            applied_items.append("dynamic_offsets")
+
+        if "auto_away_enabled" in runtime_data:
+            self.auto_away_enabled = bool(runtime_data["auto_away_enabled"])
+            applied_items.append("auto_away_enabled")
+
+        await self._async_persist_runtime()
+        return {"restored": True, "items": applied_items}
+
     def _capture_startup_snapshot(self) -> dict[str, Any]:
         subs = infer_subsystems(self.cfg)
         pump_id = self.cfg.get(CONF_PUMP_SWITCH) if (subs[CONF_HAS_BUFFER] or subs[CONF_HAS_FANCOILS]) else None
@@ -989,10 +1065,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         fc_urgent = True
                 else:
                     prev_d = self._eco_fc_demand.get(fc, False)
-                    if hvac_action == "heating" or r_t <= (tgt - 0.3) or (fc_urgent and r_t < (tgt + 0.1)):
-                        dev_demands = True
-                    elif r_t >= (tgt + 0.1):
+                    if r_t >= (tgt + 0.1):
+                        # External room thermometer (or active temp sensor) has priority:
+                        # once target + 0.1°C is reached, do not let a colder internal fancoil
+                        # sensor's hvac_action=="heating" keep the circulation pump running.
                         dev_demands = False
+                    elif hvac_action == "heating" or r_t <= (tgt - 0.3) or fc_urgent:
+                        dev_demands = True
                     else:
                         dev_demands = prev_d
                     if r_t <= (tgt - 0.6):
@@ -1357,6 +1436,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         desired_room_targets: dict[str, float],
         frost_info: dict[str, dict[str, Any]],
         now: float,
+        boost_active: bool = False,
+        now_ts: float | None = None,
     ) -> None:
         if not self.cfg.get(CONF_DYNAMIC_AC_CALIBRATION, False):
             if self._dynamic_offsets:
@@ -1374,6 +1455,20 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         interval_sec = max(60.0, min(3600.0, interval_min * 60.0))
 
         for ac in acs:
+            ac_room = self.schedule.get_room_for_device(ac)
+            ac_in_boost = bool(
+                boost_active
+                or (
+                    ac_room is not None
+                    and now_ts is not None
+                    and self.get_room_boost(ac_room["id"], now_ts) is not None
+                )
+            )
+            if ac_in_boost:
+                # Pause dynamic calibration during global or room Boost so temporary
+                # Boost setpoint jumps never wind up persistent AC offsets
+                self._dynamic_calib_ts.pop(ac, None)
+                continue
             st = self.hass.states.get(ac)
             if not st or st.state != "heat":
                 # Reset sampling timer whenever AC is not actively heating
@@ -1629,16 +1724,35 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         prev_key = self._last_applied_key.get(entity_id)
         last_cmd = self._last_commanded.get(entity_id)
-        # Self-healing OFF enforcement & unacknowledged command retry:
+        raw_pre_t = state.attributes.get("temperature")
+        try:
+            pre_temp = float(raw_pre_t) if raw_pre_t is not None else None
+        except (TypeError, ValueError):
+            pre_temp = None
+
+        # Self-healing OFF enforcement & unacknowledged mode/temperature command retry:
         # NEVER skip turning OFF a device that is still physically ON (e.g. dropped AUX cloud packet),
-        # and retry if a previous command was never acknowledged by the device state.
+        # and retry if a previous mode or temperature command was never acknowledged by device state.
         stuck_on_off_mismatch = desired_mode == "off" and state.state != "off"
         unacked_mode_mismatch = (
             last_cmd is not None
             and not last_cmd.get("ack", True)
             and state.state != desired_mode
         )
-        if not force and prev_key == command_key and not stuck_on_off_mismatch and not unacked_mode_mismatch:
+        unacked_temp_mismatch = (
+            desired_mode != "off"
+            and desired_temp is not None
+            and last_cmd is not None
+            and not last_cmd.get("temp_ack", True)
+            and (pre_temp is None or abs(pre_temp - desired_temp) >= 0.1)
+        )
+        if (
+            not force
+            and prev_key == command_key
+            and not stuck_on_off_mismatch
+            and not unacked_mode_mismatch
+            and not unacked_temp_mismatch
+        ):
             return False
 
         if self.dry_run:
@@ -1660,8 +1774,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 )
                 turned_on = True
             if desired_temp is not None:
-                cur_temp = state.attributes.get("temperature")
-                if cur_temp is None or abs(float(cur_temp) - desired_temp) >= 0.1:
+                if pre_temp is None or abs(pre_temp - desired_temp) >= 0.1:
                     await self.hass.services.async_call(
                         "climate",
                         "set_temperature",
@@ -1670,12 +1783,24 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         post_state = self.hass.states.get(entity_id)
         post_ack = post_state is not None and post_state.state == desired_mode
+        if desired_mode == "off" or desired_temp is None:
+            post_temp_ack = True
+        else:
+            raw_post_t = post_state.attributes.get("temperature") if post_state else None
+            try:
+                post_t = float(raw_post_t) if raw_post_t is not None else None
+            except (TypeError, ValueError):
+                post_t = None
+            post_temp_ack = post_t is not None and abs(post_t - desired_temp) < 0.2
+
         self._last_applied_key[entity_id] = command_key
         self._last_commanded[entity_id] = {
             "mode": desired_mode,
             "temp": desired_temp if desired_mode != "off" else None,
+            "prev_temp": pre_temp if desired_mode != "off" else None,
             "ts": time.monotonic(),
             "ack": post_ack,
+            "temp_ack": post_temp_ack,
         }
         return turned_on
 
@@ -2155,6 +2280,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             if cur_mode == last_cmd["mode"]:
                 last_cmd["ack"] = True
+            if (
+                last_cmd.get("temp") is None
+                or (cur_temp is not None and abs(cur_temp - last_cmd["temp"]) < 0.2)
+            ):
+                last_cmd["temp_ack"] = True
 
             mode_changed = cur_mode != last_cmd["mode"]
             # If our last mode command (e.g. OFF to a cloud AC) was NEVER acknowledged yet,
@@ -2171,6 +2301,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and last_cmd["temp"] is not None
                 and abs(cur_temp - last_cmd["temp"]) >= 0.4
             )
+            # Similarly, if our last set_temperature command was NEVER acknowledged yet and the
+            # device is still reporting its stale pre-command setpoint, retry instead of creating
+            # a phantom 120-min manual override (a genuinely new user setpoint still registers!).
+            if temp_changed and not last_cmd.get("temp_ack", True):
+                prev_t = last_cmd.get("prev_temp")
+                if prev_t is None or abs(cur_temp - prev_t) < 0.2:
+                    self._last_applied_key.pop(dev_id, None)
+                    continue
 
             if mode_changed or temp_changed:
                 room_temp_target = self._to_room_target(dev_id, cur_temp) if cur_temp is not None else None
@@ -2202,7 +2340,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     "min": int(round(override_sec / 60)),
                 })
 
-                self._last_commanded[dev_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now, "ack": True}
+                self._last_commanded[dev_id] = {"mode": cur_mode, "temp": cur_temp, "prev_temp": cur_temp, "ts": now, "ack": True, "temp_ack": True}
                 if (
                     self._away_active
                     and dev_id in acs
@@ -4178,7 +4316,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         if room_target_used is not None and room["id"] not in room_active_targets:
                             room_active_targets[room["id"]] = room_target_used
 
-            self._update_dynamic_ac_calibration(acs, desired_ac_room_targets, frost_info, now)
+            self._update_dynamic_ac_calibration(
+                acs, desired_ac_room_targets, frost_info, now,
+                boost_active=boost_active, now_ts=now_ts,
+            )
 
             if self._buffer_overheat:
                 self.current_mode = MODE_BUFFER_OVERHEAT

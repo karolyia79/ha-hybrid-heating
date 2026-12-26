@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.8) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v1.9.9) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -35,6 +35,9 @@ class HybridHeatingPanel extends HTMLElement {
     this._showPauseModal = false;
     this._showReleaseModal = false;
     this._docDownloading = "";
+    this._showRestoreModal = false;
+    this._restoreState = null;
+    this._restoringBackup = false;
     this._pauseRestoreLegacy = true;
     this._toast = "";
     this._selectedDevice = null;
@@ -120,7 +123,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "1.9.8";
+    return this._data?.version || this._panel?.config?.version || "1.9.9";
   }
 
   _hasActiveInputFocus() {
@@ -181,6 +184,7 @@ class HybridHeatingPanel extends HTMLElement {
         !this._configDirty &&
         !this._showPauseModal &&
         !this._showReleaseModal &&
+        !this._showRestoreModal &&
         !this._hasActiveInputFocus() &&
         this._hass
       ) {
@@ -990,6 +994,21 @@ class HybridHeatingPanel extends HTMLElement {
           color: var(--primary-text-color, #eee); background: transparent; cursor: pointer;
         }
         .doc-btn-link:hover { background: rgba(127, 127, 127, 0.16); }
+        .modal-wide { max-width: 820px; width: 96vw; max-height: 88vh; overflow-y: auto; }
+        .restore-opt {
+          display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+          border-radius: 8px; border: 1px solid var(--divider-color, #333);
+          background: rgba(127, 127, 127, 0.05); margin-bottom: 8px; cursor: pointer;
+        }
+        .restore-opt.disabled { opacity: .45; cursor: not-allowed; }
+        .restore-opt input[type="checkbox"] { margin-top: 3px; width: 16px; height: 16px; flex-shrink: 0; }
+        .restore-opt-title { font-weight: 700; font-size: 13.5px; color: var(--primary-text-color, #eee); }
+        .restore-opt-hint { font-size: 12px; opacity: .78; margin-top: 2px; line-height: 1.4; }
+        .restore-warn { font-size: 12px; color: #ffb74d; margin-top: 4px; font-weight: 600; }
+        .remap-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+        .remap-table th, .remap-table td { border-bottom: 1px solid var(--divider-color, #333); padding: 7px 8px; text-align: left; vertical-align: middle; }
+        .remap-table select { width: 100%; max-width: 320px; }
+        .remap-missing-row { background: rgba(239, 108, 0, 0.08); }
       </style>
 
       <div class="topbar">
@@ -1073,10 +1092,496 @@ class HybridHeatingPanel extends HTMLElement {
 
       ${this._showPauseModal ? this._renderPauseModal(status) : ""}
       ${this._showReleaseModal ? this._renderReleaseModal() : ""}
+      ${this._showRestoreModal ? this._renderRestoreModal() : ""}
       <div class="toast" id="toast-box" style="display:${this._toast ? "block" : "none"}">${esc(this._toast)}</div>
     `;
 
     this._bindEvents();
+  }
+
+  _haEntityExists(entityId) {
+    if (!entityId) return true;
+    return Boolean(this._hass && this._hass.states && this._hass.states[entityId]);
+  }
+
+  _entityLabelFromBackup(entityId, labels) {
+    const saved = labels && labels[entityId];
+    const live = this._hass?.states?.[entityId]?.attributes?.friendly_name;
+    const name = live || saved || "";
+    return name && name !== entityId ? `${name} (${entityId})` : entityId;
+  }
+
+  async _exportFullBackup() {
+    if (!this._hass) return;
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/export_backup",
+        ...(entryId ? { entry_id: entryId } : {}),
+      });
+      const backup = res?.backup;
+      if (!backup) throw new Error("Empty backup payload");
+      const today = new Date().toISOString().slice(0, 10);
+      const fileName = `hybrid-heating-full-backup-v${this._versionTag()}-${today}.json`;
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this._showToast(this.t("backup.toast_exported", { file: fileName }));
+    } catch (err) {
+      this._showToast(this.t("backup.err_invalid_file", { err: err?.message || String(err) }));
+    }
+  }
+
+  async _openFullBackupFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object") throw new Error("Not a JSON object");
+
+      const hasConfig = Boolean(parsed.config && typeof parsed.config === "object");
+      const schedObj = (parsed.schedule && typeof parsed.schedule === "object")
+        ? parsed.schedule
+        : ((parsed.profiles && typeof parsed.profiles === "object") || (parsed.devices && typeof parsed.devices === "object") ? parsed : null);
+      const hasSchedule = Boolean(schedObj);
+      const hasRuntime = Boolean(parsed.runtime && typeof parsed.runtime === "object");
+      if (!hasConfig && !hasSchedule) {
+        throw new Error("Missing config and schedule sections");
+      }
+
+      const labels = (parsed.entity_labels && typeof parsed.entity_labels === "object") ? parsed.entity_labels : {};
+
+      const backupDevices = [];
+      const seenDev = new Set();
+      const addDev = (eid, dtype) => {
+        const s = String(eid || "").trim();
+        if (!s || seenDev.has(s)) return;
+        seenDev.add(s);
+        backupDevices.push({ entity_id: s, type: dtype || "device" });
+      };
+      if (hasConfig) {
+        (parsed.config.fancoil_climates || []).forEach((e) => addDev(e, "fancoil"));
+        (parsed.config.ac_climates || []).forEach((e) => addDev(e, "ac"));
+      }
+      if (hasSchedule) {
+        const profs = (schedObj.profiles && typeof schedObj.profiles === "object")
+          ? schedObj.profiles
+          : { winter: schedObj };
+        Object.values(profs).forEach((prof) => {
+          if (!prof || typeof prof !== "object" || !prof.devices) return;
+          Object.entries(prof.devices).forEach(([eid, dcfg]) => addDev(eid, dcfg?.type || "device"));
+        });
+      }
+
+      const curCfg = this._data?.config || {};
+      const activeTargetSet = new Set([
+        ...(curCfg.fancoil_climates || []),
+        ...(curCfg.ac_climates || []),
+      ]);
+
+      const deviceMapping = {};
+      backupDevices.forEach((d) => {
+        if (activeTargetSet.has(d.entity_id) || this._haEntityExists(d.entity_id)) {
+          deviceMapping[d.entity_id] = d.entity_id;
+        } else {
+          deviceMapping[d.entity_id] = "";
+        }
+      });
+
+      const singleSysKeys = [
+        "buffer_temp_sensor", "return_temp_sensor", "indoor_temp_sensor", "indoor_humidity_sensor",
+        "outdoor_temp_sensor", "pump_switch", "pv_power_sensor", "load_power_sensor",
+        "battery_soc_sensor", "presence_entity", "solar_thermal_flow_sensor", "solar_thermal_return_sensor",
+        "solar_thermal_pump_switch", "solar_thermal_buffer_sensor", "a2w_climate", "a2w_switch",
+        "a2w_flow_sensor", "a2w_return_sensor", "a2w_power_sensor", "a2w_buffer_sensor",
+        "gas_boiler_climate", "gas_boiler_switch", "gas_flow_sensor", "gas_return_sensor", "gas_buffer_sensor",
+      ];
+      let missingSysCount = 0;
+      const entityMapping = {};
+      if (hasConfig) {
+        singleSysKeys.forEach((k) => {
+          const val = parsed.config[k];
+          if (val && !this._haEntityExists(val)) {
+            missingSysCount += 1;
+            entityMapping[val] = "__keep__";
+          }
+        });
+        (parsed.config.legacy_automations || []).forEach((aid) => {
+          if (aid && !this._haEntityExists(aid)) {
+            missingSysCount += 1;
+            entityMapping[aid] = "";
+          }
+        });
+        [...(parsed.config.fancoil_climates || []), ...(parsed.config.ac_climates || [])].forEach((cid) => {
+          if (cid && !this._haEntityExists(cid)) missingSysCount += 1;
+        });
+      }
+
+      const roomsCount = Array.isArray(schedObj?.rooms) ? schedObj.rooms.length : 0;
+      const circuitsCount = Array.isArray(schedObj?.heating_circuits) ? schedObj.heating_circuits.length : 0;
+      const wProf = schedObj?.profiles?.winter || schedObj || {};
+      const templatesCount = Object.keys(wProf.templates || {}).length;
+      const specialsCount = Array.isArray(wProf.special_days) ? wProf.special_days.length : 0;
+      const paramCount = hasConfig ? Object.keys(parsed.config).length : 0;
+
+      this._restoreState = {
+        fileName: file.name,
+        backup: parsed,
+        schedObj,
+        labels,
+        hasConfig,
+        hasSchedule,
+        hasRuntime,
+        isLegacy: !hasConfig && hasSchedule,
+        backupDevices,
+        missingSysCount,
+        counts: {
+          params: paramCount,
+          devices: backupDevices.length,
+          rooms: roomsCount,
+          circuits: circuitsCount,
+          templates: templatesCount,
+          specials: specialsCount,
+        },
+        options: {
+          restore_parameters: hasConfig,
+          restore_subsystems: hasConfig,
+          restore_system_entities: hasConfig && missingSysCount === 0,
+          restore_schedules: hasSchedule,
+          restore_device_settings: hasSchedule,
+          restore_rooms_circuits: hasSchedule && (roomsCount > 0 || circuitsCount > 0),
+          restore_runtime_tuning: hasRuntime,
+        },
+        deviceMapping,
+        entityMapping,
+      };
+      this._showRestoreModal = true;
+      this._render();
+    } catch (err) {
+      this._showToast(this.t("backup.err_invalid_file", { err: err?.message || String(err) }));
+    }
+  }
+
+  _collectMissingAuxEntities(rs) {
+    const items = [];
+    const seen = new Set();
+    const addMissing = (oldId, label, pickerKey, allowKeep) => {
+      const s = String(oldId || "").trim();
+      if (!s || this._haEntityExists(s) || seen.has(s)) return;
+      seen.add(s);
+      if (!(s in rs.entityMapping)) {
+        rs.entityMapping[s] = allowKeep ? "__keep__" : "";
+      }
+      items.push({ oldId: s, label, pickerKey, allowKeep });
+    };
+
+    const opts = rs.options;
+    if (opts.restore_system_entities && rs.hasConfig) {
+      const cfg = rs.backup.config || {};
+      const fieldPickers = [
+        ["buffer_temp_sensor", "available_temp_sensors"],
+        ["return_temp_sensor", "available_temp_sensors"],
+        ["indoor_temp_sensor", "available_temp_sensors"],
+        ["indoor_humidity_sensor", "available_humidity_sensors"],
+        ["outdoor_temp_sensor", "available_outdoor_entities"],
+        ["pump_switch", "available_switch_entities"],
+        ["pv_power_sensor", "available_power_sensors"],
+        ["load_power_sensor", "available_power_sensors"],
+        ["battery_soc_sensor", "available_battery_sensors"],
+        ["presence_entity", "available_presence_entities"],
+        ["solar_thermal_flow_sensor", "available_temp_sensors"],
+        ["solar_thermal_return_sensor", "available_temp_sensors"],
+        ["solar_thermal_pump_switch", "available_switch_entities"],
+        ["solar_thermal_buffer_sensor", "available_temp_sensors"],
+        ["a2w_climate", "available_climate_entities"],
+        ["a2w_switch", "available_switch_entities"],
+        ["a2w_flow_sensor", "available_temp_sensors"],
+        ["a2w_return_sensor", "available_temp_sensors"],
+        ["a2w_power_sensor", "available_power_sensors"],
+        ["a2w_buffer_sensor", "available_temp_sensors"],
+        ["gas_boiler_climate", "available_climate_entities"],
+        ["gas_boiler_switch", "available_switch_entities"],
+        ["gas_flow_sensor", "available_temp_sensors"],
+        ["gas_return_sensor", "available_temp_sensors"],
+        ["gas_buffer_sensor", "available_temp_sensors"],
+      ];
+      fieldPickers.forEach(([k, pk]) => {
+        if (cfg[k]) addMissing(cfg[k], this.t(`settings.${k}`), pk, true);
+      });
+      (cfg.legacy_automations || []).forEach((aid) => {
+        addMissing(aid, this.t("backup.field_legacy_auto"), "available_automations", false);
+      });
+    }
+
+    if (opts.restore_device_settings && rs.schedObj) {
+      const profs = (rs.schedObj.profiles && typeof rs.schedObj.profiles === "object")
+        ? rs.schedObj.profiles
+        : { winter: rs.schedObj };
+      Object.values(profs).forEach((prof) => {
+        Object.entries(prof?.devices || {}).forEach(([devId, dcfg]) => {
+          if (!dcfg || typeof dcfg !== "object") return;
+          const dName = rs.labels[devId] || devId;
+          if (dcfg.room_temp_sensor) {
+            addMissing(dcfg.room_temp_sensor, this.t("backup.field_room_temp", { name: dName }), "available_temp_sensors", false);
+          }
+          (dcfg.window_sensors || []).forEach((ws) => {
+            addMissing(ws, this.t("backup.field_window", { name: dName }), "available_window_sensors", false);
+          });
+          (dcfg.mirror_thermostats || []).forEach((mt) => {
+            addMissing(mt, this.t("backup.field_mirror", { name: dName }), "available_climate_entities", false);
+          });
+        });
+      });
+    }
+
+    if (opts.restore_rooms_circuits && rs.schedObj) {
+      (rs.schedObj.rooms || []).forEach((rm) => {
+        const rName = rm.name || rm.id || "Room";
+        if (rm.room_temp_sensor) {
+          addMissing(rm.room_temp_sensor, this.t("backup.field_room_temp", { name: rName }), "available_temp_sensors", false);
+        }
+        if (rm.room_humidity_sensor) {
+          addMissing(rm.room_humidity_sensor, this.t("backup.field_room_hum", { name: rName }), "available_humidity_sensors", false);
+        }
+        [...(rm.hybrid_mirror_thermostats || []), ...(rm.wall_thermostats || [])].forEach((mt) => {
+          addMissing(mt, this.t("backup.field_mirror", { name: rName }), "available_climate_entities", false);
+        });
+      });
+      (rs.schedObj.heating_circuits || []).forEach((circ) => {
+        const cName = circ.name || circ.id || "Circuit";
+        if (circ.control_entity) {
+          addMissing(circ.control_entity, this.t("backup.field_circuit_ctrl", { name: cName }), "available_circuit_control_entities", false);
+        }
+        if (circ.return_temp_sensor) {
+          addMissing(circ.return_temp_sensor, this.t("backup.field_circuit_ret", { name: cName }), "available_temp_sensors", false);
+        }
+      });
+    }
+
+    return items;
+  }
+
+  async _applyFullRestore() {
+    const rs = this._restoreState;
+    if (!this._hass || !rs) return;
+    const anySelected = Object.values(rs.options).some(Boolean);
+    if (!anySelected) {
+      this._showToast(this.t("backup.err_no_section"));
+      return;
+    }
+
+    this._restoringBackup = true;
+    this._render();
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/restore_backup",
+        ...(entryId ? { entry_id: entryId } : {}),
+        backup: rs.backup,
+        options: rs.options,
+        device_mapping: rs.deviceMapping,
+        entity_mapping: rs.entityMapping,
+      });
+      this._showRestoreModal = false;
+      this._restoreState = null;
+      this._configDirty = false;
+      this._dirty = false;
+      const sectionsCnt = (res?.restored_sections || []).length;
+      const remappedCnt = (res?.remapped_devices || 0) + (res?.remapped_entities || 0);
+      this._showToast(this.t("backup.toast_restored", { sections: sectionsCnt, remapped: remappedCnt }));
+      const delayMs = res?.reloaded ? 1400 : 300;
+      window.setTimeout(() => this._loadState(true, true), delayMs);
+    } catch (err) {
+      this._showToast(this.t("backup.err_invalid_file", { err: err?.message || String(err) }));
+    } finally {
+      this._restoringBackup = false;
+      this._render();
+    }
+  }
+
+  _renderRestoreModal() {
+    const rs = this._restoreState;
+    if (!rs) return "";
+    const opts = rs.options;
+    const curCfg = this._data?.config || {};
+    const activeFcs = curCfg.fancoil_climates || [];
+    const activeAcs = curCfg.ac_climates || [];
+    const activeAll = [...activeFcs, ...activeAcs];
+    const activeSet = new Set(activeAll);
+    const allClimates = this._data?.available_climate_entities || [];
+
+    const needDeviceMapping = rs.backupDevices.length > 0 && (
+      opts.restore_schedules || opts.restore_device_settings || opts.restore_rooms_circuits ||
+      opts.restore_runtime_tuning || opts.restore_system_entities
+    );
+    const isDevicePresent = (eid) => opts.restore_system_entities
+      ? this._haEntityExists(eid)
+      : activeSet.has(eid);
+    const missingDevCount = rs.backupDevices.filter((d) => !isDevicePresent(d.entity_id)).length;
+
+    const missingAuxItems = this._collectMissingAuxEntities(rs);
+    const ecoInfo = rs.backup?.runtime?.pump_eco || {};
+    const expDate = rs.backup?.exported_at ? String(rs.backup.exported_at).replace("T", " ").slice(0, 19) : "—";
+    const anyChecked = Object.values(opts).some(Boolean);
+
+    const optRow = (key, enabled, title, hint, extraWarn = "") => `
+      <label class="restore-opt ${enabled ? "" : "disabled"}">
+        <input type="checkbox" data-restore-opt="${key}" ${opts[key] && enabled ? "checked" : ""} ${enabled ? "" : "disabled"}>
+        <div>
+          <div class="restore-opt-title">${esc(title)}</div>
+          <div class="restore-opt-hint">${esc(hint)}</div>
+          ${extraWarn ? `<div class="restore-warn">${esc(extraWarn)}</div>` : ""}
+        </div>
+      </label>
+    `;
+
+    return `
+      <div class="modal-backdrop" id="restore-modal-bg">
+        <div class="modal modal-wide">
+          <h2 style="margin-top:0">${esc(this.t("backup.modal_title"))}</h2>
+          <div class="stat" style="margin-bottom:12px">
+            <div style="font-weight:700;font-size:13px">${esc(this.t("backup.meta_summary", {
+              file: rs.fileName,
+              ver: rs.backup?.app_version || "?",
+              date: expDate,
+            }))}</div>
+            <div style="font-size:12px;opacity:.82;margin-top:4px">${esc(this.t("backup.meta_counts", rs.counts))}</div>
+            ${rs.isLegacy ? `<div class="restore-warn" style="margin-top:6px">${esc(this.t("backup.legacy_notice"))}</div>` : ""}
+          </div>
+
+          <h3 style="margin:12px 0 8px 0">${esc(this.t("backup.step_sections"))}</h3>
+          ${optRow("restore_parameters", rs.hasConfig, this.t("backup.opt_parameters"), this.t("backup.opt_parameters_hint"))}
+          ${optRow("restore_subsystems", rs.hasConfig, this.t("backup.opt_subsystems"), this.t("backup.opt_subsystems_hint"))}
+          ${optRow(
+            "restore_system_entities",
+            rs.hasConfig,
+            this.t("backup.opt_system_entities"),
+            this.t("backup.opt_system_entities_hint"),
+            rs.missingSysCount > 0 ? this.t("backup.opt_system_entities_missing", { count: rs.missingSysCount }) : ""
+          )}
+          ${optRow("restore_schedules", rs.hasSchedule, this.t("backup.opt_schedules"), this.t("backup.opt_schedules_hint"))}
+          ${optRow("restore_device_settings", rs.hasSchedule, this.t("backup.opt_device_settings"), this.t("backup.opt_device_settings_hint"))}
+          ${optRow("restore_rooms_circuits", rs.hasSchedule && (rs.counts.rooms > 0 || rs.counts.circuits > 0), this.t("backup.opt_rooms_circuits"), this.t("backup.opt_rooms_circuits_hint"))}
+          ${optRow(
+            "restore_runtime_tuning",
+            rs.hasRuntime,
+            this.t("backup.opt_runtime_tuning"),
+            this.t("backup.opt_runtime_tuning_hint", {
+              samples: ecoInfo.learned_samples ?? 0,
+              k: ecoInfo.k_factor ?? "—",
+            })
+          )}
+
+          ${needDeviceMapping ? `
+            <h3 style="margin:16px 0 6px 0">${esc(this.t("backup.step_devices"))}</h3>
+            <p style="font-size:12.5px;opacity:.82;margin:0 0 8px 0">${esc(this.t("backup.step_devices_hint"))}</p>
+            <div style="font-size:12.5px;font-weight:600;margin-bottom:6px;color:${missingDevCount > 0 ? "#ffb74d" : "#81c784"}">
+              ${esc(missingDevCount > 0
+                ? this.t("backup.devices_some_missing", { total: rs.backupDevices.length, missing: missingDevCount })
+                : this.t("backup.devices_all_ok", { total: rs.backupDevices.length }))}
+            </div>
+            <div style="overflow-x:auto">
+              <table class="remap-table">
+                <thead>
+                  <tr>
+                    <th>${esc(this.t("backup.col_backup_dev"))}</th>
+                    <th>${esc(this.t("backup.col_status"))}</th>
+                    <th>${esc(this.t("backup.col_target_dev"))}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rs.backupDevices.map((d) => {
+                    const present = isDevicePresent(d.entity_id);
+                    const curVal = (d.entity_id in rs.deviceMapping) ? rs.deviceMapping[d.entity_id] : (present ? d.entity_id : "");
+                    const effectiveVal = (!opts.restore_system_entities && curVal && !activeSet.has(curVal)) ? "" : curVal;
+                    if (effectiveVal !== rs.deviceMapping[d.entity_id]) {
+                      rs.deviceMapping[d.entity_id] = effectiveVal;
+                    }
+                    const otherClimates = opts.restore_system_entities
+                      ? allClimates.filter((c) => !activeSet.has(c.entity_id))
+                      : [];
+                    return `
+                      <tr class="${present ? "" : "remap-missing-row"}">
+                        <td>
+                          <div style="font-weight:600">${esc(this._entityLabelFromBackup(d.entity_id, rs.labels))}</div>
+                          <span class="badge badge-muted" style="font-size:10.5px;margin-top:2px">${esc(d.type === "ac" ? "AC / Klíma" : "Fancoil / Vizes")}</span>
+                        </td>
+                        <td>
+                          <span class="badge ${present ? "badge-ok" : "badge-warn"}">${esc(this.t(present ? "backup.status_ok" : "backup.status_missing"))}</span>
+                        </td>
+                        <td>
+                          <select data-restore-dev-map="${esc(d.entity_id)}">
+                            <option value="" ${effectiveVal === "" ? "selected" : ""}>${esc(this.t("backup.opt_skip_device"))}</option>
+                            <optgroup label="${esc(this.t("backup.grp_active_devices"))}">
+                              ${activeAll.map((tid) => {
+                                const fn = this._hass?.states?.[tid]?.attributes?.friendly_name;
+                                const lbl = fn && fn !== tid ? `${fn} (${tid})` : tid;
+                                return `<option value="${esc(tid)}" ${effectiveVal === tid ? "selected" : ""}>${esc(lbl)}</option>`;
+                              }).join("")}
+                            </optgroup>
+                            ${otherClimates.length ? `
+                              <optgroup label="${esc(this.t("backup.grp_all_climates"))}">
+                                ${otherClimates.map((c) => `<option value="${esc(c.entity_id)}" ${effectiveVal === c.entity_id ? "selected" : ""}>${esc(c.name)} (${esc(c.entity_id)})</option>`).join("")}
+                              </optgroup>
+                            ` : ""}
+                          </select>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+
+          ${missingAuxItems.length > 0 ? `
+            <h3 style="margin:16px 0 6px 0;color:#ffb74d">${esc(this.t("backup.step_missing_entities", { count: missingAuxItems.length }))}</h3>
+            <p style="font-size:12.5px;opacity:.82;margin:0 0 8px 0">${esc(this.t("backup.step_missing_entities_hint"))}</p>
+            <div style="overflow-x:auto">
+              <table class="remap-table">
+                <thead>
+                  <tr>
+                    <th>${esc(this.t("backup.col_field"))}</th>
+                    <th>${esc(this.t("backup.col_old_entity"))}</th>
+                    <th>${esc(this.t("backup.col_new_entity"))}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${missingAuxItems.map((it) => {
+                    const choices = this._data?.[it.pickerKey] || [];
+                    const selVal = rs.entityMapping[it.oldId] ?? (it.allowKeep ? "__keep__" : "");
+                    return `
+                      <tr class="remap-missing-row">
+                        <td style="font-weight:600">${esc(it.label)}</td>
+                        <td>${esc(this._entityLabelFromBackup(it.oldId, rs.labels))}</td>
+                        <td>
+                          <select data-restore-ent-map="${esc(it.oldId)}">
+                            ${it.allowKeep ? `<option value="__keep__" ${selVal === "__keep__" ? "selected" : ""}>${esc(this.t("backup.opt_keep_current"))}</option>` : ""}
+                            <option value="" ${selVal === "" ? "selected" : ""}>${esc(this.t("backup.opt_clear_skip"))}</option>
+                            ${choices.map((c) => `<option value="${esc(c.entity_id)}" ${selVal === c.entity_id ? "selected" : ""}>${esc(c.name)} (${esc(c.entity_id)})</option>`).join("")}
+                          </select>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : (opts.restore_system_entities ? `<p style="font-size:12.5px;color:#81c784;margin:12px 0 0 0">${esc(this.t("backup.all_sys_entities_ok"))}</p>` : "")}
+
+          <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px">
+            <button type="button" class="btn" id="btn-cancel-restore" ${this._restoringBackup ? "disabled" : ""}>${esc(this.t("buttons.cancel"))}</button>
+            <button type="button" class="btn btn-ok" id="btn-apply-restore" ${(!anyChecked || this._restoringBackup) ? "disabled" : ""}>
+              ${esc(this.t(this._restoringBackup ? "backup.btn_restoring" : "backup.btn_apply_restore"))}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   _renderReleaseModal() {
@@ -2620,6 +3125,19 @@ class HybridHeatingPanel extends HTMLElement {
 
     return `
       ${this._renderModeBar()}
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div style="flex:1;min-width:260px">
+            <h2 style="margin:0 0 6px 0">${esc(this.t("backup.card_title"))}</h2>
+            <p style="font-size:13px;opacity:.85;margin:0">${esc(this.t("backup.card_desc"))}</p>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" id="btn-export-full-backup">⬇ ${esc(this.t("backup.btn_export_full"))}</button>
+            <button type="button" class="btn btn-ok" id="btn-import-full-backup">⬆ ${esc(this.t("backup.btn_import_full"))}</button>
+            <input type="file" id="inp-import-full-backup" accept=".json,application/json" hidden>
+          </div>
+        </div>
+      </div>
       ${this._renderCollapsibleCard("cfg_subsystems", this.t("settings.subsystems_title"), subsystemsBody, { defaultOpen: true })}
       ${this._renderCollapsibleCard("cfg_entities", this.t("settings.entities_title"), entitiesBody, { defaultOpen: true })}
       ${this._renderCollapsibleCard("cfg_general", this.t("settings.params_general_title"), generalBody, { defaultOpen: true })}
@@ -2760,6 +3278,45 @@ class HybridHeatingPanel extends HTMLElement {
 
     on("#btn-version-info", "click", () => { this._showReleaseModal = true; this._render(); });
     on("#btn-close-release", "click", () => { this._showReleaseModal = false; this._render(); });
+    on("#btn-export-full-backup", "click", () => this._exportFullBackup());
+    on("#btn-import-full-backup", "click", () => r.querySelector("#inp-import-full-backup")?.click());
+    on("#inp-import-full-backup", "change", (e) => {
+      this._openFullBackupFile(e.target.files?.[0]);
+      e.target.value = "";
+    });
+    on("#btn-cancel-restore", "click", () => {
+      if (this._restoringBackup) return;
+      this._showRestoreModal = false;
+      this._restoreState = null;
+      this._render();
+    });
+    on("#restore-modal-bg", "click", (e) => {
+      if (e.target.id === "restore-modal-bg" && !this._restoringBackup) {
+        this._showRestoreModal = false;
+        this._restoreState = null;
+        this._render();
+      }
+    });
+    on("#btn-apply-restore", "click", () => this._applyFullRestore());
+    r.querySelectorAll("[data-restore-opt]").forEach((cb) =>
+      cb.addEventListener("change", (e) => {
+        if (!this._restoreState) return;
+        this._restoreState.options[cb.dataset.restoreOpt] = e.target.checked;
+        this._render();
+      })
+    );
+    r.querySelectorAll("[data-restore-dev-map]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        if (!this._restoreState) return;
+        this._restoreState.deviceMapping[sel.dataset.restoreDevMap] = e.target.value;
+      })
+    );
+    r.querySelectorAll("[data-restore-ent-map]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        if (!this._restoreState) return;
+        this._restoreState.entityMapping[sel.dataset.restoreEntMap] = e.target.value;
+      })
+    );
     on("#release-modal-bg", "click", (e) => {
       if (e.target.id === "release-modal-bg") { this._showReleaseModal = false; this._render(); }
     });

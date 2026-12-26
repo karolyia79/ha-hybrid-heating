@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 
 import voluptuous as vol
@@ -30,6 +31,8 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_card_state)
     websocket_api.async_register_command(hass, ws_save_schedule)
     websocket_api.async_register_command(hass, ws_save_config)
+    websocket_api.async_register_command(hass, ws_export_backup)
+    websocket_api.async_register_command(hass, ws_restore_backup)
     websocket_api.async_register_command(hass, ws_action)
     domain_data["ws_registered"] = True
 
@@ -361,6 +364,462 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
 
     hass.config_entries.async_update_entry(entry, options=updated)
     connection.send_result(msg["id"], {"ok": True, "config": updated})
+
+
+
+
+BACKUP_SUBSYSTEM_KEYS = frozenset({
+    CONF_HAS_BUFFER,
+    CONF_HAS_FANCOILS,
+    CONF_HAS_ACS,
+    CONF_HAS_PV,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR_THERMAL,
+    CONF_HAS_A2W,
+    CONF_HAS_GAS,
+})
+
+BACKUP_SINGLE_ENTITY_KEYS = frozenset({
+    CONF_BUFFER_TEMP,
+    CONF_RETURN_TEMP,
+    CONF_INDOOR_TEMP,
+    CONF_INDOOR_HUMIDITY,
+    CONF_OUTDOOR_TEMP,
+    CONF_PUMP_SWITCH,
+    CONF_PV_POWER,
+    CONF_LOAD_POWER,
+    CONF_BATTERY_SOC,
+    CONF_PRESENCE_ENTITY,
+    CONF_SOLAR_THERMAL_FLOW,
+    CONF_SOLAR_THERMAL_RETURN,
+    CONF_SOLAR_THERMAL_PUMP,
+    CONF_SOLAR_THERMAL_BUFFER,
+    CONF_A2W_CLIMATE,
+    CONF_A2W_SWITCH,
+    CONF_A2W_FLOW,
+    CONF_A2W_RETURN,
+    CONF_A2W_POWER,
+    CONF_A2W_BUFFER,
+    CONF_GAS_CLIMATE,
+    CONF_GAS_SWITCH,
+    CONF_GAS_FLOW,
+    CONF_GAS_RETURN,
+    CONF_GAS_BUFFER,
+})
+
+BACKUP_LIST_ENTITY_KEYS = frozenset({
+    CONF_FANCOILS,
+    CONF_ACS,
+    CONF_LEGACY_AUTOMATIONS,
+})
+
+BACKUP_ALL_ENTITY_AND_SUB_KEYS = BACKUP_SUBSYSTEM_KEYS | BACKUP_SINGLE_ENTITY_KEYS | BACKUP_LIST_ENTITY_KEYS
+
+DEVICE_SETTING_KEYS = (
+    "enabled",
+    "priority",
+    "temp_offset",
+    "hysteresis_on",
+    "hysteresis_off",
+    "can_cool",
+    "room_temp_sensor",
+    "window_sensors",
+    "mirror_thermostats",
+)
+
+
+def _collect_backup_entity_labels(hass: HomeAssistant, cfg: dict, sched: dict, runtime: dict) -> dict[str, str]:
+    """Captures friendly_name for every entity referenced in a backup for easy future remapping."""
+    eids: set[str] = set()
+    for k in BACKUP_SINGLE_ENTITY_KEYS:
+        v = cfg.get(k)
+        if isinstance(v, str) and v.strip():
+            eids.add(v.strip())
+    for k in BACKUP_LIST_ENTITY_KEYS:
+        v = cfg.get(k)
+        if isinstance(v, list):
+            for x in v:
+                if isinstance(x, str) and x.strip():
+                    eids.add(x.strip())
+
+    profiles = sched.get("profiles") if isinstance(sched.get("profiles"), dict) else {}
+    for prof in profiles.values():
+        if not isinstance(prof, dict):
+            continue
+        devs = prof.get("devices") if isinstance(prof.get("devices"), dict) else {}
+        for dev_id, dev_cfg in devs.items():
+            eids.add(str(dev_id))
+            if isinstance(dev_cfg, dict):
+                rts = dev_cfg.get("room_temp_sensor")
+                if isinstance(rts, str) and rts.strip():
+                    eids.add(rts.strip())
+                for lst_k in ("window_sensors", "mirror_thermostats"):
+                    for x in dev_cfg.get(lst_k) or []:
+                        if isinstance(x, str) and x.strip():
+                            eids.add(x.strip())
+
+    for rm in sched.get("rooms") or []:
+        if not isinstance(rm, dict):
+            continue
+        for k in ("room_temp_sensor", "room_humidity_sensor"):
+            v = rm.get(k)
+            if isinstance(v, str) and v.strip():
+                eids.add(v.strip())
+        for lst_k in ("devices", "hybrid_mirror_thermostats", "wall_thermostats"):
+            for x in rm.get(lst_k) or []:
+                if isinstance(x, str) and x.strip():
+                    eids.add(x.strip())
+
+    for circ in sched.get("heating_circuits") or []:
+        if not isinstance(circ, dict):
+            continue
+        for k in ("control_entity", "return_temp_sensor"):
+            v = circ.get(k)
+            if isinstance(v, str) and v.strip():
+                eids.add(v.strip())
+        for x in circ.get("devices") or []:
+            if isinstance(x, str) and x.strip():
+                eids.add(x.strip())
+
+    for eid in (runtime.get("dynamic_offsets") or {}).keys():
+        if isinstance(eid, str) and eid.strip():
+            eids.add(eid.strip())
+
+    labels: dict[str, str] = {}
+    for eid in sorted(eids):
+        st = hass.states.get(eid)
+        if st is not None:
+            labels[eid] = str(st.attributes.get("friendly_name") or eid)
+    return labels
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/export_backup",
+    vol.Optional("entry_id"): str,
+})
+@callback
+def ws_export_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Exports a complete, portable configuration + schedule + runtime backup."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+
+    from homeassistant.util import dt as dt_util
+
+    cfg_out = {**coord.cfg, **infer_subsystems(coord.cfg)}
+    sched_out = coord.schedule.get_snapshot()
+    runtime_out = coord.export_runtime_backup()
+    labels = _collect_backup_entity_labels(hass, cfg_out, sched_out, runtime_out)
+
+    backup = {
+        "format": "hybrid_heating_full_backup",
+        "schema_version": 1,
+        "app_version": VERSION,
+        "exported_at": dt_util.now().isoformat(),
+        "config": cfg_out,
+        "schedule": sched_out,
+        "runtime": runtime_out,
+        "entity_labels": labels,
+    }
+    connection.send_result(msg["id"], {"backup": backup})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/restore_backup",
+    vol.Optional("entry_id"): str,
+    vol.Required("backup"): dict,
+    vol.Required("options"): dict,
+    vol.Optional("device_mapping"): dict,
+    vol.Optional("entity_mapping"): dict,
+})
+@websocket_api.async_response
+async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Selectively restores config parameters, subsystems, entities, schedules, rooms, circuits & runtime with entity remapping."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+
+    entry = hass.config_entries.async_get_entry(coord.entry_id)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "ConfigEntry not found")
+        return
+
+    raw_backup = msg["backup"]
+    opts = msg.get("options") or {}
+    restore_parameters = bool(opts.get("restore_parameters", False))
+    restore_subsystems = bool(opts.get("restore_subsystems", False))
+    restore_system_entities = bool(opts.get("restore_system_entities", False))
+    restore_schedules = bool(opts.get("restore_schedules", False))
+    restore_device_settings = bool(opts.get("restore_device_settings", False))
+    restore_rooms_circuits = bool(opts.get("restore_rooms_circuits", False))
+    restore_runtime_tuning = bool(opts.get("restore_runtime_tuning", False))
+
+    raw_dmap = msg.get("device_mapping") if isinstance(msg.get("device_mapping"), dict) else {}
+    device_mapping: dict[str, str] = {str(k).strip(): str(v or "").strip() for k, v in raw_dmap.items() if str(k).strip()}
+
+    raw_emap = msg.get("entity_mapping") if isinstance(msg.get("entity_mapping"), dict) else {}
+    entity_mapping: dict[str, str] = {str(k).strip(): str(v or "").strip() for k, v in raw_emap.items() if str(k).strip()}
+
+    backup_cfg = raw_backup.get("config") if isinstance(raw_backup.get("config"), dict) else None
+    backup_runtime = raw_backup.get("runtime") if isinstance(raw_backup.get("runtime"), dict) else None
+    if isinstance(raw_backup.get("schedule"), dict):
+        backup_sched = raw_backup["schedule"]
+    elif isinstance(raw_backup.get("profiles"), dict) or isinstance(raw_backup.get("devices"), dict):
+        # Backward compatibility: legacy schedule-only backup JSON
+        backup_sched = raw_backup
+    else:
+        backup_sched = None
+
+    def _resolve_device(old_id: str) -> str | None:
+        s = str(old_id or "").strip()
+        if not s:
+            return None
+        if s in device_mapping:
+            mapped = device_mapping[s]
+            return mapped if mapped else None
+        return s
+
+    def _resolve_aux_entity(old_id: str | None, current_val: str | None = None) -> str | None:
+        s = str(old_id or "").strip()
+        if not s:
+            return None
+        if s in entity_mapping:
+            mapped = entity_mapping[s]
+            if mapped == "__keep__":
+                return current_val
+            return mapped if mapped else None
+        return s
+
+    def _resolve_aux_list(old_list: list | None) -> list[str]:
+        if not isinstance(old_list, list):
+            return []
+        res: list[str] = []
+        for item in old_list:
+            resolved = _resolve_aux_entity(str(item))
+            if resolved and resolved not in res:
+                res.append(resolved)
+        return res
+
+    restored_sections: list[str] = []
+    remapped_devices = sum(1 for k, v in device_mapping.items() if v and v != k)
+    remapped_entities = sum(1 for k, v in entity_mapping.items() if v and v not in (k, "__keep__"))
+
+    # 1) Build updated ConfigEntry options (if any config category selected)
+    current_cfg = {**entry.data, **entry.options}
+    cfg_patch: dict = {}
+    config_changed = False
+
+    if backup_cfg is not None:
+        if restore_subsystems:
+            for k in BACKUP_SUBSYSTEM_KEYS:
+                if k in backup_cfg:
+                    cfg_patch[k] = bool(backup_cfg[k])
+            restored_sections.append("subsystems")
+
+        if restore_parameters:
+            for k, v in backup_cfg.items():
+                if k not in BACKUP_ALL_ENTITY_AND_SUB_KEYS:
+                    cfg_patch[k] = copy.deepcopy(v)
+            restored_sections.append("parameters")
+
+        if restore_system_entities:
+            for k in BACKUP_SINGLE_ENTITY_KEYS:
+                if k in backup_cfg:
+                    cfg_patch[k] = _resolve_aux_entity(backup_cfg.get(k), current_cfg.get(k))
+            for k in (CONF_FANCOILS, CONF_ACS):
+                if k in backup_cfg and isinstance(backup_cfg[k], list):
+                    mapped_devs: list[str] = []
+                    for dev_id in backup_cfg[k]:
+                        rdev = _resolve_device(str(dev_id))
+                        if rdev and rdev not in mapped_devs:
+                            mapped_devs.append(rdev)
+                    cfg_patch[k] = mapped_devs
+            if CONF_LEGACY_AUTOMATIONS in backup_cfg and isinstance(backup_cfg[CONF_LEGACY_AUTOMATIONS], list):
+                cfg_patch[CONF_LEGACY_AUTOMATIONS] = _resolve_aux_list(backup_cfg[CONF_LEGACY_AUTOMATIONS])
+            restored_sections.append("system_entities")
+
+    updated_cfg = dict(current_cfg)
+    if cfg_patch:
+        updated_cfg, err = _sanitize_config_payload(current_cfg, cfg_patch)
+        if err:
+            connection.send_error(msg["id"], "invalid_config", err)
+            return
+        config_changed = True
+
+    # Determine effective fancoil/AC lists BEFORE saving schedule so _normalize() preserves remapped/restored devices!
+    target_fancoils = list(updated_cfg.get(CONF_FANCOILS, coord.schedule.fancoils))
+    target_acs = list(updated_cfg.get(CONF_ACS, coord.schedule.acs))
+    valid_target_devices = set(target_fancoils) | set(target_acs)
+
+    # 2) Build merged schedule snapshot
+    schedule_changed = False
+    old_room_sig = [(r["id"], r["name"]) for r in coord.schedule.get_rooms()]
+    merged_sched = coord.schedule.get_snapshot()
+
+    if backup_sched is not None and (restore_schedules or restore_device_settings or restore_rooms_circuits):
+        backup_profiles = backup_sched.get("profiles")
+        if not isinstance(backup_profiles, dict):
+            # Legacy flat schedule format
+            backup_profiles = {
+                SEASON_WINTER: backup_sched,
+                SEASON_SUMMER: backup_sched,
+            }
+
+        if restore_schedules:
+            if backup_sched.get("active_season") in SEASONS:
+                merged_sched["active_season"] = backup_sched["active_season"]
+            if "selected_template_id" in backup_sched:
+                merged_sched["selected_template_id"] = backup_sched.get("selected_template_id")
+
+        if restore_schedules or restore_device_settings:
+            cur_profiles = merged_sched.get("profiles") or {}
+            for season in SEASONS:
+                b_prof = backup_profiles.get(season)
+                if not isinstance(b_prof, dict):
+                    continue
+                c_prof = copy.deepcopy(cur_profiles.get(season) or {})
+                c_devs = c_prof.get("devices") if isinstance(c_prof.get("devices"), dict) else {}
+
+                if restore_schedules:
+                    if "cycle_weeks" in b_prof:
+                        c_prof["cycle_weeks"] = b_prof["cycle_weeks"]
+                    if "cycle_start_monday" in b_prof:
+                        c_prof["cycle_start_monday"] = b_prof["cycle_start_monday"]
+                    if isinstance(b_prof.get("special_days"), list):
+                        c_prof["special_days"] = copy.deepcopy(b_prof["special_days"])
+                    # Remap templates per device
+                    if isinstance(b_prof.get("templates"), dict):
+                        new_templates: dict = {}
+                        for tid, tpl in b_prof["templates"].items():
+                            if not isinstance(tpl, dict):
+                                continue
+                            b_tdevs = tpl.get("devices") if isinstance(tpl.get("devices"), dict) else {}
+                            mapped_tdevs: dict = {}
+                            for old_dev, hrs in b_tdevs.items():
+                                new_dev = _resolve_device(old_dev)
+                                if new_dev and new_dev in valid_target_devices:
+                                    mapped_tdevs[new_dev] = copy.deepcopy(hrs)
+                            new_templates[str(tid)] = {
+                                "name": str(tpl.get("name", tid)),
+                                "devices": mapped_tdevs,
+                            }
+                        c_prof["templates"] = new_templates
+
+                b_devs = b_prof.get("devices") if isinstance(b_prof.get("devices"), dict) else {}
+                for old_dev, b_dev_cfg in b_devs.items():
+                    if not isinstance(b_dev_cfg, dict):
+                        continue
+                    new_dev = _resolve_device(old_dev)
+                    if not new_dev or new_dev not in valid_target_devices:
+                        continue
+                    target_entry = copy.deepcopy(c_devs.get(new_dev) or {})
+                    if restore_schedules and isinstance(b_dev_cfg.get("weeks"), dict):
+                        target_entry["weeks"] = copy.deepcopy(b_dev_cfg["weeks"])
+                    if restore_device_settings:
+                        for dk in DEVICE_SETTING_KEYS:
+                            if dk not in b_dev_cfg:
+                                continue
+                            if dk == "room_temp_sensor":
+                                target_entry[dk] = _resolve_aux_entity(
+                                    b_dev_cfg.get(dk), target_entry.get(dk)
+                                ) or ""
+                            elif dk in ("window_sensors", "mirror_thermostats"):
+                                target_entry[dk] = _resolve_aux_list(b_dev_cfg.get(dk))
+                            else:
+                                target_entry[dk] = copy.deepcopy(b_dev_cfg[dk])
+                    c_devs[new_dev] = target_entry
+
+                c_prof["devices"] = c_devs
+                cur_profiles[season] = c_prof
+
+            merged_sched["profiles"] = cur_profiles
+            active_s = merged_sched.get("active_season", SEASON_WINTER)
+            if active_s in cur_profiles:
+                merged_sched.update(copy.deepcopy(cur_profiles[active_s]))
+            schedule_changed = True
+            if restore_schedules:
+                restored_sections.append("schedules")
+            if restore_device_settings:
+                restored_sections.append("device_settings")
+
+        if restore_rooms_circuits:
+            if isinstance(backup_sched.get("rooms"), list):
+                remapped_rooms = []
+                for rm in backup_sched["rooms"]:
+                    if not isinstance(rm, dict):
+                        continue
+                    nrm = copy.deepcopy(rm)
+                    r_devs: list[str] = []
+                    for d in rm.get("devices") or []:
+                        rd = _resolve_device(str(d))
+                        if rd and rd in valid_target_devices and rd not in r_devs:
+                            r_devs.append(rd)
+                    nrm["devices"] = r_devs
+                    nrm["room_temp_sensor"] = _resolve_aux_entity(rm.get("room_temp_sensor")) or ""
+                    nrm["room_humidity_sensor"] = _resolve_aux_entity(rm.get("room_humidity_sensor")) or ""
+                    nrm["hybrid_mirror_thermostats"] = _resolve_aux_list(rm.get("hybrid_mirror_thermostats"))
+                    nrm["wall_thermostats"] = _resolve_aux_list(rm.get("wall_thermostats"))
+                    remapped_rooms.append(nrm)
+                merged_sched["rooms"] = remapped_rooms
+
+            if isinstance(backup_sched.get("heating_circuits"), list):
+                remapped_circuits = []
+                for circ in backup_sched["heating_circuits"]:
+                    if not isinstance(circ, dict):
+                        continue
+                    nc = copy.deepcopy(circ)
+                    c_devs: list[str] = []
+                    for d in circ.get("devices") or []:
+                        rd = _resolve_device(str(d))
+                        if rd and rd in valid_target_devices and rd not in c_devs:
+                            c_devs.append(rd)
+                    nc["devices"] = c_devs
+                    nc["control_entity"] = _resolve_aux_entity(circ.get("control_entity")) or ""
+                    nc["return_temp_sensor"] = _resolve_aux_entity(circ.get("return_temp_sensor")) or ""
+                    remapped_circuits.append(nc)
+                merged_sched["heating_circuits"] = remapped_circuits
+
+            schedule_changed = True
+            restored_sections.append("rooms_circuits")
+
+    # Apply target device lists before persisting schedule so newly restored devices aren't stripped
+    if schedule_changed:
+        coord.schedule.fancoils = target_fancoils
+        coord.schedule.acs = target_acs
+        saved_sched = await coord.schedule.async_save(merged_sched)
+    else:
+        saved_sched = coord.schedule.get_snapshot()
+
+    # 3) Apply runtime learned tuning (if selected)
+    if restore_runtime_tuning and backup_runtime is not None:
+        await coord.async_restore_runtime_backup(backup_runtime, device_mapping=device_mapping)
+        restored_sections.append("runtime_tuning")
+
+    # 4) Persist ConfigEntry options (triggers HA async reload) or refresh coordinator
+    reloaded = False
+    if config_changed:
+        hass.config_entries.async_update_entry(entry, options=updated_cfg)
+        reloaded = True
+    else:
+        new_room_sig = [(r["id"], r["name"]) for r in coord.schedule.get_rooms()]
+        coord.reset_applied_keys()
+        await coord.async_request_refresh()
+        if old_room_sig != new_room_sig:
+            hass.async_create_task(hass.config_entries.async_reload(coord.entry_id))
+            reloaded = True
+
+    connection.send_result(msg["id"], {
+        "ok": True,
+        "restored_sections": restored_sections,
+        "remapped_devices": remapped_devices,
+        "remapped_entities": remapped_entities,
+        "reloaded": reloaded,
+        "config": updated_cfg,
+        "schedule": saved_sched,
+        "status": coord.data or {},
+    })
 
 
 @websocket_api.websocket_command({

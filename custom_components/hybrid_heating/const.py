@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.8"
+VERSION = "1.9.9"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -367,6 +367,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.9",
+            "title_hu": "Teljes konfiguráció mentése és szelektív visszaállítása entitás-átirányítással",
+            "title_en": "Full Configuration Backup & Selective Restore with Smart Entity Remapping",
+            "changes_hu": [
+                "Teljes konfiguráció mentése egyetlen JSON fájlba (Beállítások fül tetején): elmenti az összes aktív alrendszert, minden rendszer-entitást, mind a 122 paramétert, a teljes Téli/Nyári 1–4 hetes órarendet, sablonokat, különleges napokat, helyiségeket, fűtőköröket, eszközbeállításokat, a tanult Pump Eco csőállandót (k) és dinamikus klíma-eltolásokat, valamint minden entitás barátságos nevét a későbbi könnyű azonosításhoz.",
+                "Szelektív visszaállítási varázsló (checkboxokkal): fájlból való betöltéskor pontosan kiválaszthatod, mit írj felül a futó rendszerben (entitásfüggetlen paraméterek, alrendszerek, rendszer-entitások, órarendek, eszköz-finomhangolás, helyiségek/fűtőkörök, tanult értékek) — a régi, csak órarendet tartalmazó JSON mentéseket is felismeri.",
+                "Intelligens entitás-átirányítás (Entity Remapping): ha egy új HA szerveren vagy átnevezés után egy mentett termosztát, szenzor vagy kapcsoló már nem létezik a régi nevén, a varázsló kiemeli a hiányzó entitásokat, és legördülő listából pontosan hozzárendelheted, melyik új entitásra kerüljenek át az órarendek, szobák, fűtőkörök és kalibrációk (vagy kihagyhatod/megtarthatod a jelenlegit)."
+            ],
+            "changes_en": [
+                "One-click Full Configuration Backup (Settings tab): exports all active subsystems, system entities, all 122 parameters, complete Winter & Summer 1–4 week schedules, custom templates, special days, rooms, heating circuits, per-device tuning, learned Pump Eco pipe constant (k) & dynamic AC offsets, plus friendly names of all referenced entities into one portable JSON file.",
+                "Selective Restore Wizard (with granular checkboxes): choose exactly which sections to overwrite on your running system (entity-independent parameters, subsystems, system entities, schedules, device tuning, rooms/circuits, learned runtime values) — also supports legacy schedule-only JSON backups.",
+                "Smart Entity Remapping: automatically detects renamed or missing thermostats, sensors, switches, mirrors, and window sensors on a new HA server and lets you remap schedules, rooms, circuits, and calibration offsets to any new entity via domain-filtered dropdowns (or skip / keep current)."
+            ]
+        },
         {
             "version": "1.9.8",
             "title_hu": "Két különálló kézikönyv (HU + EN) és közvetlen GitHub letöltés a WebUI-ból",
