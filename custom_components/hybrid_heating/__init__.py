@@ -1,16 +1,17 @@
-"""Hybrid Heating Controller integration setup (v2.0.0)."""
+"""Hybrid Heating Controller integration setup (v2.0.1)."""
 
 from __future__ import annotations
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_CORE_CONFIG_UPDATED
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from .const import CONTROL_MODE_PAUSED, CONTROL_MODES, CONF_PAUSE_BEHAVIOR, DOMAIN, PAUSE_BEHAVIOR_ONLY, PLATFORMS
 from .coordinator import HybridHeatingCoordinator
 from .panel import async_register_panel, async_sync_panel_language, async_unregister_panel
 from .websocket_api import async_register_websocket_api
+
+CORE_CONFIG_UPDATED_EVENT = "core_config_updated"
 
 
 def _get_default_coordinator(hass: HomeAssistant) -> HybridHeatingCoordinator | None:
@@ -33,9 +34,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
         minutes = call.data.get("minutes")
         delta = call.data.get("delta_temp")
         if room_id:
-            await coord.async_start_room_boost(str(room_id), minutes=minutes, delta=delta)
+            coord.activate_room_boost(str(room_id), minutes=minutes, delta=delta)
         else:
-            await coord.async_start_boost(minutes=minutes, delta=delta)
+            coord.activate_boost(minutes=minutes, delta=delta)
         await coord.async_request_refresh()
 
     async def _srv_cancel_boost(call: ServiceCall) -> None:
@@ -44,9 +45,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
             return
         room_id = call.data.get("room_id")
         if room_id:
-            await coord.async_cancel_room_boost(str(room_id))
+            coord.cancel_room_boost(str(room_id))
         else:
-            await coord.async_cancel_boost()
+            coord.cancel_boost()
         await coord.async_request_refresh()
 
     async def _srv_set_room_override(call: ServiceCall) -> None:
@@ -82,7 +83,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         coord = _get_default_coordinator(hass)
         if coord is None:
             return
-        await coord.async_reset_dynamic_calibration()
+        coord.reset_dynamic_calibration()
         await coord.async_request_refresh()
 
     hass.services.async_register(
@@ -141,7 +142,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await async_sync_panel_language(hass)
 
         domain_data["lang_listener_unsub"] = hass.bus.async_listen(
-            EVENT_CORE_CONFIG_UPDATED, _on_core_config_updated
+            CORE_CONFIG_UPDATED_EVENT, _on_core_config_updated
         )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

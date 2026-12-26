@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -538,6 +538,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.1",
+            "title_hu": "Hotfix: Home Assistant 2026+ import javítás és natív szolgáltatások javítása",
+            "title_en": "Hotfix: Home Assistant 2026+ Import Fix & Native Service Handler Fix",
+            "changes_hu": [
+                "Eltávolítva a Home Assistant újabb verzióiban megszűnt homeassistant.const.EVENT_CORE_CONFIG_UPDATED import (__init__.py) — közvetlen 'core_config_updated' eseménynév használata a 100%-os verziókompatibilitáshoz.",
+                "Javítva az 5 natív HA szolgáltatás (start_boost, cancel_boost, reset_calibration) metódushívása a koordinátor tényleges metódusneveire (activate_boost, activate_room_boost, cancel_boost, cancel_room_boost, reset_dynamic_calibration)."
+            ],
+            "changes_en": [
+                "Removed deprecated homeassistant.const.EVENT_CORE_CONFIG_UPDATED import from __init__.py, using the canonical 'core_config_updated' event name directly for full HA version compatibility.",
+                "Fixed native HA service handlers (start_boost, cancel_boost, reset_calibration) to call the coordinator's exact methods (activate_boost, activate_room_boost, cancel_boost, cancel_room_boost, reset_dynamic_calibration)."
+            ]
+        },
         {
             "version": "2.0.0",
             "title_hu": "Grafikus SCADA főablak, újratervezett Beállítások és tiszta energiaspóroló motor",
