@@ -918,6 +918,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         frost_info: dict[str, dict[str, Any]],
         boost_active: bool,
         now_ts: float,
+        solar_paused_fancoils: set[str] | None = None,
     ) -> tuple[bool, bool, int]:
         """Returns (has_real_demand, is_urgent_demand, demanding_device_count)."""
         has_demand = False
@@ -932,8 +933,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 has_demand = True
                 demanding_count += 1
 
+        paused_fcs = solar_paused_fancoils or set()
         for fc in fancoils:
-            if self._window_paused.get(fc, False):
+            if self._window_paused.get(fc, False) or fc in paused_fcs:
                 self._eco_fc_demand[fc] = False
                 continue
 
@@ -1626,7 +1628,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             return False
 
         prev_key = self._last_applied_key.get(entity_id)
-        if not force and prev_key == command_key:
+        last_cmd = self._last_commanded.get(entity_id)
+        # Self-healing OFF enforcement & unacknowledged command retry:
+        # NEVER skip turning OFF a device that is still physically ON (e.g. dropped AUX cloud packet),
+        # and retry if a previous command was never acknowledged by the device state.
+        stuck_on_off_mismatch = desired_mode == "off" and state.state != "off"
+        unacked_mode_mismatch = (
+            last_cmd is not None
+            and not last_cmd.get("ack", True)
+            and state.state != desired_mode
+        )
+        if not force and prev_key == command_key and not stuck_on_off_mismatch and not unacked_mode_mismatch:
             return False
 
         if self.dry_run:
@@ -1656,11 +1668,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         {"entity_id": entity_id, "temperature": desired_temp},
                     )
 
+        post_state = self.hass.states.get(entity_id)
+        post_ack = post_state is not None and post_state.state == desired_mode
         self._last_applied_key[entity_id] = command_key
         self._last_commanded[entity_id] = {
             "mode": desired_mode,
             "temp": desired_temp if desired_mode != "off" else None,
             "ts": time.monotonic(),
+            "ack": post_ack,
         }
         return turned_on
 
@@ -2138,7 +2153,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             except (TypeError, ValueError):
                 cur_temp = None
 
+            if cur_mode == last_cmd["mode"]:
+                last_cmd["ack"] = True
+
             mode_changed = cur_mode != last_cmd["mode"]
+            # If our last mode command (e.g. OFF to a cloud AC) was NEVER acknowledged yet,
+            # do NOT mistake the lagging/dropped state for a 120-min manual user override —
+            # instead clear the applied key so _apply_climate cleanly retries it this cycle!
+            if mode_changed and not last_cmd.get("ack", True):
+                self._last_applied_key.pop(dev_id, None)
+                continue
+
             temp_changed = (
                 cur_mode in ("heat", "cool")
                 and last_cmd["mode"] == cur_mode
@@ -2177,7 +2202,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     "min": int(round(override_sec / 60)),
                 })
 
-                self._last_commanded[dev_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now}
+                self._last_commanded[dev_id] = {"mode": cur_mode, "temp": cur_temp, "ts": now, "ack": True}
                 if (
                     self._away_active
                     and dev_id in acs
@@ -3110,12 +3135,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and not self._window_paused.get(ac, False)
             ]
 
+            pump_eco_cfg_enabled = bool(self.cfg.get(CONF_PUMP_ECO_ENABLED, DEFAULT_PUMP_ECO_ENABLED))
+            eco_managing_warm_buffer = bool(
+                pump_eco_cfg_enabled
+                and self._eco_state in ("eco_standby", "min_off_hold", "overrun", "preheat", "active_demand")
+            )
             main_buffer_ready = (
                 has_buffer
                 and (
                     buffer_temp is None
                     or self._buffer_overheat
-                    or buffer_temp >= (buf_min if pump_currently_on else (buf_min + 1.5))
+                    or buffer_temp >= (buf_min if (pump_currently_on or eco_managing_warm_buffer) else (buf_min + 1.5))
                 )
             )
             buffer_priority_over_battery = bool(
@@ -3188,8 +3218,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             any_vacation = any(slots[d]["is_vacation"] for d in all_devices)
             fancoil_was_running = (
                 bool(fancoils)
-                and pump_currently_on
-                and (return_temp is None or return_temp >= ret_min or self._buffer_overheat)
+                and (
+                    (
+                        pump_currently_on
+                        and (return_temp is None or return_temp >= ret_min or self._buffer_overheat)
+                    )
+                    or eco_managing_warm_buffer
+                    or (pump_eco_cfg_enabled and main_buffer_ready)
+                )
                 and (buffer_temp is None or buffer_temp >= buf_min or self._buffer_overheat)
             )
             someone_home = self._is_someone_home()
@@ -3619,8 +3655,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._eco_next_heat_in_min, self._eco_next_heat_label = self._find_upcoming_hydronic_need(
                     fancoils, slots, frost_info, now_local, now_ts
                 )
+                solar_paused_fcs = (
+                    {
+                        fc for fc in fancoils
+                        if (not frost_info[fc]["frost"])
+                        and any(self._devices_share_space(fc, pv_ac) for pv_ac in allowed_pv_acs)
+                    }
+                    if (solar_priority_active and effective_solar_pauses_fancoil and self._pure_pv_active and allowed_pv_acs)
+                    else set()
+                )
                 eco_real_demand, eco_urgent_demand, eco_demand_cnt = self._eval_pump_eco_room_demand(
-                    fancoils, enabled_circuits, circuit_demands, slots, frost_info, boost_active, now_ts
+                    fancoils, enabled_circuits, circuit_demands, slots, frost_info, boost_active, now_ts,
+                    solar_paused_fancoils=solar_paused_fcs,
                 )
                 self._eco_real_demand_count = eco_demand_cnt
 
@@ -3895,7 +3941,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and hydronic_supply_ready
                 and not pause_fancoil_for_solar
                 and not ac_outranks_hydronic
-                and self._eco_state in ("eco_standby", "overrun", "min_off_hold", "preheat")
+                and self._eco_state in ("eco_standby", "overrun", "min_off_hold", "preheat", "active_demand")
             )
             hydronic_carrying_load = (
                 (any_water_ready_fc and (any_fancoil_heating or bool(satisfied_fancoils_list)))
@@ -4022,7 +4068,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         want_on = False
                         cmd_key = f"ac_room_ov_idle:{ac_mode_group}"
-                elif (ac_room_rb := self.get_room_boost(room["id"] if room else None, now_ts)) is not None or ac_mode_group == MODE_BOOST:
+                elif (
+                    (ac_room_rb := self.get_room_boost(room["id"] if room else None, now_ts)) is not None
+                    and (boost_dual_source or not hydronic_carrying_load)
+                ) or ac_mode_group == MODE_BOOST:
                     want_on = True
                     heat_add = abs(ac_room_rb["delta"]) if ac_room_rb is not None else abs(self._boost_delta)
                     room_target_used = min(30.0, round((slot["temp"] + heat_add) * 2) / 2)

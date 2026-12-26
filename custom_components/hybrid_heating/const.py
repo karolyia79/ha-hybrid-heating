@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "1.9.5"
+VERSION = "1.9.6"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -367,6 +367,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "1.9.6",
+            "title_hu": "Pump Eco teljes rendszer-integráció és klíma-beragadás végleges javítása",
+            "title_en": "Full Pump Eco System Awareness & Self-Healing AC Turn-Off Fix",
+            "changes_hu": [
+                "Javítva a Pump Eco szivattyú-újraindulás (active_demand) közbeni téves klímaindítás: a hydronic_carrying_load mostantól az összes aktív/parkolt/felfutó Eco állapotot (eco_standby, overrun, min_off_hold, preheat, active_demand) egységesen fűtőképes vizes üzemként ismeri fel, így a csőfelfutás alatt sem indulnak rá a klímák.",
+                "Öngyógyító klíma-leállítás (_apply_climate) és felhős késés elleni védelem (_detect_manual_overrides): a vezérlő soha nem hagyja ki az OFF parancsot egy még heat módban ragadt klímánál csak azért, mert a parancskulcs megegyezik; emellett egy lassú vagy eldobott OFF parancsból nem hoz létre hamis 120 perces kézi felülbírálást.",
+                "Eco-tudatos puffer-hiszterézis és Auto-Away védelem: ha a Pump Eco parkolja le a szivattyút meleg puffernél, a 40–41,5 °C sávban sem minősíti tévesen hidegnek a puffert, és 17:00 után sem aktiválja tévesen az Auto-Away módot.",
+                "Részleges PV + Pump Eco összhang és szobai Boost javítás: a részleges PV-klíma miatt szüneteltetett fancoilok nem tartják feleslegesen futva a pufferszivattyút, illetve kettős forrás nélküli szobai Boostnál sem indul el a klíma Eco felfutás alatt."
+            ],
+            "changes_en": [
+                "Fixed false AC startups when Pump Eco wakes the pump (active_demand): hydronic_carrying_load now recognizes all Pump Eco states (eco_standby, overrun, min_off_hold, preheat, active_demand) so ACs never kick in during cold-pipe warm-up.",
+                "Self-healing AC turn-off (_apply_climate) & cloud-lag override guard (_detect_manual_overrides): never skips sending OFF to a climate entity that is still physically heating, and tracks command acknowledgment so dropped/delayed cloud OFF responses never trigger phantom 120-minute manual overrides.",
+                "Eco-aware buffer hysteresis & Auto-Away protection: parking the pump via Pump Eco no longer falsely flags a warm buffer as cold (within the buf_min..buf_min+1.5 °C band) or falsely triggers Auto-Away.",
+                "Partial PV + Pump Eco & room Boost harmony: fancoils paused for partial-PV ACs no longer force the buffer pump on, and non-dual-source room boosts no longer fire ACs while hydronic/Eco is carrying the load."
+            ]
+        },
         {
             "version": "1.9.5",
             "title_hu": "WebUI javítások: nincs visszaugrás mentéskor + nyitott/becsukott blokkok megjegyzése",
