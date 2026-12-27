@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.0.0`  
+> **Version:** `v2.0.2`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -596,6 +596,11 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
 | Mild curve endpoint — outdoor / min flow (°C) | `wc_outdoor_high` / `wc_flow_low` | `15.0` / `30.0 °C` | Core | Lowest flow/buffer target in mild outdoor weather |
 | Cold curve endpoint — outdoor / max flow (°C) | `wc_outdoor_low` / `wc_flow_high` | `-10.0` / `48.0 °C` | Core | Highest flow/buffer target in deep winter frost |
 | Room deficit feedback gain (°C/°C) | `wc_room_feedback_gain` | `1.0` | Engineering | Gently trims water target upward (up to `+5 °C`) when rooms lag (`0–4`) |
+| Central manifold flow thermometer (`v2.0.2`) | `flow_temp_sensor` | `null` | Core | Optional manifold supply thermometer — real loop $\Delta T$, buffer coil drop on SCADA pipe, and fast circulation fault detection |
+| Cold-start buffer margin (`v2.0.2`) | `pump_cold_start_margin` | `+3.0 °C` | Engineering | Headroom above `buffer_min_temp` before starting `pipe_priming` from a cold buffer (active ACs/backup stay on until clean handover, eliminating warm-up dead-time) |
+| Proof-of-heat / circulation timeout (`v2.0.2`) | `source_fault_timeout_min` | `12 min` | Engineering | Quarantines a silent faulted source (A2W/gas/pump) for 30 min and switches to backup if no heat output occurs (`0` = disabled) |
+| Minimum source dwell time (`v2.0.2`) | `source_min_dwell_min` | `15 min` | Engineering | Anti-flap hold time between healthy hydronic sources (paired with `+1.5 °C` bivalent hysteresis); bypassed on faults, overheat, frost, or Boost |
+| Per-valve individual opening delays (`v2.0.2`, Devices & Rooms tab) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 s` | Circuit / Emitter | Each zone valve & emitter TRV has its own opening time (`0–300 s`) with exact `call_later` wake-up: parallel loops start as soon as the fastest open path is ready, series loops wait `max(circuit, TRV)` |
 
 ### 4.4 Using the Self-Learning Schedule Recorder Step by Step
 
@@ -963,6 +968,7 @@ Starting with `v2.0.0`, the integration registers **6 native Home Assistant serv
 | `hybrid_heating.clear_overrides` | *(none)* | Clears all active room and device manual overrides |
 | `hybrid_heating.set_control_mode` | `mode` (`automatic`/`comfort`/`cooling`/`paused`) | Switches operating control mode |
 | `hybrid_heating.reset_calibration` | *(none)* | Resets all learned dynamic AC offsets back to `0 °C` |
+| `hybrid_heating.reset_source_faults` | *(none)* | Clears quarantined source faults (A2W, gas, pump, solar thermal) immediately (`v2.0.2+`) |
 
 ---
 
@@ -1263,4 +1269,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.0.0`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.0.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

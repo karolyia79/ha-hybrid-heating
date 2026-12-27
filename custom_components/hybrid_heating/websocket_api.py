@@ -119,6 +119,9 @@ def _build_config_defaults() -> dict:
         CONF_PUMP_ECO_MIN_RUN_MIN: DEFAULT_PUMP_ECO_MIN_RUN_MIN,
         CONF_PUMP_ECO_MIN_OFF_MIN: DEFAULT_PUMP_ECO_MIN_OFF_MIN,
         CONF_PUMP_ECO_OVERRUN_MIN: DEFAULT_PUMP_ECO_OVERRUN_MIN,
+        CONF_PUMP_COLD_START_MARGIN: DEFAULT_PUMP_COLD_START_MARGIN,
+        CONF_SOURCE_FAULT_TIMEOUT_MIN: DEFAULT_SOURCE_FAULT_TIMEOUT_MIN,
+        CONF_SOURCE_MIN_DWELL_MIN: DEFAULT_SOURCE_MIN_DWELL_MIN,
         CONF_PV_COVERAGE_PCT: DEFAULT_PV_COVERAGE_PCT,
         CONF_AC_UNIT_WATTS: DEFAULT_AC_UNIT_WATTS,
         CONF_PV_START_DELAY: DEFAULT_PV_START_DELAY,
@@ -318,7 +321,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
             out[k] = bool(raw[k])
 
     opt_str_keys = [
-        CONF_BUFFER_TEMP, CONF_RETURN_TEMP, CONF_INDOOR_TEMP, CONF_INDOOR_HUMIDITY, CONF_OUTDOOR_TEMP,
+        CONF_BUFFER_TEMP, CONF_FLOW_TEMP, CONF_RETURN_TEMP, CONF_INDOOR_TEMP, CONF_INDOOR_HUMIDITY, CONF_OUTDOOR_TEMP,
         CONF_PUMP_SWITCH, CONF_PV_POWER, CONF_LOAD_POWER, CONF_BATTERY_SOC,
         CONF_PRESENCE_ENTITY, CONF_NIGHT_FAN_MODE, CONF_DAY_FAN_MODE,
         CONF_SOLAR_THERMAL_FLOW, CONF_SOLAR_THERMAL_RETURN, CONF_SOLAR_THERMAL_PUMP, CONF_SOLAR_THERMAL_BUFFER,
@@ -392,6 +395,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_WC_OUTDOOR_LOW: (-25.0, 5.0),
         CONF_WC_FLOW_HIGH: (30.0, 75.0),
         CONF_WC_ROOM_FEEDBACK_GAIN: (0.0, 4.0),
+        CONF_PUMP_COLD_START_MARGIN: (0.0, 10.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -427,6 +431,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_KIDS_PIN_UNLOCK_MIN: (1, 120),
         CONF_OPTIMAL_START_MAX_LEAD_MIN: (10, 180),
         CONF_OPTIMAL_STOP_MAX_LEAD_MIN: (5, 120),
+        CONF_SOURCE_FAULT_TIMEOUT_MIN: (0, 45),
+        CONF_SOURCE_MIN_DWELL_MIN: (0, 60),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -509,6 +515,7 @@ BACKUP_SUBSYSTEM_KEYS = frozenset({
 
 BACKUP_SINGLE_ENTITY_KEYS = frozenset({
     CONF_BUFFER_TEMP,
+    CONF_FLOW_TEMP,
     CONF_RETURN_TEMP,
     CONF_INDOOR_TEMP,
     CONF_INDOOR_HUMIDITY,
@@ -555,6 +562,8 @@ DEVICE_SETTING_KEYS = (
     "window_sensors",
     "mirror_thermostats",
     "emitter_type",
+    "isolation_valve",
+    "isolation_valve_delay_sec",
 )
 
 
@@ -580,9 +589,10 @@ def _collect_backup_entity_labels(hass: HomeAssistant, cfg: dict, sched: dict, r
         for dev_id, dev_cfg in devs.items():
             eids.add(str(dev_id))
             if isinstance(dev_cfg, dict):
-                rts = dev_cfg.get("room_temp_sensor")
-                if isinstance(rts, str) and rts.strip():
-                    eids.add(rts.strip())
+                for dk_e in ("room_temp_sensor", "isolation_valve"):
+                    dv_e = dev_cfg.get(dk_e)
+                    if isinstance(dv_e, str) and dv_e.strip():
+                        eids.add(dv_e.strip())
                 for lst_k in ("window_sensors", "mirror_thermostats"):
                     for x in dev_cfg.get(lst_k) or []:
                         if isinstance(x, str) and x.strip():
@@ -603,7 +613,7 @@ def _collect_backup_entity_labels(hass: HomeAssistant, cfg: dict, sched: dict, r
     for circ in sched.get("heating_circuits") or []:
         if not isinstance(circ, dict):
             continue
-        for k in ("control_entity", "return_temp_sensor"):
+        for k in ("control_entity", "flow_temp_sensor", "return_temp_sensor"):
             v = circ.get(k)
             if isinstance(v, str) and v.strip():
                 eids.add(v.strip())
@@ -851,7 +861,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
                         for dk in DEVICE_SETTING_KEYS:
                             if dk not in b_dev_cfg:
                                 continue
-                            if dk == "room_temp_sensor":
+                            if dk in ("room_temp_sensor", "isolation_valve"):
                                 target_entry[dk] = _resolve_aux_entity(
                                     b_dev_cfg.get(dk), target_entry.get(dk)
                                 ) or ""
@@ -908,6 +918,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
                             c_devs.append(rd)
                     nc["devices"] = c_devs
                     nc["control_entity"] = _resolve_aux_entity(circ.get("control_entity")) or ""
+                    nc["flow_temp_sensor"] = _resolve_aux_entity(circ.get("flow_temp_sensor")) or ""
                     nc["return_temp_sensor"] = _resolve_aux_entity(circ.get("return_temp_sensor")) or ""
                     remapped_circuits.append(nc)
                 merged_sched["heating_circuits"] = remapped_circuits
@@ -1010,6 +1021,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
         "force_refresh",
         "add_hu_holidays",
         "apply_preset",
+        "reset_source_faults",
     ]),
 })
 @websocket_api.async_response
@@ -1225,6 +1237,8 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         hass.config_entries.async_update_entry(entry, options=updated)
         connection.send_result(msg["id"], {"ok": True, "preset_id": pid, "config": updated, "reloaded": True})
         return
+    elif act == "reset_source_faults":
+        coord.reset_source_faults()
     elif act == "add_hu_holidays":
         lang = msg.get("lang") or hass.config.language or "en"
         added = coord.schedule.add_hungarian_fixed_holidays(lang=lang)

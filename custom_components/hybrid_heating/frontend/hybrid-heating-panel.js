@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.1) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.2) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.0.1";
+    return this._data?.version || this._panel?.config?.version || "2.0.2";
   }
 
   _hasActiveInputFocus() {
@@ -797,6 +797,21 @@ class HybridHeatingPanel extends HTMLElement {
         });
       }
     }
+    // 5) Mixed cooling circuit isolation check
+    for (const circ of (sched.heating_circuits || [])) {
+      if (!circ.enabled || !circ.allow_cooling) continue;
+      for (const did of (circ.devices || [])) {
+        const d = devs[did];
+        if (!d || d.type !== "fancoil") continue;
+        if (!d.can_cool && !d.isolation_valve) {
+          warnings.push({
+            level: "warn",
+            fixTab: "devices",
+            text: this.t("devices.health_mixed_cool_unisolated", { circuit: circ.name || circ.id, device: this._devName(did) }),
+          });
+        }
+      }
+    }
     return warnings;
   }
 
@@ -1060,6 +1075,10 @@ class HybridHeatingPanel extends HTMLElement {
         @keyframes hhFlowRev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 36; } }
         @keyframes hhSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         @keyframes hhPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+        .scada-wave { animation: hhWave 1.8s ease-in-out infinite; }
+        @keyframes hhWave { 0%,100% { opacity: 0.95; transform: translateY(0px); } 50% { opacity: 0.35; transform: translateY(-2px); } }
+        .scada-flame { transform-box: fill-box; transform-origin: center bottom; animation: hhFlame 1.1s ease-in-out infinite alternate; }
+        @keyframes hhFlame { from { transform: scaleY(0.92) scaleX(0.96); } to { transform: scaleY(1.08) scaleX(1.04); } }
         .scada-tooltip {
           position: fixed; z-index: 200; pointer-events: none;
           max-width: 310px; padding: 10px 12px; border-radius: 10px;
@@ -1331,7 +1350,7 @@ class HybridHeatingPanel extends HTMLElement {
       });
 
       const singleSysKeys = [
-        "buffer_temp_sensor", "return_temp_sensor", "indoor_temp_sensor", "indoor_humidity_sensor",
+        "buffer_temp_sensor", "flow_temp_sensor", "return_temp_sensor", "indoor_temp_sensor", "indoor_humidity_sensor",
         "outdoor_temp_sensor", "pump_switch", "pv_power_sensor", "load_power_sensor",
         "battery_soc_sensor", "presence_entity", "solar_thermal_flow_sensor", "solar_thermal_return_sensor",
         "solar_thermal_pump_switch", "solar_thermal_buffer_sensor", "a2w_climate", "a2w_switch",
@@ -1422,6 +1441,7 @@ class HybridHeatingPanel extends HTMLElement {
       const cfg = rs.backup.config || {};
       const fieldPickers = [
         ["buffer_temp_sensor", "available_temp_sensors"],
+        ["flow_temp_sensor", "available_temp_sensors"],
         ["return_temp_sensor", "available_temp_sensors"],
         ["indoor_temp_sensor", "available_temp_sensors"],
         ["indoor_humidity_sensor", "available_humidity_sensors"],
@@ -1466,6 +1486,9 @@ class HybridHeatingPanel extends HTMLElement {
           if (dcfg.room_temp_sensor) {
             addMissing(dcfg.room_temp_sensor, this.t("backup.field_room_temp", { name: dName }), "available_temp_sensors", false);
           }
+          if (dcfg.isolation_valve) {
+            addMissing(dcfg.isolation_valve, this.t("backup.field_iso_valve", { name: dName }), "available_circuit_control_entities", false);
+          }
           (dcfg.window_sensors || []).forEach((ws) => {
             addMissing(ws, this.t("backup.field_window", { name: dName }), "available_window_sensors", false);
           });
@@ -1493,6 +1516,9 @@ class HybridHeatingPanel extends HTMLElement {
         const cName = circ.name || circ.id || "Circuit";
         if (circ.control_entity) {
           addMissing(circ.control_entity, this.t("backup.field_circuit_ctrl", { name: cName }), "available_circuit_control_entities", false);
+        }
+        if (circ.flow_temp_sensor) {
+          addMissing(circ.flow_temp_sensor, this.t("backup.field_circuit_flow", { name: cName }), "available_temp_sensors", false);
         }
         if (circ.return_temp_sensor) {
           addMissing(circ.return_temp_sensor, this.t("backup.field_circuit_ret", { name: cName }), "available_temp_sensors", false);
@@ -1863,6 +1889,98 @@ class HybridHeatingPanel extends HTMLElement {
     return out;
   }
 
+  _renderScadaEmitterBadge(d, bx, by, bw, bh, isCoolGlobal) {
+    const et = d.emitter_type || (d.type === "ac" ? "ac" : "fancoil");
+    const isHeat = Boolean(d.active_heating);
+    const isCool = Boolean(d.active_cooling);
+    const on = isHeat || isCool;
+    const col = isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#64748b");
+    const bg = isCool ? "rgba(56,189,248,0.14)" : (isHeat ? "rgba(249,115,22,0.16)" : "rgba(30,41,59,0.85)");
+    const stroke = isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#334155");
+    const hasValve = Boolean(d.isolation_valve);
+    const ix = bx + Math.round((bw - 30) / 2);
+    const iy = by + 4;
+
+    let art = "";
+    let lbl = this.t("scada.emitter_fancoil");
+
+    if (et === "ac") {
+      lbl = this.t("scada.emitter_ac");
+      art = `
+        <rect x="${ix}" y="${iy + 2}" width="30" height="12" rx="3" fill="#1e293b" stroke="${col}" stroke-width="1.4"/>
+        <line x1="${ix + 4}" y1="${iy + 10}" x2="${ix + 26}" y2="${iy + 10}" stroke="${col}" stroke-width="1.2"/>
+        <circle cx="${ix + 25}" cy="${iy + 6}" r="1.3" fill="${on ? col : "#475569"}"/>
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.3" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 7} ${iy + 15} L ${ix + 4} ${iy + 21}"/>
+            <path d="M ${ix + 15} ${iy + 15} L ${ix + 15} ${iy + 22}"/>
+            <path d="M ${ix + 23} ${iy + 15} L ${ix + 26} ${iy + 21}"/>
+          </g>
+        ` : `<line x1="${ix + 5}" y1="${iy + 14}" x2="${ix + 25}" y2="${iy + 14}" stroke="#475569" stroke-width="1"/>`}`;
+    } else if (et === "radiator") {
+      lbl = this.t("scada.emitter_radiator");
+      art = `
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.2" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 7} ${iy + 4} Q ${ix + 9} ${iy + 2} ${ix + 7} ${iy}"/>
+            <path d="M ${ix + 14} ${iy + 4} Q ${ix + 16} ${iy + 2} ${ix + 14} ${iy}"/>
+            <path d="M ${ix + 21} ${iy + 4} Q ${ix + 23} ${iy + 2} ${ix + 21} ${iy}"/>
+          </g>
+        ` : ""}
+        <line x1="${ix + 2}" y1="${iy + 8}" x2="${ix + 26}" y2="${iy + 8}" stroke="${col}" stroke-width="1.4"/>
+        <line x1="${ix + 2}" y1="${iy + 18}" x2="${ix + 26}" y2="${iy + 18}" stroke="${col}" stroke-width="1.4"/>
+        ${[0, 1, 2, 3, 4].map((k) => `<rect x="${ix + 3 + k * 4.8}" y="${iy + 6}" width="3.2" height="14" rx="1.4" fill="${on ? col : "#334155"}" stroke="${col}" stroke-width="0.9"/>`).join("")}
+        ${hasValve ? `<rect x="${ix + 26}" y="${iy + 6}" width="4" height="5" rx="1" fill="#38bdf8" stroke="#0f172a" stroke-width="0.6"/>` : ""}`;
+    } else if (et === "underfloor") {
+      lbl = this.t("scada.emitter_underfloor_short");
+      art = `
+        <line x1="${ix + 1}" y1="${iy + 5}" x2="${ix + 29}" y2="${iy + 5}" stroke="#94a3b8" stroke-width="1.3"/>
+        <path d="M ${ix + 3} ${iy + 10} H ${ix + 25} C ${ix + 28} ${iy + 10}, ${ix + 28} ${iy + 15}, ${ix + 25} ${iy + 15} H ${ix + 5} C ${ix + 2} ${iy + 15}, ${ix + 2} ${iy + 20}, ${ix + 5} ${iy + 20} H ${ix + 27}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round"/>
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.1" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 9} ${iy + 3} L ${ix + 9} ${iy}"/>
+            <path d="M ${ix + 15} ${iy + 3} L ${ix + 15} ${iy}"/>
+            <path d="M ${ix + 21} ${iy + 3} L ${ix + 21} ${iy}"/>
+          </g>
+        ` : ""}`;
+    } else if (et === "ceiling") {
+      lbl = this.t("scada.emitter_ceiling_short");
+      art = `
+        <line x1="${ix + 1}" y1="${iy + 2}" x2="${ix + 29}" y2="${iy + 2}" stroke="#94a3b8" stroke-width="1.6"/>
+        <path d="M ${ix + 3} ${iy + 6} H ${ix + 25} C ${ix + 28} ${iy + 6}, ${ix + 28} ${iy + 11}, ${ix + 25} ${iy + 11} H ${ix + 5} C ${ix + 2} ${iy + 11}, ${ix + 2} ${iy + 15}, ${ix + 5} ${iy + 15} H ${ix + 27}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/>
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.2" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 9} ${iy + 17} L ${ix + 9} ${iy + 21}"/>
+            <path d="M ${ix + 15} ${iy + 17} L ${ix + 15} ${iy + 21}"/>
+            <path d="M ${ix + 21} ${iy + 17} L ${ix + 21} ${iy + 21}"/>
+          </g>
+        ` : ""}`;
+    } else {
+      // Fancoil unit: cabinet with top louver discharge, front intake grille & spinning micro-fan/air waves
+      lbl = this.t("scada.emitter_fancoil");
+      art = `
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.2" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 8} ${iy + 4} L ${ix + 8} ${iy}"/>
+            <path d="M ${ix + 15} ${iy + 4} L ${ix + 15} ${iy}"/>
+            <path d="M ${ix + 22} ${iy + 4} L ${ix + 22} ${iy}"/>
+          </g>
+        ` : ""}
+        <rect x="${ix + 2}" y="${iy + 6}" width="26" height="15" rx="2.5" fill="#1e293b" stroke="${col}" stroke-width="1.4"/>
+        <line x1="${ix + 6}" y1="${iy + 9.5}" x2="${ix + 24}" y2="${iy + 9.5}" stroke="${col}" stroke-width="1.1"/>
+        <line x1="${ix + 6}" y1="${iy + 13}" x2="${ix + 24}" y2="${iy + 13}" stroke="${col}" stroke-width="1.1" opacity="0.75"/>
+        <line x1="${ix + 6}" y1="${iy + 16.5}" x2="${ix + 24}" y2="${iy + 16.5}" stroke="${col}" stroke-width="1.1" opacity="0.5"/>
+        ${hasValve ? `<circle cx="${ix + 28}" cy="${iy + 18}" r="2.3" fill="#38bdf8" stroke="#0f172a" stroke-width="0.6"/>` : ""}`;
+    }
+
+    return `
+      <g>
+        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="1.1"/>
+        ${art}
+        <text x="${bx + bw / 2}" y="${by + bh - 3}" text-anchor="middle" fill="${on ? "#f8fafc" : "#94a3b8"}" font-size="8.8" font-weight="700">${esc(lbl)}</text>
+      </g>`;
+  }
+
   _renderScadaSvg(s) {
     const cfg = this._data?.config || {};
     const subs = s.subsystems || {};
@@ -1882,6 +2000,7 @@ class HybridHeatingPanel extends HTMLElement {
     const eco = s.pump_eco || {};
     const smart = s.smart_energy || {};
     const isCool = Boolean(s.cooling_mode_active);
+    const sFaults = s.source_faults || {};
 
     const roomNodes = roomsList.length
       ? roomsList
@@ -1905,55 +2024,72 @@ class HybridHeatingPanel extends HTMLElement {
     if (hasA2W) leftNodes.push("a2w");
     if (hasGas) leftNodes.push("gas");
 
+    const showManifold = hasHydronic && circuits.length > 0;
     const rightCount = Math.max(1, roomNodes.length);
     const leftCount = Math.max(1, leftNodes.length);
-    const svgH = Math.max(380, Math.max(leftCount * 124, rightCount * 108) + 56);
-    const svgW = 1040;
+    const midMinH = (hasPv || hasBatt || hasAcs ? 115 : 0) + (hasHydronic ? 125 : 0) + (showManifold ? 105 : 0) + 50;
+    const svgH = Math.max(410, midMinH, Math.max(leftCount * 130, rightCount * 116) + 56);
+    const svgW = 1080;
 
     const ttAttr = (title, rows) =>
       `data-tt="${esc(JSON.stringify({ title, rows: rows.filter((r) => r && r[1] !== undefined && r[1] !== null && r[1] !== "") }))}"`;
 
     const pos = {};
     leftNodes.forEach((key, idx) => {
-      const y = 36 + idx * ((svgH - 72) / leftCount) + (((svgH - 72) / leftCount) - 96) / 2;
-      pos[key] = { x: 24, y: Math.max(22, y), w: 230, h: 96, cx: 139, cy: Math.max(22, y) + 48 };
+      const slotH = (svgH - 48) / leftCount;
+      const h = 104;
+      const y = 24 + idx * slotH + (slotH - h) / 2;
+      pos[key] = { x: 20, y: Math.max(18, y), w: 252, h, cx: 146, cy: Math.max(18, y) + h / 2 };
     });
 
-    const midX = 395;
-    if (hasHydronic) {
-      const hyY = hasPv || hasBatt ? Math.round(svgH * 0.56) : Math.round(svgH * 0.45);
-      pos.pump = { x: midX, y: Math.max(120, Math.min(svgH - 130, hyY)), w: 190, h: 88 };
-      pos.pump.cx = pos.pump.x + 95;
-      pos.pump.cy = pos.pump.y + 44;
-    }
+    const midX = 392;
+    const midW = 226;
     if (hasPv || hasBatt || hasAcs) {
-      const elY = hasHydronic ? 34 : Math.round(svgH * 0.38);
-      pos.elec_hub = { x: midX, y: elY, w: 190, h: 80 };
-      pos.elec_hub.cx = pos.elec_hub.x + 95;
-      pos.elec_hub.cy = pos.elec_hub.y + 40;
+      const elY = hasHydronic ? 28 : Math.round((svgH - 88) / 2);
+      pos.elec_hub = { x: midX, y: elY, w: midW, h: 88, cx: midX + midW / 2, cy: elY + 44 };
+    }
+    if (hasHydronic) {
+      const topLim = pos.elec_hub ? (pos.elec_hub.y + pos.elec_hub.h + 30) : 34;
+      const botReserve = showManifold ? 118 : 24;
+      const avail = Math.max(96, svgH - topLim - botReserve);
+      const py = Math.round(topLim + Math.max(0, (avail - 96) / 2));
+      pos.pump = { x: midX, y: py, w: midW, h: 96, cx: midX + midW / 2, cy: py + 48 };
+      if (showManifold) {
+        const my = pos.pump.y + pos.pump.h + 20;
+        pos.manifold = { x: midX, y: my, w: midW, h: 88, cx: midX + midW / 2, cy: my + 44 };
+      }
     }
 
-    const roomX = 715;
-    const roomW = 300;
-    const roomStep = (svgH - 44) / rightCount;
+    const roomX = 738;
+    const roomW = 322;
+    const roomStep = (svgH - 36) / rightCount;
     const roomPos = roomNodes.map((rm, idx) => {
-      const h = Math.min(92, Math.max(72, roomStep - 12));
-      const y = 22 + idx * roomStep + (roomStep - h) / 2;
+      const h = Math.min(104, Math.max(88, roomStep - 10));
+      const y = 18 + idx * roomStep + (roomStep - h) / 2;
       return { rm, x: roomX, y, w: roomW, h, cy: y + h / 2 };
     });
 
     const pipes = [];
+    const pipePills = [];
     const bezier = (x1, y1, x2, y2) => {
       const mx = (x1 + x2) / 2;
       return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
     };
-    const addPipe = (d, color, active, slow, ttTitle, ttRows) => {
-      const cls = active ? (slow ? "scada-flow-slow" : "scada-flow") : "";
+    const addPipe = (d, color, active, slow, ttTitle, ttRows, reverse = false) => {
+      const cls = active ? (reverse ? "scada-flow-rev" : (slow ? "scada-flow-slow" : "scada-flow")) : "";
       pipes.push(`
         <g>
-          <path d="${d}" fill="none" stroke="${active ? color : "#334155"}" stroke-width="${active ? 4.5 : 2.5}" stroke-linecap="round" opacity="${active ? 0.35 : 0.45}"/>
+          <path d="${d}" fill="none" stroke="${active ? color : "#334155"}" stroke-width="${active ? 5 : 2.6}" stroke-linecap="round" opacity="${active ? 0.30 : 0.45}"/>
           ${active ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" class="${cls}"/>` : ""}
           <path d="${d}" class="scada-pipe-hit" ${ttAttr(ttTitle, ttRows)}/>
+        </g>`);
+    };
+    const addPipePill = (cx, cy, text, color) => {
+      const w = Math.max(54, text.length * 6.5 + 14);
+      pipePills.push(`
+        <g pointer-events="none">
+          <rect x="${cx - w / 2}" y="${cy - 9.5}" width="${w}" height="19" rx="9.5" fill="#0b1220" stroke="${color}" stroke-width="1.2"/>
+          <text x="${cx}" y="${cy + 3.5}" text-anchor="middle" fill="#f8fafc" font-size="10" font-weight="700">${esc(text)}</text>
         </g>`);
     };
 
@@ -1964,9 +2100,14 @@ class HybridHeatingPanel extends HTMLElement {
     const acPowerColor = s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : (isCool ? "#0ea5e9" : "#818cf8"));
 
     if (pos.solar_elec && pos.elec_hub) {
+      const x1 = pos.solar_elec.x + pos.solar_elec.w;
+      const y1 = pos.solar_elec.cy;
+      const x2 = pos.elec_hub.x;
+      const y2 = pos.elec_hub.cy;
+      const pCol = s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : "#4ade80");
       addPipe(
-        bezier(pos.solar_elec.x + pos.solar_elec.w, pos.solar_elec.cy, pos.elec_hub.x, pos.elec_hub.cy),
-        s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : "#4ade80"),
+        bezier(x1, y1, x2, y2),
+        pCol,
         pvActive || s.battery_heating_active,
         false,
         this.t("scada.pipe_pv_flow"),
@@ -1977,13 +2118,16 @@ class HybridHeatingPanel extends HTMLElement {
           [this.t("scada.tt_pv_stage"), `${s.pure_pv_stage ?? 0}`],
         ]
       );
+      if (pvActive) {
+        addPipePill((x1 + x2) / 2, (y1 + y2) / 2, `☀ ${Math.round(s.pv_watts || 0)}W`, "#facc15");
+      }
     }
     if (pos.solar_thermal) {
       const stCoup = cfg.solar_thermal_coupling || "main_buffer";
       const stTarget = (stCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
       if (stTarget) {
         addPipe(
-          bezier(pos.solar_thermal.x + pos.solar_thermal.w, pos.solar_thermal.cy, stTarget.x, stTarget.cy - 12),
+          bezier(pos.solar_thermal.x + pos.solar_thermal.w, pos.solar_thermal.cy, stTarget.x, stTarget.cy - 14),
           "#fb923c",
           Boolean(s.solar_thermal?.active),
           true,
@@ -1996,20 +2140,29 @@ class HybridHeatingPanel extends HTMLElement {
       }
     }
     if (pos.buffer && pos.pump) {
+      const bx2 = pos.buffer.x + pos.buffer.w;
+      const px1 = pos.pump.x;
+      const fy1 = pos.buffer.cy - 16;
+      const fy2 = pos.pump.cy - 14;
+      const ry1 = pos.pump.cy + 16;
+      const ry2 = pos.buffer.cy + 18;
       addPipe(
-        bezier(pos.buffer.x + pos.buffer.w, pos.buffer.cy - 10, pos.pump.x, pos.pump.cy - 10),
+        bezier(bx2, fy1, px1, fy2),
         hydronicColor,
         hydronicActive,
         false,
         this.t("scada.pipe_hydronic_flow"),
         [
           ["Puffer", s.buffer_temp != null ? `${s.buffer_temp} °C` : "—"],
+          s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
           [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+          s.hydronic_delta_t != null ? [this.t("scada.tt_loop_dt"), `${s.hydronic_delta_t} °C`] : null,
+          s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${s.heat_exchanger_drop} °C`] : null,
           [this.t("scada.tt_buf_trend"), `${s.buffer_trend || "—"} (${s.buffer_rate_c_per_h ?? 0} °C/h)`],
         ]
       );
       addPipe(
-        bezier(pos.pump.x, pos.pump.cy + 14, pos.buffer.x + pos.buffer.w, pos.buffer.cy + 14),
+        bezier(px1, ry1, bx2, ry2),
         isCool ? "#0284c7" : "#3b82f6",
         hydronicActive,
         true,
@@ -2019,13 +2172,32 @@ class HybridHeatingPanel extends HTMLElement {
           ["Min.", `${cfg.return_min_temp ?? 30} °C`],
         ]
       );
+      const supplyShown = s.flow_temp != null ? s.flow_temp : s.buffer_temp;
+      if (supplyShown != null) {
+        addPipePill((bx2 + px1) / 2, (fy1 + fy2) / 2, `↗ ${supplyShown}°C`, hydronicActive ? hydronicColor : "#475569");
+      }
+      if (s.return_temp != null) {
+        addPipePill((bx2 + px1) / 2, (ry1 + ry2) / 2, `↩ ${s.return_temp}°C`, hydronicActive ? "#3b82f6" : "#475569");
+      }
+    }
+    if (pos.pump && pos.manifold) {
+      addPipe(
+        `M ${pos.pump.cx} ${pos.pump.y + pos.pump.h} L ${pos.manifold.cx} ${pos.manifold.y}`,
+        hydronicColor,
+        hydronicActive,
+        false,
+        this.t("scada.node_manifold"),
+        [
+          [this.t("scada.tt_circuits_open"), `${circuits.filter((c) => c.active).length} / ${circuits.length}`],
+        ]
+      );
     }
     if (pos.a2w) {
       const a2wCoup = cfg.a2w_coupling || "direct";
       const a2wTarget = (a2wCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
       if (a2wTarget) {
         addPipe(
-          bezier(pos.a2w.x + pos.a2w.w, pos.a2w.cy, a2wTarget.x, a2wTarget.cy + 8),
+          bezier(pos.a2w.x + pos.a2w.w, pos.a2w.cy, a2wTarget.x, a2wTarget.cy + 6),
           isCool ? "#38bdf8" : (s.mode === "a2w_pv_buffer_heating" ? "#facc15" : "#fb7185"),
           Boolean(s.a2w?.active),
           false,
@@ -2043,7 +2215,7 @@ class HybridHeatingPanel extends HTMLElement {
       const gasTarget = (gasCoup === "main_buffer" && pos.buffer) ? pos.buffer : pos.pump;
       if (gasTarget) {
         addPipe(
-          bezier(pos.gas.x + pos.gas.w, pos.gas.cy, gasTarget.x, gasTarget.cy + 18),
+          bezier(pos.gas.x + pos.gas.w, pos.gas.cy, gasTarget.x, gasTarget.cy + 16),
           "#ef4444",
           Boolean(s.gas?.active),
           false,
@@ -2056,6 +2228,7 @@ class HybridHeatingPanel extends HTMLElement {
       }
     }
 
+    const hydroSourceNode = pos.manifold || pos.pump;
     roomPos.forEach((rp) => {
       const rDevs = (rp.rm.devices || []).map((id) => devsMap[id]).filter(Boolean);
       const hasRoomHydro = rDevs.some((d) => d.type === "fancoil");
@@ -2063,9 +2236,9 @@ class HybridHeatingPanel extends HTMLElement {
       const hydroOn = rDevs.some((d) => d.type === "fancoil" && (d.active_heating || d.active_cooling));
       const acOn = rDevs.some((d) => d.type === "ac" && (d.active_heating || d.active_cooling));
 
-      if (pos.pump && (hasRoomHydro || (!hasRoomAc && hasHydronic))) {
+      if (hydroSourceNode && (hasRoomHydro || (!hasRoomAc && hasHydronic))) {
         addPipe(
-          bezier(pos.pump.x + pos.pump.w, pos.pump.cy, rp.x, rp.cy + (hasRoomAc ? 14 : 0)),
+          bezier(hydroSourceNode.x + hydroSourceNode.w, hydroSourceNode.cy, rp.x, rp.cy + (hasRoomAc ? 14 : 0)),
           hydronicColor,
           hydroOn && hydronicActive,
           false,
@@ -2093,11 +2266,13 @@ class HybridHeatingPanel extends HTMLElement {
 
     const nodes = [];
 
+    // 1. SOLAR PV PANEL + 48V LFP BATTERY TOWER
     if (pos.solar_elec) {
       const p = pos.solar_elec;
       const soc = Math.max(0, Math.min(100, Number(s.soc || 0)));
       const battLocked = hasBatt && !s.battery_can_discharge;
       const segs = Math.round(soc / 20);
+      const pvBorder = s.pure_pv_active ? "#facc15" : (battLocked ? "#f59e0b" : "#334155");
       const tt = ttAttr(`${this.t("scada.node_pv")} & ${this.t("scada.node_battery")}`, [
         ["PV", `${Math.round(s.pv_watts || 0)} W`],
         [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
@@ -2108,117 +2283,187 @@ class HybridHeatingPanel extends HTMLElement {
       ]);
       nodes.push(`
         <g class="scada-node" data-scada-open="solar" ${tt}>
-          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${s.pure_pv_active ? "#facc15" : (battLocked ? "#f59e0b" : "#334155")}" stroke-width="2"/>
-          <circle cx="${p.x + 28}" cy="${p.y + 30}" r="11" fill="${pvActive ? "#facc15" : "#475569"}" class="${pvActive ? "scada-pulse" : ""}"/>
-          <text x="${p.x + 48}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pv"))}</text>
-          <text x="${p.x + 48}" y="${p.y + 44}" fill="#f8fafc" font-size="16" font-weight="800">${Math.round(s.pv_watts || 0)} W</text>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${pvBorder}" stroke-width="2"/>
+          <!-- Perspective Photovoltaic Solar Panel Array -->
+          ${pvActive ? `
+            <circle cx="${p.x + 22}" cy="${p.y + 18}" r="6.5" fill="#facc15" class="scada-pulse"/>
+            <g stroke="#fde047" stroke-width="1.3" stroke-linecap="round" class="scada-pulse">
+              <line x1="${p.x + 22}" y1="${p.y + 8}" x2="${p.x + 22}" y2="${p.y + 5}"/>
+              <line x1="${p.x + 12}" y1="${p.y + 18}" x2="${p.x + 9}" y2="${p.y + 18}"/>
+              <line x1="${p.x + 15}" y1="${p.y + 11}" x2="${p.x + 13}" y2="${p.y + 9}"/>
+              <line x1="${p.x + 29}" y1="${p.y + 11}" x2="${p.x + 31}" y2="${p.y + 9}"/>
+            </g>
+          ` : `<circle cx="${p.x + 22}" cy="${p.y + 18}" r="5.5" fill="#475569"/>`}
+          <polygon points="${p.x + 24},${p.y + 20} ${p.x + 76},${p.y + 20} ${p.x + 68},${p.y + 49} ${p.x + 14},${p.y + 49}" fill="${pvActive ? "#1d4ed8" : "#1e293b"}" stroke="${pvActive ? "#93c5fd" : "#64748b"}" stroke-width="1.6" stroke-linejoin="round"/>
+          <line x1="${p.x + 41}" y1="${p.y + 20}" x2="${p.x + 32}" y2="${p.y + 49}" stroke="${pvActive ? "#60a5fa" : "#475569"}" stroke-width="1"/>
+          <line x1="${p.x + 59}" y1="${p.y + 20}" x2="${p.x + 50}" y2="${p.y + 49}" stroke="${pvActive ? "#60a5fa" : "#475569"}" stroke-width="1"/>
+          <line x1="${p.x + 19}" y1="${p.y + 34}" x2="${p.x + 72}" y2="${p.y + 34}" stroke="${pvActive ? "#60a5fa" : "#475569"}" stroke-width="1"/>
+          <text x="${p.x + 88}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pv"))}</text>
+          <text x="${p.x + 88}" y="${p.y + 46}" fill="#f8fafc" font-size="18" font-weight="800">${Math.round(s.pv_watts || 0)} W</text>
           ${hasBatt ? `
-            <rect x="${p.x + 16}" y="${p.y + 60}" width="54" height="22" rx="4" fill="#1e293b" stroke="${battLocked ? "#f59e0b" : "#38bdf8"}" stroke-width="1.6"/>
-            <rect x="${p.x + 70}" y="${p.y + 66}" width="4" height="10" rx="1" fill="${battLocked ? "#f59e0b" : "#38bdf8"}"/>
-            ${[0,1,2,3,4].map((k) => `<rect x="${p.x + 19 + k*10}" y="${p.y + 63}" width="8" height="16" rx="1.5" fill="${k < segs ? (battLocked ? "#f59e0b" : "#38bdf8") : "#0f172a"}"/>`).join("")}
-            <text x="${p.x + 82}" y="${p.y + 76}" fill="${battLocked ? "#fbbf24" : "#38bdf8"}" font-size="14" font-weight="800">${soc.toFixed(0)}% ${battLocked ? "🔒" : ""}</text>
+            <!-- 48V LFP Battery Module -->
+            <rect x="${p.x + 16}" y="${p.y + 62}" width="58" height="26" rx="4" fill="#1e293b" stroke="${battLocked ? "#f59e0b" : "#38bdf8"}" stroke-width="1.7"/>
+            <rect x="${p.x + 74}" y="${p.y + 69}" width="4.5" height="12" rx="1.5" fill="${battLocked ? "#f59e0b" : "#38bdf8"}"/>
+            ${[0, 1, 2, 3, 4].map((k) => `<rect x="${p.x + 20 + k * 10.5}" y="${p.y + 66}" width="8" height="18" rx="1.5" fill="${k < segs ? (battLocked ? "#f59e0b" : "#38bdf8") : "#0f172a"}"/>`).join("")}
+            <text x="${p.x + 88}" y="${p.y + 73}" fill="#94a3b8" font-size="10.5" font-weight="600">${esc(this.t("scada.node_battery"))}</text>
+            <text x="${p.x + 88}" y="${p.y + 91}" fill="${battLocked ? "#fbbf24" : "#38bdf8"}" font-size="15.5" font-weight="800">${soc.toFixed(0)}% ${battLocked ? "🔒" : ""}</text>
           ` : `
-            <text x="${p.x + 16}" y="${p.y + 76}" fill="#94a3b8" font-size="11.5">${esc(this.t("scada.tt_pv_cov"))}: ${s.pv_coverage_pct ?? 0}%</text>
+            <text x="${p.x + 88}" y="${p.y + 76}" fill="#94a3b8" font-size="11.5">${esc(this.t("scada.tt_pv_cov"))}: <tspan fill="#f8fafc" font-weight="700">${s.pv_coverage_pct ?? 0}%</tspan></text>
           `}
         </g>`);
     }
 
+    // 2. STRATIFIED BUFFER TANK WITH DOMED CAPS, FEET & INTERNAL HEAT-EXCHANGER COIL
     if (pos.buffer) {
       const p = pos.buffer;
       const bt = s.buffer_temp;
       const warm = bt != null && bt >= Number(cfg.buffer_min_temp ?? 40);
       const topCol = s.buffer_overheat ? "#ef4444" : (warm ? "#f97316" : "#3b82f6");
-      const botCol = warm ? "#2563eb" : "#1e3a8a";
+      const midCol = s.buffer_overheat ? "#f97316" : (warm ? "#fb923c" : "#2563eb");
+      const botCol = warm ? "#1d4ed8" : "#1e3a8a";
       const trendIcon = s.buffer_trend === "rising" ? "↗" : (s.buffer_trend === "cooling" ? "↘" : "→");
       const tt = ttAttr(this.t("scada.node_buffer"), [
         ["Puffer", bt != null ? `${bt} °C` : "—"],
         ["Min / Vész", `${cfg.buffer_min_temp ?? 40} °C / ${cfg.buffer_max_safety_temp ?? 80} °C`],
         [this.t("scada.tt_buf_trend"), `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`],
+        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
         ["Visszatérő", s.return_temp != null ? `${s.return_temp} °C` : "—"],
+        s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${s.heat_exchanger_drop} °C`] : null,
       ]);
       nodes.push(`
         <g class="scada-node" data-scada-open="buffer" ${tt}>
           <defs>
             <linearGradient id="hhBufGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="${topCol}"/>
+              <stop offset="48%" stop-color="${midCol}"/>
               <stop offset="100%" stop-color="${botCol}"/>
             </linearGradient>
           </defs>
           <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${s.buffer_overheat ? "#ef4444" : (warm ? "#f97316" : "#334155")}" stroke-width="${s.buffer_overheat ? 3 : 2}" class="${s.buffer_overheat ? "scada-pulse" : ""}"/>
-          <rect x="${p.x + 16}" y="${p.y + 12}" width="44" height="72" rx="14" fill="url(#hhBufGrad)" stroke="#94a3b8" stroke-width="1.5"/>
-          <path d="M ${p.x+24} ${p.y+28} Q ${p.x+52} ${p.y+34} ${p.x+24} ${p.y+42} Q ${p.x+52} ${p.y+50} ${p.x+24} ${p.y+58} Q ${p.x+52} ${p.y+66} ${p.x+24} ${p.y+72}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2" stroke-linecap="round"/>
-          <text x="${p.x + 72}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_buffer"))}</text>
-          <text x="${p.x + 72}" y="${p.y + 54}" fill="#f8fafc" font-size="21" font-weight="800">${bt != null ? `${bt}°C` : "—"}</text>
-          <text x="${p.x + 72}" y="${p.y + 76}" fill="${s.buffer_overheat ? "#f87171" : "#94a3b8"}" font-size="11.5" font-weight="600">${s.buffer_overheat ? esc(this.t("scada.state_overheat")) : `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`}</text>
+          <!-- Tank Standing Feet & Pipe Stubs -->
+          <line x1="${p.x + 28}" y1="${p.y + 90}" x2="${p.x + 24}" y2="${p.y + 97}" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+          <line x1="${p.x + 56}" y1="${p.y + 90}" x2="${p.x + 60}" y2="${p.y + 97}" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+          <line x1="${p.x + 66}" y1="${p.y + 28}" x2="${p.x + 76}" y2="${p.y + 28}" stroke="${topCol}" stroke-width="3.2" stroke-linecap="round"/>
+          <line x1="${p.x + 66}" y1="${p.y + 74}" x2="${p.x + 76}" y2="${p.y + 74}" stroke="#3b82f6" stroke-width="3.2" stroke-linecap="round"/>
+          <!-- Insulated Cylinder Body -->
+          <rect x="${p.x + 18}" y="${p.y + 10}" width="48" height="82" rx="18" fill="url(#hhBufGrad)" stroke="#cbd5e1" stroke-width="1.8"/>
+          <!-- Internal Spiral Heat-Exchanger Coil -->
+          <path d="M ${p.x + 66} ${p.y + 28} H ${p.x + 30} C ${p.x + 24} ${p.y + 28}, ${p.x + 24} ${p.y + 39}, ${p.x + 30} ${p.y + 39} H ${p.x + 54} C ${p.x + 60} ${p.y + 39}, ${p.x + 60} ${p.y + 50}, ${p.x + 54} ${p.y + 50} H ${p.x + 30} C ${p.x + 24} ${p.y + 50}, ${p.x + 24} ${p.y + 61}, ${p.x + 30} ${p.y + 61} H ${p.x + 54} C ${p.x + 60} ${p.y + 61}, ${p.x + 60} ${p.y + 74}, ${p.x + 54} ${p.y + 74} H ${p.x + 66}" fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="2" stroke-linecap="round"/>
+          <!-- Side Thermometer Dial -->
+          <circle cx="${p.x + 18}" cy="${p.y + 34}" r="6" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.3"/>
+          <line x1="${p.x + 18}" y1="${p.y + 34}" x2="${p.x + 21}" y2="${p.y + 31}" stroke="${topCol}" stroke-width="1.4" stroke-linecap="round"/>
+          <text x="${p.x + 86}" y="${p.y + 30}" fill="#94a3b8" font-size="11.5" font-weight="600">${esc(this.t("scada.node_buffer"))}</text>
+          <text x="${p.x + 86}" y="${p.y + 59}" fill="#f8fafc" font-size="23" font-weight="800">${bt != null ? `${bt}°C` : "—"}</text>
+          <text x="${p.x + 86}" y="${p.y + 82}" fill="${s.buffer_overheat ? "#f87171" : (s.buffer_trend === "rising" ? "#fb923c" : "#94a3b8")}" font-size="11.5" font-weight="600">${s.buffer_overheat ? esc(this.t("scada.state_overheat")) : `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`}</text>
         </g>`);
     }
 
+    // 3. SOLAR THERMAL VACUUM-TUBE / ROOF COLLECTOR
     if (pos.solar_thermal) {
       const p = pos.solar_thermal;
       const stOn = Boolean(s.solar_thermal?.active);
+      const stFault = Boolean(sFaults.solar_thermal);
+      const stCol = stFault ? "#ef4444" : (stOn ? "#fb923c" : "#64748b");
       const tt = ttAttr(this.t("scada.node_solar_thermal"), [
         ["ΔT", s.solar_thermal?.delta_t != null ? `${s.solar_thermal.delta_t} °C` : "—"],
         ["Bekötés", cfg.solar_thermal_coupling || "main_buffer"],
       ]);
       nodes.push(`
         <g class="scada-node" data-scada-open="sources" ${tt}>
-          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${stOn ? "#fb923c" : "#334155"}" stroke-width="2"/>
-          <rect x="${p.x + 16}" y="${p.y + 20}" width="44" height="54" rx="6" fill="#1e293b" stroke="${stOn ? "#fb923c" : "#64748b"}" stroke-width="1.6"/>
-          <line x1="${p.x + 30}" y1="${p.y + 20}" x2="${p.x + 30}" y2="${p.y + 74}" stroke="${stOn ? "#fb923c" : "#475569"}" stroke-width="1.5"/>
-          <line x1="${p.x + 46}" y1="${p.y + 20}" x2="${p.x + 46}" y2="${p.y + 74}" stroke="${stOn ? "#fb923c" : "#475569"}" stroke-width="1.5"/>
-          <text x="${p.x + 72}" y="${p.y + 32}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_solar_thermal"))}</text>
-          <text x="${p.x + 72}" y="${p.y + 56}" fill="#f8fafc" font-size="18" font-weight="800">${s.solar_thermal?.delta_t != null ? `Δ${s.solar_thermal.delta_t}°C` : (stOn ? "ON" : "OFF")}</text>
-          <text x="${p.x + 72}" y="${p.y + 76}" fill="${stOn ? "#fb923c" : "#64748b"}" font-size="11.5">${esc(this.t(stOn ? "scada.state_running" : "scada.state_idle"))}</text>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${stFault ? "#ef4444" : (stOn ? "#fb923c" : "#334155")}" stroke-width="2"/>
+          <!-- Sloped Vacuum Tube Solar Thermal Collector -->
+          <rect x="${p.x + 22}" y="${p.y + 18}" width="50" height="8" rx="3" fill="#b45309" stroke="#f59e0b" stroke-width="1.2"/>
+          ${[0, 1, 2, 3, 4].map((k) => `
+            <line x1="${p.x + 28 + k * 9.5}" y1="${p.y + 26}" x2="${p.x + 18 + k * 9.5}" y2="${p.y + 84}" stroke="${stCol}" stroke-width="5" stroke-linecap="round"/>
+            <line x1="${p.x + 28 + k * 9.5}" y1="${p.y + 26}" x2="${p.x + 18 + k * 9.5}" y2="${p.y + 84}" stroke="${stOn ? "#fde047" : "#334155"}" stroke-width="1.4" stroke-linecap="round"/>
+          `).join("")}
+          <text x="${p.x + 86}" y="${p.y + 32}" fill="#94a3b8" font-size="11.5" font-weight="600">${esc(this.t("scada.node_solar_thermal"))}</text>
+          <text x="${p.x + 86}" y="${p.y + 58}" fill="#f8fafc" font-size="19" font-weight="800">${s.solar_thermal?.delta_t != null ? `Δ${s.solar_thermal.delta_t}°C` : (stOn ? "ON" : "OFF")}</text>
+          <text x="${p.x + 86}" y="${p.y + 80}" fill="${stCol}" font-size="11.5" font-weight="600">${esc(stFault ? this.t("scada.state_fault") : this.t(stOn ? "scada.state_running" : "scada.state_idle"))}</text>
         </g>`);
     }
 
+    // 4. AIR-TO-WATER (A2W) MONOBLOCK HEAT PUMP OUTDOOR UNIT
     if (pos.a2w) {
       const p = pos.a2w;
       const a2wOn = Boolean(s.a2w?.active);
       const defrost = Boolean(s.a2w?.defrosting);
+      const a2wFault = Boolean(sFaults.a2w);
       const pvBoost = s.mode === "a2w_pv_buffer_heating";
-      const stLbl = defrost ? this.t("scada.state_defrost") : (pvBoost ? this.t("scada.state_pv_boost") : (a2wOn ? (isCool ? this.t("scada.state_cooling") : this.t("scada.state_running")) : this.t("scada.state_idle")));
-      const accent = defrost ? "#38bdf8" : (pvBoost ? "#facc15" : (a2wOn ? (isCool ? "#0ea5e9" : "#fb7185") : "#334155"));
+      const stLbl = a2wFault ? this.t("scada.state_fault") : (defrost ? this.t("scada.state_defrost") : (pvBoost ? this.t("scada.state_pv_boost") : (a2wOn ? (isCool ? this.t("scada.state_cooling") : this.t("scada.state_running")) : this.t("scada.state_idle"))));
+      const accent = a2wFault ? "#ef4444" : (defrost ? "#38bdf8" : (pvBoost ? "#facc15" : (a2wOn ? (isCool ? "#0ea5e9" : "#fb7185") : "#334155")));
+      const fanCol = a2wOn ? accent : "#64748b";
       const tt = ttAttr(this.t("scada.node_a2w"), [
         ["Állapot", stLbl],
         ["Bekötés", cfg.a2w_coupling || "direct"],
         [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : `${cfg.a2w_buffer_target_temp ?? 45} °C`],
         [this.t("scada.tt_dew_point"), s.indoor_dew_point != null ? `${s.indoor_dew_point} °C / min ${s.safe_min_cool_flow ?? "—"} °C` : "—"],
       ]);
+      const fx = p.x + 36, fy = p.y + 50;
       nodes.push(`
         <g class="scada-node" data-scada-open="sources" ${tt}>
           <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${accent}" stroke-width="2"/>
-          <circle cx="${p.x + 38}" cy="${p.y + 48}" r="20" fill="#1e293b" stroke="${accent}" stroke-width="1.8"/>
+          <!-- Outdoor Monoblock Heat Pump Casing & Mounting Feet -->
+          <rect x="${p.x + 14}" y="${p.y + 18}" width="64" height="62" rx="6" fill="#1e293b" stroke="${a2wOn ? accent : "#64748b"}" stroke-width="1.6"/>
+          <rect x="${p.x + 20}" y="${p.y + 80}" width="10" height="5" rx="1" fill="#64748b"/>
+          <rect x="${p.x + 62}" y="${p.y + 80}" width="10" height="5" rx="1" fill="#64748b"/>
+          <!-- Right Control Louver Panel -->
+          <line x1="${p.x + 62}" y1="${p.y + 28}" x2="${p.x + 73}" y2="${p.y + 28}" stroke="#64748b" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="${p.x + 62}" y1="${p.y + 35}" x2="${p.x + 73}" y2="${p.y + 35}" stroke="#64748b" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="${p.x + 62}" y1="${p.y + 42}" x2="${p.x + 73}" y2="${p.y + 42}" stroke="#64748b" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="${p.x + 68}" cy="${p.y + 66}" r="3" fill="${a2wFault ? "#ef4444" : (a2wOn ? "#4ade80" : "#475569")}"/>
+          <!-- Recessed Circular Fan Shroud & 3-Blade Aerodynamic Fan -->
+          <circle cx="${fx}" cy="${fy}" r="19" fill="#0f172a" stroke="${fanCol}" stroke-width="1.6"/>
           <g class="${a2wOn ? "scada-spin" : ""}">
-            <path d="M ${p.x+38} ${p.y+33} L ${p.x+43} ${p.y+48} L ${p.x+33} ${p.y+48} Z" fill="${a2wOn ? accent : "#64748b"}"/>
-            <path d="M ${p.x+38} ${p.y+63} L ${p.x+33} ${p.y+48} L ${p.x+43} ${p.y+48} Z" fill="${a2wOn ? accent : "#64748b"}"/>
-            <path d="M ${p.x+23} ${p.y+48} L ${p.x+38} ${p.y+43} L ${p.x+38} ${p.y+53} Z" fill="${a2wOn ? accent : "#64748b"}"/>
-            <path d="M ${p.x+53} ${p.y+48} L ${p.x+38} ${p.y+53} L ${p.x+38} ${p.y+43} Z" fill="${a2wOn ? accent : "#64748b"}"/>
+            <path d="M ${fx} ${fy} C ${fx - 6} ${fy - 10}, ${fx + 6} ${fy - 17}, ${fx + 9} ${fy - 12} C ${fx + 10} ${fy - 6}, ${fx + 4} ${fy - 2}, ${fx} ${fy} Z" fill="${fanCol}"/>
+            <path d="M ${fx} ${fy} C ${fx + 12} ${fy - 2}, ${fx + 14} ${fy + 10}, ${fx + 7} ${fy + 13} C ${fx + 2} ${fy + 13}, ${fx + 1} ${fy + 5}, ${fx} ${fy} Z" fill="${fanCol}"/>
+            <path d="M ${fx} ${fy} C ${fx - 5} ${fy + 12}, ${fx - 16} ${fy + 7}, ${fx - 15} ${fy} C ${fx - 13} ${fy - 5}, ${fx - 5} ${fy - 2}, ${fx} ${fy} Z" fill="${fanCol}"/>
           </g>
-          <text x="${p.x + 70}" y="${p.y + 32}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_a2w"))}</text>
-          <text x="${p.x + 70}" y="${p.y + 56}" fill="#f8fafc" font-size="16" font-weight="800">${esc(stLbl)}</text>
-          <text x="${p.x + 70}" y="${p.y + 76}" fill="#94a3b8" font-size="11">${smart.weather_comp_target != null ? `📈 ${smart.weather_comp_target}°C` : ""}</text>
+          <circle cx="${fx}" cy="${fy}" r="4" fill="#cbd5e1"/>
+          <text x="${p.x + 88}" y="${p.y + 32}" fill="#94a3b8" font-size="11.5" font-weight="600">${esc(this.t("scada.node_a2w"))}</text>
+          <text x="${p.x + 88}" y="${p.y + 57}" fill="#f8fafc" font-size="16" font-weight="800">${esc(stLbl)}</text>
+          <text x="${p.x + 88}" y="${p.y + 79}" fill="#94a3b8" font-size="11">${smart.weather_comp_target != null ? `📈 ${smart.weather_comp_target}°C` : ""}</text>
         </g>`);
     }
 
+    // 5. WALL-HUNG CONDENSING GAS BOILER WITH CHIMNEY & BURNER WINDOW
     if (pos.gas) {
       const p = pos.gas;
       const gasOn = Boolean(s.gas?.active);
+      const gasFault = Boolean(sFaults.gas);
+      const gBorder = gasFault ? "#ef4444" : (gasOn ? "#ef4444" : "#334155");
       const tt = ttAttr(this.t("scada.node_gas"), [
-        ["Állapot", this.t(gasOn ? "scada.state_running" : "scada.state_idle")],
+        ["Állapot", gasFault ? this.t("scada.state_fault") : this.t(gasOn ? "scada.state_running" : "scada.state_idle")],
         ["Bekötés", cfg.gas_coupling || "direct"],
         [this.t("scada.tt_wc_target"), smart.weather_comp_target != null ? `${smart.weather_comp_target} °C` : "—"],
       ]);
       nodes.push(`
         <g class="scada-node" data-scada-open="sources" ${tt}>
-          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${gasOn ? "#ef4444" : "#334155"}" stroke-width="2"/>
-          <path d="M ${p.x+38} ${p.y+22} C ${p.x+52} ${p.y+40} ${p.x+54} ${p.y+68} ${p.x+38} ${p.y+72} C ${p.x+22} ${p.y+68} ${p.x+24} ${p.y+40} ${p.x+38} ${p.y+22} Z" fill="${gasOn ? "#ef4444" : "#334155"}" class="${gasOn ? "scada-pulse" : ""}"/>
-          <path d="M ${p.x+38} ${p.y+40} C ${p.x+45} ${p.y+50} ${p.x+45} ${p.y+64} ${p.x+38} ${p.y+66} C ${p.x+31} ${p.y+64} ${p.x+31} ${p.y+50} ${p.x+38} ${p.y+40} Z" fill="${gasOn ? "#fde047" : "#475569"}"/>
-          <text x="${p.x + 70}" y="${p.y + 34}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_gas"))}</text>
-          <text x="${p.x + 70}" y="${p.y + 58}" fill="#f8fafc" font-size="17" font-weight="800">${esc(this.t(gasOn ? "scada.state_running" : "scada.state_idle"))}</text>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${gBorder}" stroke-width="2"/>
+          <!-- Coaxial Flue Chimney -->
+          <rect x="${p.x + 38}" y="${p.y + 8}" width="12" height="12" rx="2" fill="#475569" stroke="#94a3b8" stroke-width="1.2"/>
+          <!-- Wall-Hung Boiler Cabinet -->
+          <rect x="${p.x + 20}" y="${p.y + 19}" width="48" height="64" rx="6" fill="#1e293b" stroke="${gasOn ? "#f87171" : "#94a3b8"}" stroke-width="1.7"/>
+          <!-- Bottom Pipe Stubs -->
+          <line x1="${p.x + 30}" y1="${p.y + 83}" x2="${p.x + 30}" y2="${p.y + 93}" stroke="#ef4444" stroke-width="2.6"/>
+          <line x1="${p.x + 44}" y1="${p.y + 83}" x2="${p.x + 44}" y2="${p.y + 93}" stroke="#facc15" stroke-width="2.4"/>
+          <line x1="${p.x + 58}" y1="${p.y + 83}" x2="${p.x + 58}" y2="${p.y + 93}" stroke="#3b82f6" stroke-width="2.6"/>
+          <!-- Combustion Flame Viewing Window -->
+          <rect x="${p.x + 28}" y="${p.y + 27}" width="32" height="32" rx="5" fill="#090d16" stroke="#475569" stroke-width="1.2"/>
+          <g class="${gasOn ? "scada-flame" : ""}">
+            <path d="M ${p.x + 44} ${p.y + 32} C ${p.x + 52} ${p.y + 42} ${p.x + 53} ${p.y + 54} ${p.x + 44} ${p.y + 56} C ${p.x + 35} ${p.y + 54} ${p.x + 36} ${p.y + 42} ${p.x + 44} ${p.y + 32} Z" fill="${gasOn ? "#ef4444" : "#334155"}"/>
+            <path d="M ${p.x + 44} ${p.y + 41} C ${p.x + 49} ${p.y + 47} ${p.x + 49} ${p.y + 54} ${p.x + 44} ${p.y + 55} C ${p.x + 39} ${p.y + 54} ${p.x + 39} ${p.y + 47} ${p.x + 44} ${p.y + 41} Z" fill="${gasOn ? "#38bdf8" : "#475569"}"/>
+          </g>
+          <!-- Boiler Control Bar & Pressure Gauge -->
+          <circle cx="${p.x + 34}" cy="${p.y + 71}" r="4.5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.1"/>
+          <rect x="${p.x + 44}" y="${p.y + 68}" width="16" height="6" rx="2" fill="${gasOn ? "#4ade80" : "#334155"}"/>
+          <text x="${p.x + 86}" y="${p.y + 34}" fill="#94a3b8" font-size="11.5" font-weight="600">${esc(this.t("scada.node_gas"))}</text>
+          <text x="${p.x + 86}" y="${p.y + 59}" fill="#f8fafc" font-size="17" font-weight="800">${esc(gasFault ? this.t("scada.state_fault") : this.t(gasOn ? "scada.state_running" : "scada.state_idle"))}</text>
+          <text x="${p.x + 86}" y="${p.y + 80}" fill="#94a3b8" font-size="11">${smart.weather_comp_target != null ? `📈 ${smart.weather_comp_target}°C` : ""}</text>
         </g>`);
     }
 
+    // 6. HYBRID INVERTER & HOUSE LOAD HUB
     if (pos.elec_hub) {
       const p = pos.elec_hub;
       const tt = ttAttr(this.t("scada.node_inverter"), [
@@ -2229,41 +2474,113 @@ class HybridHeatingPanel extends HTMLElement {
       nodes.push(`
         <g class="scada-node" data-scada-open="solar" ${tt}>
           <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${acElectricActive ? acPowerColor : "#334155"}" stroke-width="2"/>
-          <text x="${p.x + 14}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">⚡ ${esc(this.t("scada.node_inverter"))}</text>
-          <text x="${p.x + 14}" y="${p.y + 50}" fill="#f8fafc" font-size="16" font-weight="800">${Math.round(s.load_watts || 0)} W</text>
-          <text x="${p.x + 14}" y="${p.y + 68}" fill="${s.pure_pv_active ? "#facc15" : "#94a3b8"}" font-size="11">${s.pure_pv_active ? `☀ PV #${s.pure_pv_stage}` : `${s.pv_coverage_pct ?? 0}% PV`}</text>
+          <!-- Wall-Mounted Hybrid Inverter Box with Top Heatsink Fins & LCD Screen -->
+          ${[0, 1, 2, 3, 4].map((k) => `<line x1="${p.x + 20 + k * 7}" y1="${p.y + 11}" x2="${p.x + 20 + k * 7}" y2="${p.y + 17}" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>`).join("")}
+          <rect x="${p.x + 15}" y="${p.y + 16}" width="38" height="56" rx="5" fill="#1e293b" stroke="${acElectricActive ? acPowerColor : "#94a3b8"}" stroke-width="1.6"/>
+          <rect x="${p.x + 21}" y="${p.y + 23}" width="26" height="16" rx="2.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1"/>
+          <path d="M ${p.x + 25} ${p.y + 31} Q ${p.x + 29} ${p.y + 26} ${p.x + 34} ${p.y + 31} T ${p.x + 43} ${p.y + 31}" fill="none" stroke="#38bdf8" stroke-width="1.4"/>
+          <path d="M ${p.x + 36} ${p.y + 45} L ${p.x + 29} ${p.y + 56} H ${p.x + 34} L ${p.x + 31} ${p.y + 65} L ${p.x + 40} ${p.y + 53} H ${p.x + 35} Z" fill="${pvActive ? "#facc15" : "#94a3b8"}"/>
+          <circle cx="${p.x + 22}" cy="${p.y + 63}" r="2.2" fill="${pvActive || acElectricActive ? "#4ade80" : "#475569"}"/>
+          <text x="${p.x + 64}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_inverter"))}</text>
+          <text x="${p.x + 64}" y="${p.y + 52}" fill="#f8fafc" font-size="18" font-weight="800">${Math.round(s.load_watts || 0)} W</text>
+          <text x="${p.x + 64}" y="${p.y + 72}" fill="${s.pure_pv_active ? "#facc15" : "#94a3b8"}" font-size="11" font-weight="600">${s.pure_pv_active ? `☀ PV #${s.pure_pv_stage}` : `${s.pv_coverage_pct ?? 0}% PV`}</text>
         </g>`);
     }
 
+    // 7. CENTRIFUGAL CIRCULATION PUMP WITH VOLUTE HOUSING & CURVED IMPELLER
     if (pos.pump) {
       const p = pos.pump;
       const ecoParked = eco.enabled && (eco.state === "eco_standby" || eco.state === "min_off_hold");
       const pumpOn = Boolean(s.pump_running);
       const openCircs = circuits.filter((c) => c.active).length;
-      const pumpSub = ecoParked
+      const pumpSub = sFaults.buffer
+        ? this.t("scada.state_fault")
+        : (s.hydronic_priming || eco.state === "pipe_priming")
+        ? `🔥 ${this.t("scada.state_pipe_priming")}`
+        : ecoParked
         ? `🍃 ${this.t("scada.state_eco_parked")}`
         : (eco.state === "preheat" ? `⏱ ${this.t("scada.state_preheat")}` : (pumpOn ? this.t("scada.state_running") : this.t("scada.state_idle")));
+      const ringCol = sFaults.buffer ? "#ef4444" : (s.hydronic_priming ? "#f59e0b" : (ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#475569")));
       const tt = ttAttr(this.t("scada.node_pump"), [
         ["Állapot", pumpSub],
+        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
         [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
         eco.enabled ? [this.t("scada.tt_eco_k"), `${eco.k_factor} (${eco.learned_samples} minta)`] : null,
         eco.enabled ? [this.t("scada.tt_eco_saved"), `${eco.saved_min_today ?? 0} p ma / ${eco.saved_min_total ?? 0} p össz`] : null,
         circuits.length ? [this.t("scada.tt_circuits_open"), `${openCircs} / ${circuits.length}`] : null,
       ]);
+      const pcx = p.x + 38, pcy = p.y + 48;
       nodes.push(`
         <g class="scada-node" data-scada-open="pump" ${tt}>
-          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#334155")}" stroke-width="2"/>
-          <circle cx="${p.x + 32}" cy="${p.y + 44}" r="18" fill="#1e293b" stroke="${ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#475569")}" stroke-width="2"/>
-          <g class="${pumpOn ? "scada-spin" : ""}">
-            <line x1="${p.x + 32}" y1="${p.y + 30}" x2="${p.x + 32}" y2="${p.y + 58}" stroke="${pumpOn ? hydronicColor : "#64748b"}" stroke-width="3" stroke-linecap="round"/>
-            <line x1="${p.x + 18}" y1="${p.y + 44}" x2="${p.x + 46}" y2="${p.y + 44}" stroke="${pumpOn ? hydronicColor : "#64748b"}" stroke-width="3" stroke-linecap="round"/>
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="#0f172a" stroke="${ringCol}" stroke-width="2"/>
+          <!-- Volute Flanges (Inlet Left / Discharge Right) -->
+          <rect x="${p.x + 11}" y="${pcy - 7}" width="10" height="14" rx="2" fill="#334155" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="${p.x + 55}" y="${pcy - 18}" width="10" height="12" rx="2" fill="#334155" stroke="#94a3b8" stroke-width="1.2"/>
+          <!-- Centrifugal Pump Volute Snail Body -->
+          <circle cx="${pcx}" cy="${pcy}" r="22" fill="#1e293b" stroke="${ringCol}" stroke-width="2.2"/>
+          <circle cx="${pcx}" cy="${pcy}" r="16" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+          <!-- 4 Curved Centrifugal Impeller Vanes -->
+          <g class="${pumpOn ? "scada-spin" : ""}" stroke="${pumpOn ? ringCol : "#64748b"}" stroke-width="2.6" stroke-linecap="round" fill="none">
+            <path d="M ${pcx} ${pcy} Q ${pcx + 7} ${pcy - 6} ${pcx + 2} ${pcy - 13}"/>
+            <path d="M ${pcx} ${pcy} Q ${pcx + 6} ${pcy + 7} ${pcx + 13} ${pcy + 2}"/>
+            <path d="M ${pcx} ${pcy} Q ${pcx - 7} ${pcy + 6} ${pcx - 2} ${pcy + 13}"/>
+            <path d="M ${pcx} ${pcy} Q ${pcx - 6} ${pcy - 7} ${pcx - 13} ${pcy - 2}"/>
           </g>
-          <text x="${p.x + 60}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pump"))}</text>
-          <text x="${p.x + 60}" y="${p.y + 50}" fill="#f8fafc" font-size="14" font-weight="800">${esc(pumpSub)}</text>
-          <text x="${p.x + 60}" y="${p.y + 70}" fill="#94a3b8" font-size="11">${s.return_temp != null ? `↩ ${s.return_temp}°C` : ""}${circuits.length ? ` · ${openCircs}/${circuits.length}` : ""}</text>
+          <circle cx="${pcx}" cy="${pcy}" r="4.2" fill="#e2e8f0"/>
+          <text x="${p.x + 72}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pump"))}</text>
+          <text x="${p.x + 72}" y="${p.y + 52}" fill="#f8fafc" font-size="14" font-weight="800">${esc(pumpSub)}</text>
+          <text x="${p.x + 72}" y="${p.y + 75}" fill="#94a3b8" font-size="11">${s.flow_temp != null ? `↗${s.flow_temp}° ` : ""}${s.return_temp != null ? `↩${s.return_temp}°` : ""}${circuits.length ? ` · ${openCircs}/${circuits.length}` : ""}</text>
         </g>`);
     }
 
+    // 8. VISUAL MANIFOLD COLLECTOR BAR (OSZTÓ-GYŰJTŐ) WHEN CIRCUITS ARE CONFIGURED
+    if (pos.manifold) {
+      const m = pos.manifold;
+      const nC = circuits.length;
+      const barX = m.x + 16;
+      const barW = m.w - 32;
+      const stepX = barW / Math.max(1, nC);
+      const portElems = circuits.map((c, idx) => {
+        const px = barX + stepX * idx + stepX / 2;
+        const isCapped = (!c.enabled) || ((!c.devices || c.devices.length === 0) && !c.control_entity);
+        const cOn = Boolean(c.active && hydronicActive && !isCapped);
+        const portCol = isCapped ? "#475569" : (c.isolated_for_cooling ? "#f59e0b" : (cOn ? hydronicColor : "#64748b"));
+        const cStatus = isCapped
+          ? this.t("scada.manifold_capped")
+          : (!c.control_entity ? this.t("scada.manifold_passive") : (c.active ? this.t("live.circuit_open") : this.t("live.circuit_closed")));
+        const ctt = ttAttr(`${c.name}`, [
+          ["Állapot", cStatus],
+          c.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${c.flow_temp} °C`] : null,
+          c.return_temp != null ? [this.t("scada.pipe_hydronic_return"), `${c.return_temp} °C`] : null,
+          c.delta_t != null ? [this.t("scada.tt_loop_dt"), `${c.delta_t} °C`] : null,
+          c.devices?.length ? ["Hőleadók", c.devices.map((id) => this._devName(id)).join(", ")] : null,
+        ]);
+        return `
+          <g class="scada-node" ${ctt}>
+            ${isCapped ? `
+              <!-- Capped / Plugged Spare Port -->
+              <line x1="${px}" y1="${m.y + 38}" x2="${px}" y2="${m.y + 52}" stroke="#475569" stroke-width="2.4"/>
+              <line x1="${px - 5}" y1="${m.y + 52}" x2="${px + 5}" y2="${m.y + 52}" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+            ` : `
+              <!-- Active / Open Loop Port -->
+              <line x1="${px}" y1="${m.y + 38}" x2="${px}" y2="${m.y + 64}" stroke="${portCol}" stroke-width="${cOn ? 3.2 : 2.2}"/>
+              <circle cx="${px}" cy="${m.y + 51}" r="4" fill="${cOn ? portCol : "#0f172a"}" stroke="${portCol}" stroke-width="1.5"/>
+            `}
+            <text x="${px}" y="${m.y + 78}" text-anchor="middle" fill="${isCapped ? "#64748b" : "#cbd5e1"}" font-size="9" font-weight="700">${idx + 1}</text>
+          </g>`;
+      }).join("");
+      nodes.push(`
+        <g>
+          <rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.6"/>
+          <text x="${m.x + 14}" y="${m.y + 18}" fill="#94a3b8" font-size="10.5" font-weight="700">${esc(this.t("scada.node_manifold"))} (${nC})</text>
+          <!-- Supply (Hot) & Return (Cool) Collector Bars -->
+          <rect x="${barX}" y="${m.y + 28}" width="${barW}" height="8" rx="4" fill="${hydronicActive ? hydronicColor : "#475569"}"/>
+          <rect x="${barX}" y="${m.y + 62}" width="${barW}" height="6" rx="3" fill="${hydronicActive ? "#3b82f6" : "#334155"}"/>
+          ${portElems}
+        </g>`);
+    }
+
+    // 9. ROOM CARDS WITH CRISP VECTOR EMITTER ILLUSTRATIONS (FANCOIL / RADIATOR / FLOOR / CEILING / SPLIT AC)
     roomPos.forEach((rp) => {
       const rm = rp.rm;
       const rDevs = (rm.devices || []).map((id) => devsMap[id]).filter(Boolean);
@@ -2274,14 +2591,30 @@ class HybridHeatingPanel extends HTMLElement {
         ? "#64748b"
         : (rm.boost_active ? "#fb923c" : (isActiveCool ? "#38bdf8" : (isActiveHeat ? "#f97316" : "#334155")));
       const smBadges = this._scadaRoomSmartBadges(rm);
-      const emitterIcons = rDevs.map((d) => {
-        const on = Boolean(d.active_heating || d.active_cooling);
-        const et = d.emitter_type || (d.type === "ac" ? "ac" : "fancoil");
-        if (et === "ac") return on ? "❄" : "▫";
-        if (et === "radiator") return on ? "▤" : "▥";
-        if (et === "underfloor") return on ? "〰" : "─";
-        return on ? "🌀" : "○";
-      }).join(" ");
+
+      // Lay out individual vector emitter badges on the right half of the room card!
+      const badgeW = 54;
+      const badgeH = 38;
+      const badgeGap = 6;
+      const shownDevs = rDevs.slice(0, 3);
+      let emitterSvg = "";
+      if (shownDevs.length) {
+        const totalW = shownDevs.length * badgeW + (shownDevs.length - 1) * badgeGap;
+        const startBx = rp.x + rp.w - 12 - totalW;
+        const startBy = rp.y + rp.h - badgeH - 10;
+        emitterSvg = shownDevs.map((d, k) =>
+          this._renderScadaEmitterBadge(d, startBx + k * (badgeW + badgeGap), startBy, badgeW, badgeH, isCool)
+        ).join("");
+      } else {
+        // Monitor-only room (e.g. dumb radiator + thermometer)
+        const mx = rp.x + rp.w - 84;
+        const my = rp.y + rp.h - 36;
+        emitterSvg = `
+          <g>
+            <rect x="${mx}" y="${my}" width="72" height="24" rx="6" fill="rgba(30,41,59,0.85)" stroke="#334155" stroke-width="1"/>
+            <text x="${mx + 36}" y="${my + 15.5}" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-weight="600">🌡 ${esc(this.t("scada.emitter_monitor"))}</text>
+          </g>`;
+      }
 
       const sm = rm.smart || {};
       const tt = ttAttr(rm.name, [
@@ -2296,17 +2629,18 @@ class HybridHeatingPanel extends HTMLElement {
       nodes.push(`
         <g class="scada-node" data-scada-open="room:${esc(rm.id)}" ${tt}>
           <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}"/>
-          <text x="${rp.x + 14}" y="${rp.y + 24}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
-          <text x="${rp.x + rp.w - 14}" y="${rp.y + 24}" text-anchor="end" fill="#94a3b8" font-size="13">${esc(emitterIcons)}</text>
-          <text x="${rp.x + 14}" y="${rp.y + 52}" fill="#f8fafc" font-size="20" font-weight="800">${rm.room_temp != null ? `${rm.room_temp}°C` : "—"}</text>
-          <text x="${rp.x + 96}" y="${rp.y + 50}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="13.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}</text>
-          ${smBadges.length ? `<text x="${rp.x + 14}" y="${rp.y + rp.h - 10}" fill="#4ade80" font-size="11" font-weight="600">${esc(smBadges.join(" · "))}</text>` : ""}
+          <text x="${rp.x + 14}" y="${rp.y + 23}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
+          ${smBadges.length ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#4ade80" font-size="10" font-weight="700">${esc(smBadges[0])}</text>` : ""}
+          <text x="${rp.x + 14}" y="${rp.y + 56}" fill="#f8fafc" font-size="21" font-weight="800">${rm.room_temp != null ? `${rm.room_temp}°C` : "—"}</text>
+          <text x="${rp.x + 14}" y="${rp.y + 76}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="12.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}${rm.room_humidity != null ? `  💧${Math.round(rm.room_humidity)}%` : ""}</text>
+          ${emitterSvg}
         </g>`);
     });
 
     return `
       <svg class="scada-svg" viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">
         ${pipes.join("")}
+        ${pipePills.join("")}
         ${nodes.join("")}
       </svg>`;
   }
@@ -2442,6 +2776,19 @@ class HybridHeatingPanel extends HTMLElement {
     const modeLabel = this.t(`modes.${s.mode || "standby"}`);
     const reasonLabel = this.t(`reasons.${s.mode_reason || "no_heating_demand"}`);
     return `
+      ${Object.keys(s.source_faults || {}).length ? `
+        <div class="card card-err" style="padding:10px 14px;margin-bottom:12px">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <strong>⚠ ${esc(this.t("scada.fault_banner_title"))}</strong>
+              <div style="font-size:12px;opacity:.9;margin-top:3px">
+                ${Object.values(s.source_faults || {}).map((f) => `${esc(f.source)} (${esc(f.reason)})`).join(" · ")}
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-warn" id="btn-reset-source-faults">${esc(this.t("scada.btn_reset_faults"))}</button>
+          </div>
+        </div>
+      ` : ""}
       ${s.dry_run ? `
         <div class="card card-warn" style="padding:10px 14px;margin-bottom:12px">
           <strong>🧪 ${esc(this.t("live.dry_run_badge"))}</strong> — ${esc(this.t("live.dry_run_banner"))}
@@ -2710,7 +3057,7 @@ class HybridHeatingPanel extends HTMLElement {
                   <tr>
                     <td><strong>${esc(c.name)}</strong> ${c.enabled ? "" : `<span class="badge badge-muted">${esc(this.t("off"))}</span>`}</td>
                     <td><code>${esc(c.control_entity || "—")}</code></td>
-                    <td>${c.return_temp != null ? c.return_temp + " °C" : "—"}</td>
+                    <td>${c.flow_temp != null ? `↗ ${c.flow_temp} °C / ` : ""}${c.return_temp != null ? `↩ ${c.return_temp} °C` : "—"}${c.delta_t != null ? ` <small style="opacity:.75">(Δ${c.delta_t}°C)</small>` : ""}</td>
                     <td>${(c.devices || []).map((d) => esc(this._devName(d))).join(", ") || "—"}</td>
                     <td>
                       ${c.isolated_for_cooling
@@ -3440,6 +3787,7 @@ class HybridHeatingPanel extends HTMLElement {
               ${adv ? `<th>${esc(this.t("devices.col_hysteresis"))}</th>` : ""}
               <th>${esc(this.t("devices.col_can_cool"))}</th>
               <th>${esc(this.t("devices.col_room_sensor"))}</th>
+              <th>${esc(this.t("devices.col_isolation_valve"))}</th>
               <th>${esc(this.t("devices.col_window_sensor"))}</th>
             </tr>
           </thead>
@@ -3462,7 +3810,16 @@ class HybridHeatingPanel extends HTMLElement {
               return `
               <tr>
                 <td><strong>${esc(this._devName(eid))}</strong><br><small style="opacity:.65">${esc(eid)}</small></td>
-                <td>${esc(d.type === "ac" ? this.t("device_type_ac") : this.t("device_type_fancoil"))}</td>
+                <td>
+                  ${d.type === "ac"
+                    ? esc(this.t("device_type_ac"))
+                    : `<select data-dev-emitter-type="${esc(eid)}" title="${esc(this.t("devices.col_emitter_type"))}" style="font-size:12px;padding:4px 6px">
+                        <option value="fancoil" ${(d.emitter_type || "fancoil") === "fancoil" ? "selected" : ""}>🌀 ${esc(this.t("scada.emitter_fancoil"))}</option>
+                        <option value="radiator" ${d.emitter_type === "radiator" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_radiator"))}</option>
+                        <option value="underfloor" ${d.emitter_type === "underfloor" ? "selected" : ""}>〰 ${esc(this.t("scada.emitter_underfloor"))}</option>
+                        <option value="ceiling" ${d.emitter_type === "ceiling" ? "selected" : ""}>▬ ${esc(this.t("scada.emitter_ceiling"))}</option>
+                      </select>`}
+                </td>
                 <td><input type="checkbox" data-dev-en="${esc(eid)}" ${d.enabled ? "checked" : ""}></td>
                 <td>
                   ${d.type === "ac"
@@ -3481,6 +3838,22 @@ class HybridHeatingPanel extends HTMLElement {
                     <option value="">${esc(this.t("none_selected"))}</option>
                     ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${d.room_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
                   </select>
+                </td>
+                <td>
+                  ${d.type === "fancoil"
+                    ? `<div style="display:flex;flex-direction:column;gap:4px;min-width:190px">
+                        <select data-dev-iso-valve="${esc(eid)}" style="max-width:210px;font-size:12px">
+                          <option value="">${esc(this.t("none"))}</option>
+                          ${ctrlEntities.filter((e) => e.entity_id !== eid).map((e) => `<option value="${esc(e.entity_id)}" ${d.isolation_valve === e.entity_id ? "selected" : ""}>${esc(e.name)} (${esc(e.entity_id)})</option>`).join("")}
+                        </select>
+                        ${d.isolation_valve ? `
+                          <div class="row" style="gap:5px;align-items:center;font-size:11.5px" title="${esc(this.t("devices.valve_delay_hint"))}">
+                            <span style="opacity:.8">${esc(this.t("devices.valve_delay_lbl"))}:</span>
+                            <input type="number" min="0" max="300" step="5" style="width:66px;padding:3px 5px" data-dev-iso-delay="${esc(eid)}" value="${d.isolation_valve_delay_sec ?? 10}">
+                          </div>
+                        ` : ""}
+                      </div>`
+                    : "—"}
                 </td>
                 <td>
                   <div style="max-height:150px;overflow:auto;min-width:210px">
@@ -3509,15 +3882,18 @@ class HybridHeatingPanel extends HTMLElement {
               <th>${esc(this.t("devices.circuit_name"))}</th>
               <th>${esc(this.t("devices.col_enabled"))}</th>
               <th>${esc(this.t("devices.circuit_control"))}</th>
+              <th>${esc(this.t("devices.circuit_ctrl_type"))}</th>
               <th>${esc(this.t("devices.circuit_auto_shutoff"))}</th>
               <th>${esc(this.t("devices.circuit_allow_cooling"))}</th>
+              <th title="${esc(this.t("devices.circuit_bypass_hint"))}">${esc(this.t("devices.circuit_bypass"))}</th>
+              <th>${esc(this.t("devices.circuit_flow_sensor"))}</th>
               <th>${esc(this.t("devices.circuit_return_sensor"))}</th>
               <th>${esc(this.t("devices.circuit_devices"))}</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
-            ${circuits.length === 0 ? `<tr><td colspan="8">${esc(this.t("devices.circuits_empty"))}</td></tr>` : ""}
+            ${circuits.length === 0 ? `<tr><td colspan="11">${esc(this.t("devices.circuits_empty"))}</td></tr>` : ""}
             ${circuits.map((c, idx) => `
               <tr>
                 <td><input type="text" data-circ-name="${idx}" value="${esc(c.name)}" placeholder="${esc(this.t("devices.circuit_name_placeholder"))}" style="min-width:140px"></td>
@@ -3528,10 +3904,31 @@ class HybridHeatingPanel extends HTMLElement {
                     ${ctrlEntities.map((e) => `<option value="${esc(e.entity_id)}" ${c.control_entity === e.entity_id ? "selected" : ""}>${esc(e.name)} (${esc(e.entity_id)})</option>`).join("")}
                   </select>
                 </td>
+                <td>
+                  <div style="display:flex;flex-direction:column;gap:4px;min-width:155px">
+                    <select data-circ-ctrl-type="${idx}" style="font-size:12px;padding:4px 6px">
+                      <option value="valve" ${(c.control_type || "valve") === "valve" ? "selected" : ""}>${esc(this.t("devices.circuit_ctrl_valve"))}</option>
+                      <option value="pump" ${c.control_type === "pump" ? "selected" : ""}>${esc(this.t("devices.circuit_ctrl_pump"))}</option>
+                    </select>
+                    ${c.control_entity && (c.control_type || "valve") !== "pump" ? `
+                      <div class="row" style="gap:5px;align-items:center;font-size:11.5px" title="${esc(this.t("devices.valve_delay_hint"))}">
+                        <span style="opacity:.8">${esc(this.t("devices.valve_delay_lbl"))}:</span>
+                        <input type="number" min="0" max="300" step="5" style="width:66px;padding:3px 5px" data-circ-valve-delay="${idx}" value="${c.valve_open_delay_sec ?? 10}">
+                      </div>
+                    ` : ""}
+                  </div>
+                </td>
                 <td><input type="checkbox" data-circ-shutoff="${idx}" ${c.auto_shutoff !== false ? "checked" : ""}></td>
                 <td><input type="checkbox" data-circ-cool="${idx}" ${c.allow_cooling ? "checked" : ""}></td>
+                <td style="text-align:center"><input type="checkbox" title="${esc(this.t("devices.circuit_bypass_hint"))}" data-circ-bypass="${idx}" ${c.is_bypass_circuit ? "checked" : ""}></td>
                 <td>
-                  <select data-circ-ret="${idx}" style="max-width:220px">
+                  <select data-circ-flow="${idx}" style="max-width:200px">
+                    <option value="">${esc(this.t("none"))}</option>
+                    ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${c.flow_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+                  </select>
+                </td>
+                <td>
+                  <select data-circ-ret="${idx}" style="max-width:200px">
                     <option value="">${esc(this.t("none"))}</option>
                     ${tempSensors.map((s) => `<option value="${esc(s.entity_id)}" ${c.return_temp_sensor === s.entity_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
                   </select>
@@ -3773,6 +4170,7 @@ class HybridHeatingPanel extends HTMLElement {
         ];
         const entItems = [
           hasBuffer ? fSel("buffer_temp_sensor", this._renderSelectOptionList(tempSensors, c.buffer_temp_sensor, this.t("none"))) : null,
+          (hasBuffer || hasFancoils || hasA2W || hasGas) ? fSel("flow_temp_sensor", this._renderSelectOptionList(tempSensors, c.flow_temp_sensor, this.t("none"))) : null,
           (hasBuffer || hasFancoils) ? fSel("return_temp_sensor", this._renderSelectOptionList(tempSensors, c.return_temp_sensor, this.t("none"))) : null,
           (hasBuffer || hasFancoils) ? fSel("pump_switch", this._renderSelectOptionList(switchEntities, c.pump_switch, this.t("none"))) : null,
           hasPv ? fSel("pv_power_sensor", this._renderSelectOptionList(powerSensors, c.pv_power_sensor, this.t("none"))) : null,
@@ -3848,6 +4246,9 @@ class HybridHeatingPanel extends HTMLElement {
           (hasBuffer || hasFancoils) ? fNum("pump_eco_min_run_min", 10, 2, 60, 1, true) : null,
           (hasBuffer || hasFancoils) ? fNum("pump_eco_min_off_min", 15, 2, 60, 1, true) : null,
           (hasBuffer || hasFancoils) ? fNum("pump_eco_overrun_min", 2, 0, 15, 1, true) : null,
+          hasBuffer ? fNum("pump_cold_start_margin", 3.0, 0, 10, 0.5, true) : null,
+          fNum("source_fault_timeout_min", 12, 0, 45, 1, true),
+          fNum("source_min_dwell_min", 15, 0, 60, 1, true),
           (hasBuffer || hasFancoils) ? fBool("pump_antiseize_enabled", true, true) : null,
           heatSourceCount >= 2 ? fSel("heating_priority_mild", prioMildOpts) : null,
           heatSourceCount >= 2 ? fSel("heating_priority_cold", prioColdOpts) : null,
@@ -4291,7 +4692,7 @@ class HybridHeatingPanel extends HTMLElement {
         const cat = btn.dataset.resetCat;
         const defs = this._data?.config_defaults || {};
         const catKeys = {
-          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
+          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","pump_cold_start_margin","source_fault_timeout_min","source_min_dwell_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
           solar: ["pv_coverage_percent","ac_unit_watts","soc_start_percent","soc_stop_percent","solar_pauses_fancoil","buffer_priority_over_battery","pv_allow_partial_staging","pv_wait_battery_recharge","solar_pause_min_outdoor_enabled","solar_pause_min_outdoor_temp","pv_start_delay_sec","pv_stop_delay_sec"],
           comfort: ["frost_protection_temp","summer_outdoor_cutoff","manual_override_minutes","boost_minutes","boost_delta_temp","boost_cool_delta_temp","boost_dual_source","kids_control_enabled","kids_min_temp","kids_max_temp","kids_pin_unlock_min","outdoor_bivalent_temp","indoor_min_temp","dynamic_ac_calibration","dynamic_ac_calib_mode","dynamic_ac_calib_interval_min","night_fan_enabled","night_fan_start_hour","night_fan_end_hour","night_fan_mode","day_fan_mode","ac_stagger_sec","ac_min_run_minutes","ac_min_off_minutes","away_start_hour","away_buffer_delta_t","ac_away_target_temp","away_only_below_bivalent","fire_reminder_enabled","fire_reminder_buffer_temp","fire_reminder_start_hour","fire_reminder_end_hour","fire_reminder_mute_during_solar","fire_reminder_on_dying_fire","window_open_delay_sec","window_close_delay_sec","startup_grace_sec","clear_overrides_on_restart","manual_override_min_temp","manual_override_max_temp","auto_summer_cooling","cooling_outdoor_start_temp","a2w_cooling_enabled","a2w_cool_min_flow_temp","a2w_dew_point_margin"],
           smart: ["optimal_start_enabled","optimal_start_max_lead_min","optimal_stop_enabled","optimal_stop_max_lead_min","passive_solar_gain_guard","forecast_solar_wait_enabled","forecast_solar_wait_watts","forecast_solar_wait_delta","forecast_preheat_enabled","forecast_preheat_cold_temp","forecast_preheat_delta","weather_comp_enabled","wc_outdoor_high","wc_flow_low","wc_outdoor_low","wc_flow_high","wc_room_feedback_gain"],
@@ -4336,6 +4737,66 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(inp.dataset.roomPresDelta, 10);
         if (this._schedule?.rooms?.[idx]) {
           this._schedule.rooms[idx].presence_setback_delta = parseFloat(e.target.value) || 1.5;
+          this._markDirty();
+        }
+      })
+    );
+    on("#btn-reset-source-faults", "click", () => this._runAction("reset_source_faults"));
+    r.querySelectorAll("[data-circ-ctrl-type]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.circCtrlType, 10);
+        if (this._schedule?.heating_circuits?.[idx]) {
+          this._schedule.heating_circuits[idx].control_type = e.target.value;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-circ-valve-delay]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const idx = parseInt(inp.dataset.circValveDelay, 10);
+        if (this._schedule?.heating_circuits?.[idx]) {
+          this._schedule.heating_circuits[idx].valve_open_delay_sec = Math.max(0, Math.min(300, parseInt(e.target.value, 10) || 0));
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-circ-bypass]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        const idx = parseInt(chk.dataset.circBypass, 10);
+        if (this._schedule?.heating_circuits?.[idx]) {
+          this._schedule.heating_circuits[idx].is_bypass_circuit = e.target.checked;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-circ-flow]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.circFlow, 10);
+        if (this._schedule?.heating_circuits?.[idx]) {
+          this._schedule.heating_circuits[idx].flow_temp_sensor = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-iso-valve]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const eid = sel.dataset.devIsoValve;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].isolation_valve = e.target.value;
+          if (e.target.value && this._schedule.devices[eid].isolation_valve_delay_sec === undefined) {
+            this._schedule.devices[eid].isolation_valve_delay_sec = 10;
+          }
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-iso-delay]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const eid = inp.dataset.devIsoDelay;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].isolation_valve_delay_sec = Math.max(0, Math.min(300, parseInt(e.target.value, 10) || 0));
           this._markDirty();
         }
       })
@@ -4990,6 +5451,10 @@ class HybridHeatingPanel extends HTMLElement {
         control_entity: "",
         auto_shutoff: true,
         allow_cooling: false,
+        control_type: "valve",
+        valve_open_delay_sec: 10,
+        is_bypass_circuit: false,
+        flow_temp_sensor: "",
         return_temp_sensor: "",
         devices: [],
       });
@@ -5014,6 +5479,7 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(sel.dataset.circCtrl, 10);
         this._schedule.heating_circuits[idx].control_entity = e.target.value;
         this._markDirty();
+        this._render();
       })
     );
     r.querySelectorAll("[data-circ-shutoff]").forEach((chk) =>

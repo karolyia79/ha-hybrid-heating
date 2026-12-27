@@ -352,7 +352,17 @@
     "room_presence_col": "Presence Eco (v2.0)",
     "room_presence_en": "Empty room Eco",
     "room_presence_delay": "Delay (min)",
-    "room_presence_delta": "Setback (-°C)"
+    "room_presence_delta": "Setback (-°C)",
+    "circuit_flow_sensor": "Flow thermometer",
+    "circuit_ctrl_type": "Actuator / Open delay",
+    "circuit_ctrl_valve": "Zone valve / actuator",
+    "circuit_ctrl_pump": "Circuit pump",
+    "valve_delay_lbl": "Open (s)",
+    "valve_delay_hint": "Seconds to wait after commanding this valve open before starting pumps (0–300 s; e.g. on-off: 10 s, Zigbee TRV: 30–45 s, thermoelectric head: 120 s).",
+    "circuit_bypass": "Bypass loop",
+    "circuit_bypass_hint": "Relief / bypass circuit: stays or opens automatically when pump runs and no free loop is open, preventing dead-heading.",
+    "col_isolation_valve": "Per-emitter valve / TRV & delay",
+    "health_mixed_cool_unisolated": "Mixed cooling circuit warning: circuit “{circuit}” allows cooling, but emitter “{device}” is non-cooling (can_cool=off) with no isolation valve/TRV assigned — condensation may form on it during summer cooling!"
   },
   "help": {
     "title": "How the integration works",
@@ -624,7 +634,11 @@
     "wc_flow_low": "Mild curve endpoint — min water target (°C)",
     "wc_outdoor_low": "Cold curve endpoint — outdoor temperature (°C)",
     "wc_flow_high": "Cold curve endpoint — max water target (°C)",
-    "wc_room_feedback_gain": "Room deficit feedback gain (°C/°C)"
+    "wc_room_feedback_gain": "Room deficit feedback gain (°C/°C)",
+    "flow_temp_sensor": "Central manifold supply/flow thermometer (optional — real ΔT & circulation guard)",
+    "pump_cold_start_margin": "Cold-start buffer margin (°C above min before starting pipe priming)",
+    "source_fault_timeout_min": "Proof-of-heat / circulation fault timeout (min, 0 = disabled)",
+    "source_min_dwell_min": "Minimum source dwell time after switching (min, anti-flap)"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -686,7 +700,11 @@
     "kids_pin_unlocked": "Kids card unlocked via PIN ({minutes} min)",
     "kids_pin_locked": "Kids card PIN unlock re-locked",
     "battery_depleted_locked": "Battery reached stop threshold ({soc}% ≤ {stop}%) → locked out until {start}%",
-    "battery_recharged_ready": "Battery recharged ({soc}% ≥ {start}%) → discharge unlocked"
+    "battery_recharged_ready": "Battery recharged ({soc}% ≥ {start}%) → discharge unlocked",
+    "pump_pipe_priming_start": "Cold-start pipe priming started (buffer: {buffer} °C, return: {return} °C — backup stays active until handover).",
+    "pump_pipe_priming_done": "Pipe priming complete (return: {return} °C, buffer: {buffer} °C) — clean handover to hydronic!",
+    "source_fault_detected": "Source/circulation fault detected ({source}: {reason}) — quarantined, switching to backup!",
+    "source_faults_cleared": "Source fault quarantine cleared ({source})."
   },
   "release": {
     "title": "Version & Release Info",
@@ -790,7 +808,9 @@
     "field_window": "Window sensor ({name})",
     "field_circuit_ctrl": "Circuit control ({name})",
     "field_circuit_ret": "Circuit return ({name})",
-    "field_legacy_auto": "Legacy automation"
+    "field_legacy_auto": "Legacy automation",
+    "field_circuit_flow": "Circuit flow ({name})",
+    "field_iso_valve": "Emitter isolation valve ({name})"
   },
   "scada": {
     "title": "Live Energy & Hydraulic Flow Diagram",
@@ -855,7 +875,21 @@
     "tt_dew_point": "Dew Point / Min Flow",
     "tt_wc_target": "Weather Curve Target",
     "tt_room_rates": "Learned Room Rate (heat / cool)",
-    "tt_circuits_open": "Open Heating Circuits"
+    "tt_circuits_open": "Open Heating Circuits",
+    "state_pipe_priming": "Pipe Priming",
+    "state_fault": "⚠ FAULT",
+    "emitter_ceiling": "Ceiling / Wall",
+    "tt_flow_temp": "Manifold flow temp",
+    "tt_loop_dt": "Real loop ΔT (flow − return)",
+    "tt_coil_drop": "Coil drop (buffer − flow)",
+    "fault_banner_title": "Heat source / circulation fault detected — running on backup",
+    "btn_reset_faults": "Clear Faults (Reset)",
+    "emitter_ac": "Split AC",
+    "emitter_underfloor_short": "Floor",
+    "emitter_ceiling_short": "Ceiling",
+    "emitter_monitor": "Monitor",
+    "manifold_capped": "Capped / spare",
+    "manifold_passive": "Open loop (no valve)"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

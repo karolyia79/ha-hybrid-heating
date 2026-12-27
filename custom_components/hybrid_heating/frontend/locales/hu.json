@@ -352,7 +352,17 @@
     "room_presence_col": "Jelenlét Eco (v2.0)",
     "room_presence_en": "Üres szoba Eco",
     "room_presence_delay": "Késleltetés (p)",
-    "room_presence_delta": "Visszavétel (-°C)"
+    "room_presence_delta": "Visszavétel (-°C)",
+    "circuit_flow_sensor": "Előremenő hőmérő",
+    "circuit_ctrl_type": "Vezérlő / Nyitási idő",
+    "circuit_ctrl_valve": "Szelep / zónavezérlő",
+    "circuit_ctrl_pump": "Körszivattyú",
+    "valve_delay_lbl": "Nyitás (mp)",
+    "valve_delay_hint": "Ennyi másodpercet vár a szelep nyitási parancsa után a szivattyú indításával (0–300 mp; pl. on-off: 10 mp, Zigbee TRV: 30–45 mp, termoelektromos fej: 120 mp).",
+    "circuit_bypass": "Bypass kör",
+    "circuit_bypass_hint": "Tehermentesítő / bypass kör: ha fut a szivattyú és nincs szabad kör, automatikusan nyitva marad, hogy ne dolgozzon zárt szelepre.",
+    "col_isolation_valve": "Egyedi szelep / TRV és nyitási idő",
+    "health_mixed_cool_unisolated": "Vegyes hűtési kör figyelmeztetés: a(z) „{circuit}” körön engedélyezve van a hűtés, de a(z) „{device}” hőleadó nem hűthető (can_cool=ki) és nincs hozzá egyedi leválasztó szelep/TRV megadva — nyári hűtéskor páralecsapódás alakulhat ki rajta!"
   },
   "help": {
     "title": "A rendszer működése",
@@ -624,7 +634,11 @@
     "wc_flow_low": "Görbe enyhe végpont — min. vízhőfok cél (°C)",
     "wc_outdoor_low": "Görbe hideg végpont — külső hőmérséklet (°C)",
     "wc_flow_high": "Görbe hideg végpont — max. vízhőfok cél (°C)",
-    "wc_room_feedback_gain": "Szobai hőigény visszacsatolás erősítése (°C/°C)"
+    "wc_room_feedback_gain": "Szobai hőigény visszacsatolás erősítése (°C/°C)",
+    "flow_temp_sensor": "Osztó előtti előremenő hőmérő (opcionális — valódi ΔT és keringés-figyelés)",
+    "pump_cold_start_margin": "Hidegindítási puffer-ráhagyás (°C, ennyivel a min. felett indít cső-előmelegítést)",
+    "source_fault_timeout_min": "Forrás- / keringéshiba figyelő idő (perc, 0 = kikapcsolva)",
+    "source_min_dwell_min": "Minimális forrástartási idő váltás után (perc, anti-flap)"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -686,7 +700,11 @@
     "kids_pin_unlocked": "Gyerek kártya PIN-kóddal feloldva ({minutes} percre)",
     "kids_pin_locked": "Gyerek kártya PIN-feloldás lezárva",
     "battery_depleted_locked": "Akku elérte a leállási küszöböt ({soc}% ≤ {stop}%) → merítés lezárva {start}%-ig",
-    "battery_recharged_ready": "Akku visszatöltődött ({soc}% ≥ {start}%) → merítés újra engedélyezve"
+    "battery_recharged_ready": "Akku visszatöltődött ({soc}% ≥ {start}%) → merítés újra engedélyezve",
+    "pump_pipe_priming_start": "Hidegindítási cső-előmelegítés elindult (puffer: {buffer} °C, visszatérő: {return} °C — tartalék marad az átadásig).",
+    "pump_pipe_priming_done": "Cső-előmelegítés kész (visszatérő: {return} °C, puffer: {buffer} °C) — tiszta átállás vizes fűtésre!",
+    "source_fault_detected": "Forrás/keringés hiba észlelve ({source}: {reason}) — karanténba helyezve, tartalékra váltás!",
+    "source_faults_cleared": "Forráshiba karantén törölve ({source})."
   },
   "release": {
     "title": "Verzió és kiadási információk",
@@ -790,7 +808,9 @@
     "field_window": "Ablakérzékelő ({name})",
     "field_circuit_ctrl": "Fűtőkör vezérlő ({name})",
     "field_circuit_ret": "Fűtőkör visszatérő ({name})",
-    "field_legacy_auto": "Régi automatizáció"
+    "field_legacy_auto": "Régi automatizáció",
+    "field_circuit_flow": "Fűtőkör előremenő ({name})",
+    "field_iso_valve": "Egyedi leválasztó szelep ({name})"
   },
   "scada": {
     "title": "Élő energia- és hidraulikai folyamatábra",
@@ -855,7 +875,21 @@
     "tt_dew_point": "Harmatpont / Min. vízhőfok",
     "tt_wc_target": "Fűtési görbe célhőfok",
     "tt_room_rates": "Tanult szoba ráta (fűtés / hűlés)",
-    "tt_circuits_open": "Nyitott fűtőkörök"
+    "tt_circuits_open": "Nyitott fűtőkörök",
+    "state_pipe_priming": "Cső-előmelegítés",
+    "state_fault": "⚠ HIBA",
+    "emitter_ceiling": "Mennyezet / Falfűtés",
+    "tt_flow_temp": "Osztó előremenő",
+    "tt_loop_dt": "Valódi kör ΔT (előre − vissza)",
+    "tt_coil_drop": "Hőcserélő hőlépcső (puffer − előre)",
+    "fault_banner_title": "Hőforrás / keringés hiba észlelve — tartalékra váltva",
+    "btn_reset_faults": "Hiba nyugtázása (Reset)",
+    "emitter_ac": "Klíma",
+    "emitter_underfloor_short": "Padló",
+    "emitter_ceiling_short": "Mennyezet",
+    "emitter_monitor": "Csak mérés",
+    "manifold_capped": "Ledugózva / tartalék",
+    "manifold_passive": "Szabad kör (szelep nélkül)"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

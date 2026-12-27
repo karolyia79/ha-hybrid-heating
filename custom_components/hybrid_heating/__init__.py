@@ -1,4 +1,4 @@
-"""Hybrid Heating Controller integration setup (v2.0.1)."""
+"""Hybrid Heating Controller integration setup (v2.0.2)."""
 
 from __future__ import annotations
 
@@ -119,7 +119,15 @@ def _async_register_services(hass: HomeAssistant) -> None:
         _srv_set_control_mode,
         schema=vol.Schema({vol.Required("mode"): vol.In(CONTROL_MODES)}),
     )
+    async def _srv_reset_source_faults(_call: ServiceCall) -> None:
+        coord = _get_default_coordinator(hass)
+        if coord is None:
+            return
+        coord.reset_source_faults()
+        await coord.async_request_refresh()
+
     hass.services.async_register(DOMAIN, "reset_calibration", _srv_reset_calibration)
+    hass.services.async_register(DOMAIN, "reset_source_faults", _srv_reset_source_faults)
     domain_data["services_registered"] = True
 
 

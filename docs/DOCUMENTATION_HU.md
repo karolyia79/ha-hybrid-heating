@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.0.0`  
+> **Verzió:** `v2.0.2`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -594,6 +594,11 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
 | Görbe enyhe végpont — külső / min. víz (°C) | `wc_outdoor_high` / `wc_flow_low` | `15,0` / `30,0 °C` | Alap | Enyhe időben szükséges legkisebb előremenő/puffercél |
 | Görbe hideg végpont — külső / max. víz (°C) | `wc_outdoor_low` / `wc_flow_high` | `-10,0` / `48,0 °C` | Alap | Kemény fagyban szükséges maximális előremenő/puffercél |
 | Szobai hőigény visszacsatolás (°C/°C) | `wc_room_feedback_gain` | `1,0` | Mérnöki | Szobai lemaradás esetén legfeljebb `+5 °C`-ig finoman megemeli a görbe-célt (`0–4`) |
+| Osztó előtti előremenő hőmérő (`v2.0.2`) | `flow_temp_sensor` | `null` | Alap | Opcionális központi előremenő hőmérő — valódi fűtőköri $\Delta T$, belső hőcserélő hőlépcső a SCADA ábrán és gyors keringéshiba-észlelés |
+| Hidegindítási puffer-ráhagyás (`v2.0.2`) | `pump_cold_start_margin` | `+3,0 °C` | Mérnöki | Hideg pufferből ébredve ennyivel `buffer_min_temp` felett indítja a `pipe_priming` cső-előmelegítést (a klímák az átadásig zavartalanul tovább futnak, megszüntetve a felfűtési holtjáratot) |
+| Forrás- / keringéshiba figyelő idő (`v2.0.2`) | `source_fault_timeout_min` | `12 perc` | Mérnöki | Proof-of-Heat Watchdog: ennyi perc hőemelkedés nélküli futás után a hibás forrást (A2W/gáz/szivattyú) 30 perces karanténba teszi és átadja a tartaléknak (`0` = ki) |
+| Minimális forrástartási idő (`v2.0.2`) | `source_min_dwell_min` | `15 perc` | Mérnöki | Anti-flap védelem egészséges források között (`+1,5 °C` bivalens hiszterézissel együtt); hiba, túlmelegedés, fagy és Boost azonnal felülírja |
+| Egyedi szelepnyitási idők (`v2.0.2`, Eszközök & Szobák fül) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 mp` | Kör / Hőleadó | Minden egyes zónaszelep és egyedi TRV saját nyitási ideje (`0–300 mp`) pontos `call_later` ébresztéssel: párhuzamos köröknél a leggyorsabb nyitott ág indítja a szivattyút, soros ágnál a kettő maximumát várja ki |
 
 ### 4.4 Az Öntanuló (Schedule Learner) használata lépésről lépésre
 
@@ -960,6 +965,7 @@ A `v2.0.0`-tól az integráció **6 natív Home Assistant szolgáltatást** regi
 | `hybrid_heating.clear_overrides` | *(nincs)* | Összes aktív kézi szobai és eszköz-felülbírálás törlése |
 | `hybrid_heating.set_control_mode` | `mode` (`automatic`/`comfort`/`cooling`/`paused`) | Vezérlési mód váltása |
 | `hybrid_heating.reset_calibration` | *(nincs)* | Összes tanult dinamikus klíma-eltolás nullázása (`0 °C`) |
+| `hybrid_heating.reset_source_faults` | *(nincs)* | Karanténba helyezett forráshibák (A2W, gáz, puffer szivattyú, szolár) azonnali nyugtázása (`v2.0.2+`) |
 
 ---
 
@@ -1260,4 +1266,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.0.0` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.0.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.0.1) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.0.2) */
 
 (() => {
-  const CARD_VERSION = "2.0.1";
+  const CARD_VERSION = "2.0.2";
 
   const I18N = {
     hu: {
@@ -134,6 +134,7 @@
           eco_standby: "Eco készenlét (szivattyú áll)",
           active_demand: "Aktív fűtési igény",
           preheat: "Előforgatás fut",
+          pipe_priming: "Cső-előmelegítés (tartalék marad)",
           overrun: "Utókeringetés ({min}p)",
           min_off_hold: "Rángatásgátló ({min}p)",
           buffer_cold: "Puffer hideg (< min)",
@@ -177,6 +178,8 @@
       },
       family: {
         ok: "Pont jó",
+        priming_now: "Előmelegítés…",
+        waiting_heat: "Fűtésre vár",
         heating_now: "Fűtés folyamatban",
         cooling_now: "Hűtés folyamatban",
         manual_until: "Kézi · {min}p múlva visszaáll",
@@ -343,6 +346,7 @@
           eco_standby: "Eco standby (pump parked)",
           active_demand: "Active heating demand",
           preheat: "Pre-circulation running",
+          pipe_priming: "Pipe priming (backup active)",
           overrun: "Post-heating overrun ({min}m)",
           min_off_hold: "Anti-short-cycle hold ({min}m)",
           buffer_cold: "Buffer cold (< min)",
@@ -386,6 +390,8 @@
       },
       family: {
         ok: "Just right",
+        priming_now: "Priming pipes…",
+        waiting_heat: "Waiting for heat",
         heating_now: "Heating now",
         cooling_now: "Cooling now",
         manual_until: "Manual · resets in {min}m",
@@ -1388,10 +1394,21 @@
                 const curDotPt = rm.room_temp !== null && rm.room_temp !== undefined
                   ? polarToCartesian(110, 110, 84, dialTempToAngle(rm.room_temp, minT, maxT))
                   : null;
+                const roomLaggingHeat = (
+                  !s.cooling_mode_active
+                  && s.automation_enabled !== false
+                  && rm.hvac_mode !== "off"
+                  && rm.room_temp !== null && rm.room_temp !== undefined
+                  && Number(tgt) - Number(rm.room_temp) >= 0.4
+                );
                 const statusPill = rm.active_heating
                   ? `<span class="fam-pill heat">🔥 ${esc(this._t("family.heating_now"))}</span>`
                   : rm.active_cooling
                   ? `<span class="fam-pill cool">❄ ${esc(this._t("family.cooling_now"))}</span>`
+                  : (roomLaggingHeat && s.hydronic_priming)
+                  ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.priming_now"))}</span>`
+                  : roomLaggingHeat
+                  ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.waiting_heat"))}</span>`
                   : `<span class="fam-pill">✓ ${esc(this._t("family.ok"))}</span>`;
                 return `
                   <div class="fam-room ${stateCls}">

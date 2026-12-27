@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -405,7 +405,19 @@ DEFAULT_WC_OUTDOOR_LOW = -10.0
 DEFAULT_WC_FLOW_HIGH = 48.0
 DEFAULT_WC_ROOM_FEEDBACK_GAIN = 1.0
 
-EMITTER_TYPES = ["fancoil", "radiator", "underfloor"]
+EMITTER_TYPES = ["fancoil", "radiator", "underfloor", "ceiling"]
+
+
+# v2.0.2 Cold-Start Pipe Priming, Flow/Circuit Sensors, Per-Valve Delays & Universal Source Watchdog
+CONF_FLOW_TEMP = "flow_temp_sensor"
+CONF_PUMP_COLD_START_MARGIN = "pump_cold_start_margin"
+CONF_SOURCE_FAULT_TIMEOUT_MIN = "source_fault_timeout_min"
+CONF_SOURCE_MIN_DWELL_MIN = "source_min_dwell_min"
+
+DEFAULT_PUMP_COLD_START_MARGIN = 3.0
+DEFAULT_SOURCE_FAULT_TIMEOUT_MIN = 12
+DEFAULT_SOURCE_MIN_DWELL_MIN = 15
+DEFAULT_VALVE_OPEN_DELAY_SEC = 10
 
 SYSTEM_PRESETS = {
     "wood_buffer_hybrid": {
@@ -538,6 +550,25 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.2",
+            "title_hu": "Hidegindítási cső-előmelegítés, előremenő/köri szenzorok, egyedi szelep-időzítések, körszivattyú- és forráshiba-védelem",
+            "title_en": "Cold-Start Pipe Priming, Flow/Circuit Sensors, Per-Valve Delays, Circuit-Pump & Universal Source Watchdog",
+            "changes_hu": [
+                "Hidegindítási cső-előmelegítés (pipe_priming) állítható puffer-ráhagyással (pump_cold_start_margin, alap +3,0 °C): hideg pufferből (klímás nap után) ébredve a szivattyú mindenképp átmelegíti a visszatérő csövet a küszöbig, miközben a futó klímák/tartalék nem állnak le — megszűnik a felfűtési holtjárat, és csak egyszerre meleg puffernél és visszatérőnél történik egyetlen tiszta átadás.",
+                "Központi osztó előtti előremenő hőmérő (flow_temp_sensor) és körökre lebontott előremenő + visszatérő szenzorok: valódi fűtőköri ΔT, belső hőcserélő hőlépcső a SCADA főablakon, körszintű nyári harmatpont-védelem és keringéshiba-észlelés.",
+                "Vegyes körök egyedi hőleadó-leválasztása (isolation_valve + Mennyezet/Falfűtés ikon) és valódi 100%-os TRV-nyitás (climate.* fejeknél max_temp-re nyit, off/min_temp-re zár): egy körön osztozó radiátor (Zigbee TRV) és mennyezet/fancoil fűtéskor külön szabályozható, nyári hűtéskor a nem hűthető hőleadó automatikusan lezár.",
+                "Egyedileg állítható szelepnyitási idők minden egyes szelepnél (0–300 mp, alap 10 mp) pontos ébresztő időzítővel (call_later): gyors 10 mp-es on-off szelepek, 30–45 mp-es Zigbee TRV-k és 120+ mp-es termoelektromos fejek szabadon keverhetők, párhuzamos és soros ágakkal, opcionális Bypass körrel, körönkénti szivattyú móddal (control_type = pump) és szabad (körön kívüli) hőleadók figyelembevételével.",
+                "Egységes Forrás-egészség és Hőtermelés-figyelő (Proof-of-Heat Watchdog, source_fault_timeout_min) + bivalens hiszterézis (+1,5 °C) + minimális forrástartási idő (source_min_dwell_min) + napkollektor anti-short-cycle (3p/3p) és 105 °C stagnálás-védelem + Családi kártya jelvényjavítás (Előmelegítés / Fűtésre vár jelzés lemaradó szobánál)."
+            ],
+            "changes_en": [
+                "Cold-Start Pipe Priming (pipe_priming) with configurable buffer margin (pump_cold_start_margin, default +3.0 °C): waking from a cold buffer warms the return loop to return_min_temp while active ACs/backup stay on — eliminating the warm-up dead-time gap and performing a single clean handover only when both buffer and return are ready.",
+                "Central manifold flow thermometer (flow_temp_sensor) and per-circuit flow + return sensors: real loop ΔT, buffer coil drop on the SCADA schematic, per-circuit summer dew-point protection, and circulation fault detection.",
+                "Mixed-circuit per-emitter isolation (isolation_valve + Ceiling/Wall icon) and true 100% TRV opening (sets climate.* TRVs to max_temp on open and off/min_temp on close): mixed radiator + ceiling/fancoil loops regulate independently in heating and auto-isolate non-cooling emitters in summer cooling.",
+                "Per-valve individual opening delays on every circuit valve and emitter TRV (0–300 s, default 10 s) with exact wake-up scheduling (call_later): freely mix 10 s on-off valves, 30–45 s Zigbee TRVs, and 120+ s thermoelectric heads across parallel or series paths, plus optional Bypass loop, per-circuit pump mode (control_type = pump), and demand tracking for unassigned free emitters.",
+                "Universal Source Health & Proof-of-Heat Watchdog (source_fault_timeout_min) + bivalent hysteresis (+1.5 °C) + min source dwell (source_min_dwell_min) + solar thermal anti-short-cycle (3m/3m) & 105 °C stagnation guard + Family Card badge fix (shows Priming / Waiting instead of Just Right when a room lags target)."
+            ]
+        },
         {
             "version": "2.0.1",
             "title_hu": "Hotfix: Home Assistant 2026+ import javítás és natív szolgáltatások javítása",

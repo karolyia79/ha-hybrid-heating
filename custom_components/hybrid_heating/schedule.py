@@ -116,6 +116,8 @@ class ScheduleManager:
                     "window_sensors",
                     "mirror_thermostats",
                     "emitter_type",
+                    "isolation_valve",
+                    "isolation_valve_delay_sec",
                 )
                 for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
                     for s_name in ("winter", "summer"):
@@ -152,8 +154,12 @@ class ScheduleManager:
                 "name": str(c.get("name") or f"Circuit {idx + 1}").strip() or f"Circuit {idx + 1}",
                 "enabled": bool(c.get("enabled", True)),
                 "control_entity": str(c.get("control_entity") or "").strip(),
+                "control_type": "pump" if str(c.get("control_type")) == "pump" else "valve",
+                "valve_open_delay_sec": max(0, min(300, int(c.get("valve_open_delay_sec", 10) if c.get("valve_open_delay_sec") is not None else 10))),
+                "is_bypass_circuit": bool(c.get("is_bypass_circuit", False)),
                 "auto_shutoff": bool(c.get("auto_shutoff", True)),
                 "allow_cooling": bool(c.get("allow_cooling", False)),
+                "flow_temp_sensor": str(c.get("flow_temp_sensor") or "").strip(),
                 "return_temp_sensor": str(c.get("return_temp_sensor") or "").strip(),
                 "devices": devs,
             })
@@ -458,7 +464,7 @@ class ScheduleManager:
                 "type": dev_type,
                 "emitter_type": (
                     str(existing.get("emitter_type"))
-                    if dev_type == "fancoil" and str(existing.get("emitter_type")) in ("fancoil", "radiator", "underfloor")
+                    if dev_type == "fancoil" and str(existing.get("emitter_type")) in ("fancoil", "radiator", "underfloor", "ceiling")
                     else ("ac" if dev_type == "ac" else "fancoil")
                 ),
                 "enabled": bool(existing.get("enabled", True)),
@@ -470,6 +476,8 @@ class ScheduleManager:
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
                 "mirror_thermostats": self._normalize_mirror_thermostats(existing),
+                "isolation_valve": str(existing.get("isolation_valve") or "").strip() if dev_type == "fancoil" else "",
+                "isolation_valve_delay_sec": max(0, min(300, int(existing.get("isolation_valve_delay_sec", 10) if existing.get("isolation_valve_delay_sec") is not None else 10))) if dev_type == "fancoil" else 0,
                 "weeks": weeks,
             }
 

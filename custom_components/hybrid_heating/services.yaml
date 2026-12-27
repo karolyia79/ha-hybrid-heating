@@ -88,3 +88,7 @@ set_control_mode:
 reset_calibration:
   name: Reset Dynamic AC Calibration
   description: Reset all learned dynamic AC temperature offsets back to 0 °C.
+
+reset_source_faults:
+  name: Reset Source Faults
+  description: Clear any quarantined heat source faults (A2W, gas boiler, buffer pump, solar thermal) immediately.
