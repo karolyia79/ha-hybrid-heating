@@ -230,7 +230,8 @@
     "kids_badge_on": "Kids card: Unlocked ({min}–{max}°C)",
     "kids_badge_pin": "Kids card: PIN unlocked ({rem}m)",
     "kids_badge_off": "Kids card: Locked",
-    "battery_recharging": "Recharging ({soc}% → {start}%)"
+    "battery_recharging": "Recharging ({soc}% → {start}%)",
+    "pump_eco_saved_heat_lbl": "Estimated heat saved"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -362,7 +363,13 @@
     "circuit_bypass": "Bypass loop",
     "circuit_bypass_hint": "Relief / bypass circuit: stays or opens automatically when pump runs and no free loop is open, preventing dead-heading.",
     "col_isolation_valve": "Per-emitter valve / TRV & delay",
-    "health_mixed_cool_unisolated": "Mixed cooling circuit warning: circuit “{circuit}” allows cooling, but emitter “{device}” is non-cooling (can_cool=off) with no isolation valve/TRV assigned — condensation may form on it during summer cooling!"
+    "health_mixed_cool_unisolated": "Mixed cooling circuit warning: circuit “{circuit}” allows cooling, but emitter “{device}” is non-cooling (can_cool=off) with no isolation valve/TRV assigned — condensation may form on it during summer cooling!",
+    "col_can_trigger_pump": "Can start pump / preheat",
+    "can_trigger_pump_hint": "When unchecked (secondary / hitchhiker zone), this emitter never wakes the pump, Pump Eco, or pipe preheat — it only heats opportunistically when primary rooms already run the pump. With a valve/TRV, it stays closed during OFF schedules (e.g., at night) to preserve buffer heat.",
+    "room_frost_col": "Frost guard",
+    "room_frost_en": "Active",
+    "room_frost_placeholder": "global",
+    "room_frost_hint": "Per-room frost guard (leave blank to inherit global threshold; e.g. 5–6 °C for workshop). Requires 2 consecutive samples."
   },
   "help": {
     "title": "How the integration works",
@@ -638,7 +645,9 @@
     "flow_temp_sensor": "Central manifold supply/flow thermometer (optional — real ΔT & circulation guard)",
     "pump_cold_start_margin": "Cold-start buffer margin (°C above min before starting pipe priming)",
     "source_fault_timeout_min": "Proof-of-heat / circulation fault timeout (min, 0 = disabled)",
-    "source_min_dwell_min": "Minimum source dwell time after switching (min, anti-flap)"
+    "source_min_dwell_min": "Minimum source dwell time after switching (min, anti-flap)",
+    "buffer_volume_liters": "Buffer tank volume (liters)",
+    "pump_eco_idle_loss_kw": "Idle circulation loss for savings estimate (kW, 0 = auto)"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -889,7 +898,8 @@
     "emitter_ceiling_short": "Ceiling",
     "emitter_monitor": "Monitor",
     "manifold_capped": "Capped / spare",
-    "manifold_passive": "Open loop (no valve)"
+    "manifold_passive": "Open loop (no valve)",
+    "tt_eco_saved_heat": "Saved heat (est.)"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

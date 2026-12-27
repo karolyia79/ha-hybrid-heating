@@ -230,7 +230,8 @@
     "kids_badge_on": "Gyerek kártya: Engedélyezve ({min}–{max}°C)",
     "kids_badge_pin": "Gyerek kártya: PIN feloldva ({rem}p)",
     "kids_badge_off": "Gyerek kártya: Zárolva",
-    "battery_recharging": "Töltésre vár ({soc}% → {start}%)"
+    "battery_recharging": "Töltésre vár ({soc}% → {start}%)",
+    "pump_eco_saved_heat_lbl": "Becsült hő-megtakarítás"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -362,7 +363,13 @@
     "circuit_bypass": "Bypass kör",
     "circuit_bypass_hint": "Tehermentesítő / bypass kör: ha fut a szivattyú és nincs szabad kör, automatikusan nyitva marad, hogy ne dolgozzon zárt szelepre.",
     "col_isolation_valve": "Egyedi szelep / TRV és nyitási idő",
-    "health_mixed_cool_unisolated": "Vegyes hűtési kör figyelmeztetés: a(z) „{circuit}” körön engedélyezve van a hűtés, de a(z) „{device}” hőleadó nem hűthető (can_cool=ki) és nincs hozzá egyedi leválasztó szelep/TRV megadva — nyári hűtéskor páralecsapódás alakulhat ki rajta!"
+    "health_mixed_cool_unisolated": "Vegyes hűtési kör figyelmeztetés: a(z) „{circuit}” körön engedélyezve van a hűtés, de a(z) „{device}” hőleadó nem hűthető (can_cool=ki) és nincs hozzá egyedi leválasztó szelep/TRV megadva — nyári hűtéskor páralecsapódás alakulhat ki rajta!",
+    "col_can_trigger_pump": "Szivattyút / előfűtést indíthat",
+    "can_trigger_pump_hint": "Ha kikapcsolod (pl. műhely radiátor / másodlagos kör), ez a hőleadó soha nem indítja el a szivattyút, a Pump Eco-t vagy a cső-előforgatást — csak 'potyautasként' fűt, amikor a fő helyiségek miatt amúgy is kering a víz. Saját szeleppel/TRV-vel a kikapcsolt (pl. éjszakai) sávban le is zár.",
+    "room_frost_col": "Fagyvédelem",
+    "room_frost_en": "Aktív",
+    "room_frost_placeholder": "globális",
+    "room_frost_hint": "Szobánkénti fagyvédelem (üresen a globális küszöböt örökli; pl. Műhelyhez 5–6 °C). Két egymást követő mérés kell a riasztáshoz."
   },
   "help": {
     "title": "A rendszer működése",
@@ -638,7 +645,9 @@
     "flow_temp_sensor": "Osztó előtti előremenő hőmérő (opcionális — valódi ΔT és keringés-figyelés)",
     "pump_cold_start_margin": "Hidegindítási puffer-ráhagyás (°C, ennyivel a min. felett indít cső-előmelegítést)",
     "source_fault_timeout_min": "Forrás- / keringéshiba figyelő idő (perc, 0 = kikapcsolva)",
-    "source_min_dwell_min": "Minimális forrástartási idő váltás után (perc, anti-flap)"
+    "source_min_dwell_min": "Minimális forrástartási idő váltás után (perc, anti-flap)",
+    "buffer_volume_liters": "Puffertartály térfogata (liter)",
+    "pump_eco_idle_loss_kw": "Üresjárati keringetési veszteség becsléshez (kW, 0 = auto)"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -889,7 +898,8 @@
     "emitter_ceiling_short": "Mennyezet",
     "emitter_monitor": "Csak mérés",
     "manifold_capped": "Ledugózva / tartalék",
-    "manifold_passive": "Szabad kör (szelep nélkül)"
+    "manifold_passive": "Szabad kör (szelep nélkül)",
+    "tt_eco_saved_heat": "Megtakarított hő (becsült)"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

@@ -119,6 +119,8 @@ def _build_config_defaults() -> dict:
         CONF_PUMP_ECO_MIN_RUN_MIN: DEFAULT_PUMP_ECO_MIN_RUN_MIN,
         CONF_PUMP_ECO_MIN_OFF_MIN: DEFAULT_PUMP_ECO_MIN_OFF_MIN,
         CONF_PUMP_ECO_OVERRUN_MIN: DEFAULT_PUMP_ECO_OVERRUN_MIN,
+        CONF_BUFFER_VOLUME_LITERS: DEFAULT_BUFFER_VOLUME_LITERS,
+        CONF_PUMP_ECO_IDLE_LOSS_KW: DEFAULT_PUMP_ECO_IDLE_LOSS_KW,
         CONF_PUMP_COLD_START_MARGIN: DEFAULT_PUMP_COLD_START_MARGIN,
         CONF_SOURCE_FAULT_TIMEOUT_MIN: DEFAULT_SOURCE_FAULT_TIMEOUT_MIN,
         CONF_SOURCE_MIN_DWELL_MIN: DEFAULT_SOURCE_MIN_DWELL_MIN,
@@ -396,6 +398,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_WC_FLOW_HIGH: (30.0, 75.0),
         CONF_WC_ROOM_FEEDBACK_GAIN: (0.0, 4.0),
         CONF_PUMP_COLD_START_MARGIN: (0.0, 10.0),
+        CONF_PUMP_ECO_IDLE_LOSS_KW: (0.0, 15.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -428,6 +431,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_PUMP_ECO_MIN_RUN_MIN: (2, 60),
         CONF_PUMP_ECO_MIN_OFF_MIN: (2, 60),
         CONF_PUMP_ECO_OVERRUN_MIN: (0, 15),
+        CONF_BUFFER_VOLUME_LITERS: (0, 5000),
         CONF_KIDS_PIN_UNLOCK_MIN: (1, 120),
         CONF_OPTIMAL_START_MAX_LEAD_MIN: (10, 180),
         CONF_OPTIMAL_STOP_MAX_LEAD_MIN: (5, 120),
@@ -558,6 +562,7 @@ DEVICE_SETTING_KEYS = (
     "hysteresis_on",
     "hysteresis_off",
     "can_cool",
+    "can_trigger_pump",
     "room_temp_sensor",
     "window_sensors",
     "mirror_thermostats",

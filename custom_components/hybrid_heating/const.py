@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.5"
+VERSION = "2.1.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -148,6 +148,8 @@ CONF_PUMP_ECO_PREHEAT_MIN = "pump_eco_preheat_min"
 CONF_PUMP_ECO_MIN_RUN_MIN = "pump_eco_min_run_min"
 CONF_PUMP_ECO_MIN_OFF_MIN = "pump_eco_min_off_min"
 CONF_PUMP_ECO_OVERRUN_MIN = "pump_eco_overrun_min"
+CONF_BUFFER_VOLUME_LITERS = "buffer_volume_liters"
+CONF_PUMP_ECO_IDLE_LOSS_KW = "pump_eco_idle_loss_kw"
 CONF_KIDS_CONTROL_ENABLED = "kids_control_enabled"
 CONF_KIDS_MIN_TEMP = "kids_min_temp"
 CONF_KIDS_MAX_TEMP = "kids_max_temp"
@@ -203,6 +205,8 @@ DEFAULT_PUMP_ECO_PREHEAT_MIN = 10
 DEFAULT_PUMP_ECO_MIN_RUN_MIN = 10
 DEFAULT_PUMP_ECO_MIN_OFF_MIN = 15
 DEFAULT_PUMP_ECO_OVERRUN_MIN = 2
+DEFAULT_BUFFER_VOLUME_LITERS = 500
+DEFAULT_PUMP_ECO_IDLE_LOSS_KW = 0.0
 DEFAULT_KIDS_CONTROL_ENABLED = False
 DEFAULT_KIDS_MIN_TEMP = 19.5
 DEFAULT_KIDS_MAX_TEMP = 23.0
@@ -550,6 +554,42 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.1.0",
+            "title_hu": "Stabilitás & finomhangolás: indítási szenzor-türelem, szobánkénti fagyvédelem, kWh/°C megtakarítás, pontosabb öntanulás és egységes 1 tizedes kijelzés",
+            "title_en": "Stability & Tuning: Startup Sensor Grace, Per-Room Frost Protection, kWh/°C Savings, Cleaner Learning & 1-Decimal UI",
+            "changes_hu": [
+                "Indulási és átmeneti szenzor-türelmi ablak (startup_grace_sec / 90 mp): HA újraindítás után (pl. lassabban felálló Zigbee2MQTT vagy ESP hőmérők esetén) és rövid átmeneti kieséskor tartja az utolsó érvényes értéket vagy biztonságos készenlétet, így nem generál hamis piros Szenzorhiba csíkokat az idővonalon.",
+                "Szobánkénti fagyvédelmi küszöb és 2 mintás tüske-szűrés: az Eszközök & Szobák táblázatban minden szobához külön kapcsolható vagy megadható saját fagyvédelmi hőfok (3–20 °C, pl. Műhely: 5–6 °C, üresen a globálisat örökli), és két egymást követő mérés szükséges a riasztáshoz.",
+                "Másodlagos ('potyautas') zónák automatikus kizárása az Optimal Start/Stop-ból és a szobai fűtési ráta tanulásból, ha a szoba minden vizes hőleadóján ki van véve a 'Szivattyút / előfűtést indíthat' pipa.",
+                "Szigorított Pump Eco csőállandó (k) tanulás: csak stabilan meleg puffer (puffer_min + 3 °C) és változatlan nyitott körszám mellett rögzít mintát, kiugró-érték szűréssel (outlier clamp).",
+                "Valós megtakarított hőenergia (kWh és megmaradt puffer °C) számítása és kijelzése a SCADA Szivattyú tooltipben és a Klasszikus nézetben, állítható puffertérfogattal (liter) és opcionális üresjárati hőveszteséggel (kW).",
+                "Egységes 1 tizedesjegyű hőmérséklet- és egész páratartalom-kerekítés a teljes SCADA ábrán, tooltipokban és a klasszikus nézet táblázataiban."
+            ],
+            "changes_en": [
+                "Startup & transient sensor grace period (startup_grace_sec / 90s): holds last valid buffer/return readings or clean standby while Zigbee2MQTT/ESP sensors come online after HA restart, eliminating false red Sensor Fault spikes on the timeline.",
+                "Per-room frost protection & 2-sample spike filter: each room in Devices & Rooms can now enable/disable frost protection or override the global threshold (3–20 °C, e.g., 5–6 °C for a workshop), requiring 2 consecutive low samples before triggering.",
+                "Secondary ('hitchhiker') rooms where all hydronic emitters have can_trigger_pump disabled are automatically excluded from Optimal Start/Stop and heating-rate learning.",
+                "Stricter Pump Eco k-factor learning: requires stably warm buffer (>= buf_min + 3 °C), unchanged active circuit count during the warm-up session, and outlier clamping after 2+ samples.",
+                "Estimated saved thermal energy (kWh & buffer °C preserved) calculated from configurable buffer volume (L) and idle loop loss (kW, 0 = auto) and shown in the SCADA pump tooltip and Classic view.",
+                "Unified 1-decimal temperature and whole-percent humidity rounding across all SCADA tooltips, room cards, and Classic view tables."
+            ]
+        },
+        {
+            "version": "2.0.6",
+            "title_hu": "Hőleadónkénti szivattyú- és előfűtés-indítási engedély (Potyautas / másodlagos zóna mód)",
+            "title_en": "Per-Emitter Pump & Preheat Trigger Permission (Secondary / Hitchhiker Zone Mode)",
+            "changes_hu": [
+                "Új, hőleadónként kapcsolható 'Szivattyút / előfűtést indíthat' (can_trigger_pump, alap: be) opció az Eszközök & Szobák fülön minden vizes hőleadóhoz (radiátor, fancoil, padló, mennyezet).",
+                "Kikapcsolva az adott hőleadó (pl. műhely radiátor, okos TRV vagy későbbi műhely fancoil) soha nem indítja el a központi szivattyút, nem ébreszti fel a Pump Eco-t, nem kér cső-előforgatást (preheat) és hidegindítást (pipe_priming) — csak akkor fűt ('potyautasként'), amikor a lakóhelyiségek miatt amúgy is kering a víz.",
+                "Ha az adott zónának van szelepe vagy TRV-je, az órarendje kikapcsolt (pl. éjszakai) sávjában vagy cél elérésekor automatikusan lezárja a kört (még hidegindításnál is, ha más kör nyitva van), így a puffer hőenergiája teljes egészében a lakóhelyiségeknek marad."
+            ],
+            "changes_en": [
+                "Added per-emitter 'Can start pump / preheat' (can_trigger_pump, default: on) toggle in Devices & Rooms for every hydronic emitter (radiator, fancoil, underfloor, ceiling).",
+                "When unchecked, the emitter (e.g., workshop radiator, smart TRV, or secondary fancoil) never starts the central pump, never wakes Pump Eco, and never triggers pipe preheat or cold-start pipe_priming — it only heats opportunistically ('hitchhiker mode') while primary rooms are already circulating water.",
+                "If the secondary zone has a zone valve or TRV, it automatically stays closed during its OFF schedule (e.g., at night, even during pipe_priming when primary loops are open) or once satisfied, preserving buffer energy for the main living space."
+            ]
+        },
         {
             "version": "2.0.5",
             "title_hu": "SCADA passzív radiátor-fűtés figyelés (10p/1ó), folyamatos áramlásvonal és tiszta 1 tizedes kijelzés",

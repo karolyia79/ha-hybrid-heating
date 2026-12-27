@@ -112,6 +112,7 @@ class ScheduleManager:
                     "hysteresis_on",
                     "hysteresis_off",
                     "can_cool",
+                    "can_trigger_pump",
                     "room_temp_sensor",
                     "window_sensors",
                     "mirror_thermostats",
@@ -208,6 +209,12 @@ class ScheduleManager:
                 "presence_enabled": bool(r.get("presence_enabled", False)),
                 "presence_away_delay_min": max(5, min(240, int(r.get("presence_away_delay_min", 45) or 45))),
                 "presence_setback_delta": max(0.5, min(5.0, round(float(r.get("presence_setback_delta", 1.5) or 1.5) * 2) / 2)),
+                "frost_enabled": bool(r.get("frost_enabled", True)),
+                "frost_temp": (
+                    max(3.0, min(20.0, round(float(r.get("frost_temp")) * 2) / 2))
+                    if r.get("frost_temp") not in (None, "")
+                    else None
+                ),
                 "wall_display_only": bool(r.get("wall_display_only", False)),
                 "mirror_mode": mirror_mode,
                 "hybrid_mirror_thermostats": hybrid_mirrors,
@@ -473,6 +480,7 @@ class ScheduleManager:
                 "hysteresis_on": h_on,
                 "hysteresis_off": h_off,
                 "can_cool": bool(existing.get("can_cool", dev_type == "ac")),
+                "can_trigger_pump": bool(existing.get("can_trigger_pump", True)) if dev_type == "fancoil" else False,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
                 "mirror_thermostats": self._normalize_mirror_thermostats(existing),
@@ -664,6 +672,7 @@ class ScheduleManager:
             "hysteresis_on": 0.0,
             "hysteresis_off": 0.0,
             "can_cool": entity_id in self.acs,
+            "can_trigger_pump": entity_id not in self.acs,
             "room_temp_sensor": "",
             "window_sensors": [],
             "mirror_thermostats": [],

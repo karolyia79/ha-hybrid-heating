@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.5) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.1.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.0.5";
+    return this._data?.version || this._panel?.config?.version || "2.1.0";
   }
 
   _hasActiveInputFocus() {
@@ -1981,6 +1981,14 @@ class HybridHeatingPanel extends HTMLElement {
       </g>`;
   }
 
+  _f1(v) {
+    return (v != null && Number.isFinite(Number(v))) ? Number(v).toFixed(1) : "—";
+  }
+
+  _f0(v) {
+    return (v != null && Number.isFinite(Number(v))) ? String(Math.round(Number(v))) : "—";
+  }
+
   _renderScadaSvg(s) {
     const cfg = this._data?.config || {};
     const subs = s.subsystems || {};
@@ -2154,9 +2162,9 @@ class HybridHeatingPanel extends HTMLElement {
         false,
         this.t("scada.pipe_hydronic_flow"),
         [
-          ["Puffer", s.buffer_temp != null ? `${s.buffer_temp} °C` : "—"],
-          s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
-          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+          ["Puffer", s.buffer_temp != null ? `${f1(s.buffer_temp)} °C` : "—"],
+          s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(s.flow_temp)} °C`] : null,
+          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
           s.hydronic_delta_t != null ? [this.t("scada.tt_loop_dt"), `${s.hydronic_delta_t} °C`] : null,
           s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${s.heat_exchanger_drop} °C`] : null,
           [this.t("scada.tt_buf_trend"), `${s.buffer_trend || "—"} (${s.buffer_rate_c_per_h ?? 0} °C/h)`],
@@ -2169,7 +2177,7 @@ class HybridHeatingPanel extends HTMLElement {
         true,
         this.t("scada.pipe_hydronic_return"),
         [
-          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+          [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
           ["Min.", `${cfg.return_min_temp ?? 30} °C`],
         ]
       );
@@ -2254,7 +2262,7 @@ class HybridHeatingPanel extends HTMLElement {
           false,
           `${this.t("scada.pipe_hydronic_flow")} → ${rp.rm.name}`,
           [
-            ["Szoba", rp.rm.room_temp != null ? `${rp.rm.room_temp} °C` : "—"],
+            ["Szoba", rp.rm.room_temp != null ? `${f1(rp.rm.room_temp)} °C` : "—"],
             ["Cél", rp.rm.effective_target != null ? `${rp.rm.effective_target} °C` : "—"],
           ]
         );
@@ -2336,8 +2344,8 @@ class HybridHeatingPanel extends HTMLElement {
         ["Puffer", bt != null ? `${bt} °C` : "—"],
         ["Min / Vész", `${cfg.buffer_min_temp ?? 40} °C / ${cfg.buffer_max_safety_temp ?? 80} °C`],
         [this.t("scada.tt_buf_trend"), `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`],
-        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
-        ["Visszatérő", s.return_temp != null ? `${s.return_temp} °C` : "—"],
+        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(s.flow_temp)} °C`] : null,
+        ["Visszatérő", s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
         s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${s.heat_exchanger_drop} °C`] : null,
       ]);
       nodes.push(`
@@ -2513,10 +2521,11 @@ class HybridHeatingPanel extends HTMLElement {
       const ringCol = sFaults.buffer ? "#ef4444" : (s.hydronic_priming ? "#f59e0b" : (ecoParked ? "#4ade80" : (pumpOn ? hydronicColor : "#475569")));
       const tt = ttAttr(this.t("scada.node_pump"), [
         ["Állapot", pumpSub],
-        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${s.flow_temp} °C`] : null,
-        [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${s.return_temp} °C` : "—"],
+        s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(s.flow_temp)} °C`] : null,
+        [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
         eco.enabled ? [this.t("scada.tt_eco_k"), `${eco.k_factor} (${eco.learned_samples} minta)`] : null,
         eco.enabled ? [this.t("scada.tt_eco_saved"), `${eco.saved_min_today ?? 0} p ma / ${eco.saved_min_total ?? 0} p össz`] : null,
+        (eco.enabled && (eco.saved_kwh_total > 0 || eco.saved_kwh_today > 0)) ? [this.t("scada.tt_eco_saved_heat"), `${f1(eco.saved_kwh_today)} / ${f1(eco.saved_kwh_total)} kWh${eco.saved_buf_c_total != null ? ` (~${f1(eco.saved_buf_c_today)}/${f1(eco.saved_buf_c_total)} °C)` : ""}`] : null,
         circuits.length ? [this.t("scada.tt_circuits_open"), `${openCircs} / ${circuits.length}`] : null,
       ]);
       const pcx = p.x + 38, pcy = p.y + 48;
@@ -2564,9 +2573,9 @@ class HybridHeatingPanel extends HTMLElement {
             : (!c.control_entity ? this.t("scada.manifold_passive") : (c.active ? this.t("live.circuit_open") : this.t("live.circuit_closed"))));
         const ctt = ttAttr(`${c.name}`, [
           ["Állapot", cStatus],
-          c.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${c.flow_temp} °C`] : null,
-          c.return_temp != null ? [this.t("scada.pipe_hydronic_return"), `${c.return_temp} °C`] : null,
-          c.delta_t != null ? [this.t("scada.tt_loop_dt"), `${c.delta_t} °C`] : null,
+          c.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(c.flow_temp)} °C`] : null,
+          c.return_temp != null ? [this.t("scada.pipe_hydronic_return"), `${f1(c.return_temp)} °C`] : null,
+          c.delta_t != null ? [this.t("scada.tt_loop_dt"), `${f1(c.delta_t)} °C`] : null,
           c.devices?.length ? ["Hőleadók", c.devices.map((id) => this._devName(id)).join(", ")] : null,
         ]);
         return `
@@ -2633,8 +2642,8 @@ class HybridHeatingPanel extends HTMLElement {
 
       const sm = rm.smart || {};
       const tt = ttAttr(rm.name, [
-        ["Hőmérséklet / Cél", `${rm.room_temp != null ? `${rm.room_temp} °C` : "—"} → ${rm.effective_target != null ? `${rm.effective_target} °C` : "—"}`],
-        rm.room_humidity != null ? ["Páratartalom / Harmatpont", `${rm.room_humidity}% / ${rm.dew_point ?? "—"} °C`] : null,
+        ["Hőmérséklet / Cél", `${rm.room_temp != null ? `${f1(rm.room_temp)} °C` : "—"} → ${rm.effective_target != null ? `${f1(rm.effective_target)} °C` : "—"}`],
+        rm.room_humidity != null ? ["Páratartalom / Harmatpont", `${this._f0(rm.room_humidity)}% / ${rm.dew_point != null ? f1(rm.dew_point) : "—"} °C`] : null,
         rm.active_heat_source_names?.length ? ["Aktív forrás", rm.active_heat_source_names.join(", ")] : null,
         sm.heat_rate ? [this.t("scada.tt_room_rates"), `+${sm.heat_rate} / -${sm.cool_rate} °C/h`] : null,
         smBadges.length ? ["Okos spórolás", smBadges.join(" · ")] : null,
@@ -2646,7 +2655,7 @@ class HybridHeatingPanel extends HTMLElement {
           <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}"/>
           <text x="${rp.x + 14}" y="${rp.y + 23}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
           ${smBadges.length ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#4ade80" font-size="10" font-weight="700">${esc(smBadges[0])}</text>` : ""}
-          <text x="${rp.x + 14}" y="${rp.y + 56}" fill="#f8fafc" font-size="21" font-weight="800">${rm.room_temp != null ? `${rm.room_temp}°C` : "—"}</text>
+          <text x="${rp.x + 14}" y="${rp.y + 56}" fill="#f8fafc" font-size="21" font-weight="800">${rm.room_temp != null ? `${f1(rm.room_temp)}°C` : "—"}</text>
           <text x="${rp.x + 14}" y="${rp.y + 76}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="12.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}${rm.room_humidity != null ? `  💧${Math.round(rm.room_humidity)}%` : ""}</text>
           ${emitterSvg}
         </g>`);
@@ -2817,7 +2826,7 @@ class HybridHeatingPanel extends HTMLElement {
             <div style="font-size:12px;opacity:.75;margin-top:2px">${esc(modeLabel)} — ${esc(reasonLabel)}</div>
           </div>
           <div class="row" style="gap:6px;align-items:center">
-            <span class="badge badge-muted" style="font-size:11.5px">🌡 ${s.outdoor_temp != null ? `${s.outdoor_temp}°C` : "—"} / 🏠 ${s.indoor_temp != null ? `${s.indoor_temp}°C` : "—"}</span>
+            <span class="badge badge-muted" style="font-size:11.5px">🌡 ${s.outdoor_temp != null ? `${this._f1(s.outdoor_temp)}°C` : "—"} / 🏠 ${s.indoor_temp != null ? `${this._f1(s.indoor_temp)}°C` : "—"}</span>
             <button type="button" class="pill active" data-live-view="scada">${esc(this.t("scada.view_scada"))}</button>
             <button type="button" class="pill" data-live-view="classic">${esc(this.t("scada.view_classic"))}</button>
           </div>
@@ -2873,10 +2882,10 @@ class HybridHeatingPanel extends HTMLElement {
       <div class="card">
         <h2>${esc(this.t("live.snapshot_title"))}</h2>
         <div class="grid-stats">
-          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp ?? "—"} °C</div>${s.buffer_trend ? `<div style="font-size:11px;opacity:.8;margin-top:2px">${esc(this.t(`live.trend_${s.buffer_trend}`))} (${s.buffer_rate_c_per_h > 0 ? "+" : ""}${s.buffer_rate_c_per_h ?? 0} °C/h)</div>` : ""}</div>` : ""}
-          ${(subs.has_buffer || subs.has_fancoils) && s.return_temp != null ? `<div class="stat"><div class="lbl">${esc(this.t("live.return_water"))}</div><div class="val">${s.return_temp} °C</div></div>` : ""}
-          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer_delta"))}</div><div class="val">+${s.buffer_delta_t ?? 0} °C</div></div>` : ""}
-          <div class="stat" title="${esc(s.outdoor_temp_source || "")}"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp ?? "—"} / ${s.outdoor_temp ?? "—"} °C</div>${s.outdoor_temp_source && s.outdoor_temp_source.startsWith("weather.") ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${esc(s.outdoor_temp_source)}</div>` : ""}</div>
+          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer"))}</div><div class="val">${s.buffer_temp != null ? this._f1(s.buffer_temp) : "—"} °C</div>${s.buffer_trend ? `<div style="font-size:11px;opacity:.8;margin-top:2px">${esc(this.t(`live.trend_${s.buffer_trend}`))} (${s.buffer_rate_c_per_h > 0 ? "+" : ""}${s.buffer_rate_c_per_h ?? 0} °C/h)</div>` : ""}</div>` : ""}
+          ${(subs.has_buffer || subs.has_fancoils) && s.return_temp != null ? `<div class="stat"><div class="lbl">${esc(this.t("live.return_water"))}</div><div class="val">${this._f1(s.return_temp)} °C</div></div>` : ""}
+          ${subs.has_buffer ? `<div class="stat"><div class="lbl">${esc(this.t("live.buffer_delta"))}</div><div class="val">+${this._f1(s.buffer_delta_t ?? 0)} °C</div></div>` : ""}
+          <div class="stat" title="${esc(s.outdoor_temp_source || "")}"><div class="lbl">${esc(this.t("live.indoor_outdoor"))}</div><div class="val">${s.indoor_temp != null ? this._f1(s.indoor_temp) : "—"} / ${s.outdoor_temp != null ? this._f1(s.outdoor_temp) : "—"} °C</div>${s.outdoor_temp_source && s.outdoor_temp_source.startsWith("weather.") ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${esc(s.outdoor_temp_source)}</div>` : ""}</div>
           ${subs.has_pv ? `<div class="stat"><div class="lbl">${esc(this.t("live.pv_load"))}</div><div class="val">${s.pv_watts ?? 0} / ${s.load_watts ?? 0} W</div></div>` : ""}
           ${subs.has_pv ? `<div class="stat"><div class="lbl">${esc(this.t("live.pv_coverage"))}</div><div class="val">${s.pv_coverage_pct ?? 0} %</div></div>` : ""}
           ${subs.has_battery ? `<div class="stat"><div class="lbl">${esc(this.t("live.battery_soc"))}</div><div class="val">${s.soc ?? 0} %</div></div>` : ""}
@@ -2954,6 +2963,7 @@ class HybridHeatingPanel extends HTMLElement {
             <div class="stat">
               <div class="lbl">${esc(this.t("live.pump_eco_saved_lbl"))}</div>
               <div class="val">${s.pump_eco.saved_min_today ?? 0} / ${s.pump_eco.saved_min_total ?? 0} min</div>
+              <div style="font-size:11px;opacity:.85;margin-top:2px">🔥 ${this._f1(s.pump_eco.saved_kwh_today ?? 0)} / ${this._f1(s.pump_eco.saved_kwh_total ?? 0)} kWh${s.pump_eco.saved_buf_c_total != null ? ` (~${this._f1(s.pump_eco.saved_buf_c_today ?? 0)} / ${this._f1(s.pump_eco.saved_buf_c_total ?? 0)} °C)` : ""}</div>
             </div>
           </div>
         </div>
@@ -3014,7 +3024,7 @@ class HybridHeatingPanel extends HTMLElement {
                 ${rooms.map((rm) => `
                   <tr>
                     <td><strong>${esc(rm.name)}</strong>${rm.wall_display_only ? ` <span class="badge badge-info">${esc(this.t("live.room_child_lock_badge"))}</span>` : ""}</td>
-                    <td>${rm.room_temp != null ? rm.room_temp + " °C" : "—"}</td>
+                    <td>${rm.room_temp != null ? this._f1(rm.room_temp) + " °C" : "—"}</td>
                     <td><strong>${rm.effective_target != null ? rm.effective_target + " °C" : "—"}</strong></td>
                     <td>${(rm.active_heat_source_names || []).map((n) => `<span class="badge badge-ok">${esc(n)}</span>`).join(" ") || "—"}</td>
                     <td>${
@@ -3072,7 +3082,7 @@ class HybridHeatingPanel extends HTMLElement {
                   <tr>
                     <td><strong>${esc(c.name)}</strong> ${c.enabled ? "" : `<span class="badge badge-muted">${esc(this.t("off"))}</span>`}</td>
                     <td><code>${esc(c.control_entity || "—")}</code></td>
-                    <td>${c.flow_temp != null ? `↗ ${c.flow_temp} °C / ` : ""}${c.return_temp != null ? `↩ ${c.return_temp} °C` : "—"}${c.delta_t != null ? ` <small style="opacity:.75">(Δ${c.delta_t}°C)</small>` : ""}</td>
+                    <td>${c.flow_temp != null ? `↗ ${this._f1(c.flow_temp)} °C / ` : ""}${c.return_temp != null ? `↩ ${this._f1(c.return_temp)} °C` : "—"}${c.delta_t != null ? ` <small style="opacity:.75">(Δ${this._f1(c.delta_t)}°C)</small>` : ""}</td>
                     <td>${(c.devices || []).map((d) => esc(this._devName(d))).join(", ") || "—"}</td>
                     <td>
                       ${c.isolated_for_cooling
@@ -3131,7 +3141,7 @@ class HybridHeatingPanel extends HTMLElement {
                     <td>${d.current_target != null ? d.current_target + " °C" : "—"}</td>
                     <td>${d.scheduled_on ? d.scheduled_temp + " °C" : esc(this.t("off"))}</td>
                     <td>${esc(offTxt)}</td>
-                    <td>${d.room_temp != null ? d.room_temp + " °C" : (d.room_sensor_fault ? esc(this.t("fault")) : "—")}</td>
+                    <td>${d.room_temp != null ? this._f1(d.room_temp) + " °C" : (d.room_sensor_fault ? esc(this.t("fault")) : "—")}</td>
                     <td>
                       ${d.frost_active ? `<span class="badge badge-err">${esc(this.t("live.prot_frost"))}</span>` : ""}
                       ${d.window_paused ? `<span class="badge badge-warn">${esc(this.t("live.prot_window"))}</span>` : ""}
@@ -3624,6 +3634,7 @@ class HybridHeatingPanel extends HTMLElement {
               <th>${esc(this.t("devices.room_temp_sensor"))}</th>
               ${adv ? `<th>${esc(this.t("devices.room_humidity_sensor"))}</th>` : ""}
               <th>${esc(this.t("devices.room_presence_col"))}</th>
+              <th title="${esc(this.t("devices.room_frost_hint"))}">${esc(this.t("devices.room_frost_col"))}</th>
               <th>${esc(this.t("devices.room_devices"))}</th>
               <th>${esc(this.t("devices.room_wall_thermostats"))}</th>
               <th title="${esc(this.t("devices.room_wall_display_only_hint"))}">${esc(this.t("devices.room_wall_display_only"))}</th>
@@ -3631,7 +3642,7 @@ class HybridHeatingPanel extends HTMLElement {
             </tr>
           </thead>
           <tbody>
-            ${rooms.length === 0 ? `<tr><td colspan="${adv ? 8 : 7}">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
+            ${rooms.length === 0 ? `<tr><td colspan="${adv ? 9 : 8}">${esc(this.t("devices.rooms_empty"))}</td></tr>` : ""}
             ${rooms.map((rm, idx) => {
               const mMode = rm.mirror_mode === "follow_active" ? "follow_active" : "per_device";
               const hybridAssigned = rm.hybrid_mirror_thermostats || [];
@@ -3668,6 +3679,20 @@ class HybridHeatingPanel extends HTMLElement {
                         <input type="number" min="5" max="240" step="5" style="width:62px;padding:3px 5px" title="${esc(this.t("devices.room_presence_delay"))}" data-room-pres-delay="${idx}" value="${rm.presence_away_delay_min ?? 45}">
                         <span>p</span>
                         <input type="number" min="0.5" max="5" step="0.5" style="width:56px;padding:3px 5px" title="${esc(this.t("devices.room_presence_delta"))}" data-room-pres-delta="${idx}" value="${rm.presence_setback_delta ?? 1.5}">
+                        <span>°C</span>
+                      </div>
+                    ` : ""}
+                  </div>
+                </td>
+                <td>
+                  <div style="min-width:125px;display:flex;flex-direction:column;gap:4px" title="${esc(this.t("devices.room_frost_hint"))}">
+                    <label class="inline-check" style="font-size:12px">
+                      <input type="checkbox" data-room-frost-en="${idx}" ${rm.frost_enabled !== false ? "checked" : ""}>
+                      <span>${esc(this.t("devices.room_frost_en"))}</span>
+                    </label>
+                    ${rm.frost_enabled !== false ? `
+                      <div class="row" style="gap:4px;font-size:11px;align-items:center">
+                        <input type="number" min="3" max="20" step="0.5" style="width:68px;padding:3px 5px" placeholder="${esc(this.t("devices.room_frost_placeholder"))}" data-room-frost-temp="${idx}" value="${rm.frost_temp != null ? rm.frost_temp : ""}">
                         <span>°C</span>
                       </div>
                     ` : ""}
@@ -3800,6 +3825,7 @@ class HybridHeatingPanel extends HTMLElement {
               <th>${esc(this.t("devices.col_priority"))}</th>
               <th>${esc(this.t("devices.col_offset"))}</th>
               ${adv ? `<th>${esc(this.t("devices.col_hysteresis"))}</th>` : ""}
+              <th title="${esc(this.t("devices.can_trigger_pump_hint"))}">${esc(this.t("devices.col_can_trigger_pump"))}</th>
               <th>${esc(this.t("devices.col_can_cool"))}</th>
               <th>${esc(this.t("devices.col_room_sensor"))}</th>
               <th>${esc(this.t("devices.col_isolation_valve"))}</th>
@@ -3845,6 +3871,11 @@ class HybridHeatingPanel extends HTMLElement {
                   <input type="number" min="-5" max="5" step="0.5" style="width:72px" data-dev-offset="${esc(eid)}" value="${d.temp_offset ?? 0}">
                 </td>
                 ${adv ? `<td>${hystCell}</td>` : ""}
+                <td style="text-align:center" title="${esc(this.t("devices.can_trigger_pump_hint"))}">
+                  ${d.type === "fancoil"
+                    ? `<input type="checkbox" data-dev-pump-trig="${esc(eid)}" ${d.can_trigger_pump !== false ? "checked" : ""}>`
+                    : "—"}
+                </td>
                 <td>
                   <input type="checkbox" data-dev-cool="${esc(eid)}" ${(d.can_cool ?? (d.type === "ac")) ? "checked" : ""}>
                 </td>
@@ -4261,6 +4292,8 @@ class HybridHeatingPanel extends HTMLElement {
           (hasBuffer || hasFancoils) ? fNum("pump_eco_min_run_min", 10, 2, 60, 1, true) : null,
           (hasBuffer || hasFancoils) ? fNum("pump_eco_min_off_min", 15, 2, 60, 1, true) : null,
           (hasBuffer || hasFancoils) ? fNum("pump_eco_overrun_min", 2, 0, 15, 1, true) : null,
+          hasBuffer ? fNum("buffer_volume_liters", 500, 0, 5000, 50) : null,
+          (hasBuffer || hasFancoils) ? fNum("pump_eco_idle_loss_kw", 0.0, 0, 15, 0.1, true) : null,
           hasBuffer ? fNum("pump_cold_start_margin", 3.0, 0, 10, 0.5, true) : null,
           fNum("source_fault_timeout_min", 12, 0, 45, 1, true),
           fNum("source_min_dwell_min", 15, 0, 60, 1, true),
@@ -4707,7 +4740,7 @@ class HybridHeatingPanel extends HTMLElement {
         const cat = btn.dataset.resetCat;
         const defs = this._data?.config_defaults || {};
         const catKeys = {
-          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","pump_cold_start_margin","source_fault_timeout_min","source_min_dwell_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
+          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","buffer_volume_liters","pump_eco_idle_loss_kw","pump_cold_start_margin","source_fault_timeout_min","source_min_dwell_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
           solar: ["pv_coverage_percent","ac_unit_watts","soc_start_percent","soc_stop_percent","solar_pauses_fancoil","buffer_priority_over_battery","pv_allow_partial_staging","pv_wait_battery_recharge","solar_pause_min_outdoor_enabled","solar_pause_min_outdoor_temp","pv_start_delay_sec","pv_stop_delay_sec"],
           comfort: ["frost_protection_temp","summer_outdoor_cutoff","manual_override_minutes","boost_minutes","boost_delta_temp","boost_cool_delta_temp","boost_dual_source","kids_control_enabled","kids_min_temp","kids_max_temp","kids_pin_unlock_min","outdoor_bivalent_temp","indoor_min_temp","dynamic_ac_calibration","dynamic_ac_calib_mode","dynamic_ac_calib_interval_min","night_fan_enabled","night_fan_start_hour","night_fan_end_hour","night_fan_mode","day_fan_mode","ac_stagger_sec","ac_min_run_minutes","ac_min_off_minutes","away_start_hour","away_buffer_delta_t","ac_away_target_temp","away_only_below_bivalent","fire_reminder_enabled","fire_reminder_buffer_temp","fire_reminder_start_hour","fire_reminder_end_hour","fire_reminder_mute_during_solar","fire_reminder_on_dying_fire","window_open_delay_sec","window_close_delay_sec","startup_grace_sec","clear_overrides_on_restart","manual_override_min_temp","manual_override_max_temp","auto_summer_cooling","cooling_outdoor_start_temp","a2w_cooling_enabled","a2w_cool_min_flow_temp","a2w_dew_point_margin"],
           smart: ["optimal_start_enabled","optimal_start_max_lead_min","optimal_stop_enabled","optimal_stop_max_lead_min","passive_solar_gain_guard","forecast_solar_wait_enabled","forecast_solar_wait_watts","forecast_solar_wait_delta","forecast_preheat_enabled","forecast_preheat_cold_temp","forecast_preheat_delta","weather_comp_enabled","wc_outdoor_high","wc_flow_low","wc_outdoor_low","wc_flow_high","wc_room_feedback_gain"],
@@ -4743,6 +4776,31 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(inp.dataset.roomPresDelay, 10);
         if (this._schedule?.rooms?.[idx]) {
           this._schedule.rooms[idx].presence_away_delay_min = parseInt(e.target.value, 10) || 45;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-room-frost-en]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        const idx = parseInt(chk.dataset.roomFrostEn, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          this._schedule.rooms[idx].frost_enabled = e.target.checked;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-room-frost-temp]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const idx = parseInt(inp.dataset.roomFrostTemp, 10);
+        if (this._schedule?.rooms?.[idx]) {
+          const raw = String(e.target.value || "").trim();
+          if (!raw) {
+            this._schedule.rooms[idx].frost_temp = null;
+          } else {
+            const v = parseFloat(raw);
+            if (!Number.isNaN(v)) this._schedule.rooms[idx].frost_temp = Math.max(3, Math.min(20, v));
+          }
           this._markDirty();
         }
       })
@@ -5255,6 +5313,12 @@ class HybridHeatingPanel extends HTMLElement {
         }
       })
     );
+    r.querySelectorAll("[data-dev-pump-trig]").forEach((chk) =>
+      chk.addEventListener("change", (e) => {
+        this._schedule.devices[chk.dataset.devPumpTrig].can_trigger_pump = e.target.checked;
+        this._markDirty();
+      })
+    );
     r.querySelectorAll("[data-dev-cool]").forEach((chk) =>
       chk.addEventListener("change", (e) => {
         this._schedule.devices[chk.dataset.devCool].can_cool = e.target.checked;
@@ -5307,6 +5371,8 @@ class HybridHeatingPanel extends HTMLElement {
         name: `Room ${n}`,
         room_temp_sensor: "",
         room_humidity_sensor: "",
+        frost_enabled: true,
+        frost_temp: null,
         wall_display_only: false,
         mirror_mode: "follow_active",
         hybrid_mirror_thermostats: [],
