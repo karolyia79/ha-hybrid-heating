@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -550,6 +550,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.4",
+            "title_hu": "Hotfix: Beállítások többes eszközkijelölő (mentés gomb) és SCADA szoba-boost kikapcsolás javítása",
+            "title_en": "Hotfix: Fix Settings Multi-Select Entity Checkboxes (Save Bar) & SCADA Room Boost Toggle",
+            "changes_hu": [
+                "Javítva a Beállítások → Rendszer & Bekötés fülön a többes kijelölő dobozok (Fancoil / vizes termosztátok, Klíma termosztátok, Régi automatizálások) attribútum-elírása (data-cfg-multi -> data-cfg-list), amely miatt pipáláskor nem jelent meg a Mentés sáv.",
+                "Javítva a SCADA szobafiókban a Szobai Boost leállítása gomb attribútum-elírása (data-room-boost-active -> data-room-boost-on)."
+            ],
+            "changes_en": [
+                "Fixed an attribute name mismatch (data-cfg-multi -> data-cfg-list) on Settings multi-select checkbox lists (Fancoil/Hydronic thermostats, AC thermostats, Legacy automations) that prevented the Save bar from appearing.",
+                "Fixed an attribute mismatch (data-room-boost-active -> data-room-boost-on) on the Room Boost cancel button inside the SCADA room drawer."
+            ]
+        },
         {
             "version": "2.0.3",
             "title_hu": "Hotfix: Családi üzemmódú Lovelace kártya betöltési hiba javítása",

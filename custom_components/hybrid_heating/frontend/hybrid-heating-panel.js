@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.0.4) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.0.3";
+    return this._data?.version || this._panel?.config?.version || "2.0.4";
   }
 
   _hasActiveInputFocus() {
@@ -2683,7 +2683,7 @@ class HybridHeatingPanel extends HTMLElement {
           </div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn ${rm.room_boost_active ? "btn-warn" : "btn-primary"}" data-room-boost="${esc(rid)}" data-room-boost-active="${rm.room_boost_active ? "1" : "0"}">
+          <button type="button" class="btn ${rm.room_boost_active ? "btn-warn" : "btn-primary"}" data-room-boost="${esc(rid)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
             ${esc(this.t(rm.room_boost_active ? "scada.drawer_room_boost_cancel" : "scada.drawer_room_boost"))}
           </button>
           ${rm.manual_override_active ? `<button type="button" class="btn" id="btn-drawer-room-clear-ov" data-room-id="${esc(rid)}">${esc(this.t("scada.drawer_room_clear_ov"))}</button>` : ""}
@@ -4116,7 +4116,7 @@ class HybridHeatingPanel extends HTMLElement {
         html: `<div class="stat" style="margin-top:8px">
           <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">${esc(lbl)}</div>
           <div style="max-height:150px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px">
-            ${items.map((it) => `<label class="inline-check"><input type="checkbox" data-cfg-multi="${esc(key)}" value="${esc(it.entity_id)}" ${curList.includes(it.entity_id) ? "checked" : ""}><span>${esc(it.name)}</span></label>`).join("")}
+            ${items.map((it) => `<label class="inline-check"><input type="checkbox" data-cfg-list="${esc(key)}" value="${esc(it.entity_id)}" ${curList.includes(it.entity_id) ? "checked" : ""}><span>${esc(it.name)}</span></label>`).join("")}
             ${!items.length ? `<small style="opacity:.65">${esc(this.t("none"))}</small>` : ""}
           </div>
         </div>`,
