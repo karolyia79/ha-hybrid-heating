@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -550,6 +550,17 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.3",
+            "title_hu": "Hotfix: Családi üzemmódú Lovelace kártya betöltési hiba javítása",
+            "title_en": "Hotfix: Fix Family Mode Lovelace Card Loading Error",
+            "changes_hu": [
+                "Javítva a Családi (Family) módú Lovelace kártyán a 'Hibrid Fűtés betöltése...' elakadását okozó változónév-elírás (s -> st a szobai előmelegítés/várakozás jelvényben, hybrid-heating-card.js)."
+            ],
+            "changes_en": [
+                "Fixed a ReferenceError (s -> st) in the Family mode Lovelace card status badge logic that caused Family mode cards to stay stuck on 'Loading Hybrid Heating...' (hybrid-heating-card.js)."
+            ]
+        },
         {
             "version": "2.0.2",
             "title_hu": "Hidegindítási cső-előmelegítés, előremenő/köri szenzorok, egyedi szelep-időzítések, körszivattyú- és forráshiba-védelem",

@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.0.2) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.0.3) */
 
 (() => {
-  const CARD_VERSION = "2.0.2";
+  const CARD_VERSION = "2.0.3";
 
   const I18N = {
     hu: {
@@ -1395,8 +1395,8 @@
                   ? polarToCartesian(110, 110, 84, dialTempToAngle(rm.room_temp, minT, maxT))
                   : null;
                 const roomLaggingHeat = (
-                  !s.cooling_mode_active
-                  && s.automation_enabled !== false
+                  !st.cooling_mode_active
+                  && st.automation_enabled !== false
                   && rm.hvac_mode !== "off"
                   && rm.room_temp !== null && rm.room_temp !== undefined
                   && Number(tgt) - Number(rm.room_temp) >= 0.4
@@ -1405,7 +1405,7 @@
                   ? `<span class="fam-pill heat">🔥 ${esc(this._t("family.heating_now"))}</span>`
                   : rm.active_cooling
                   ? `<span class="fam-pill cool">❄ ${esc(this._t("family.cooling_now"))}</span>`
-                  : (roomLaggingHeat && s.hydronic_priming)
+                  : (roomLaggingHeat && st.hydronic_priming)
                   ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.priming_now"))}</span>`
                   : roomLaggingHeat
                   ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.waiting_heat"))}</span>`
