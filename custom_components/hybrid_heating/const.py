@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.0.4"
+VERSION = "2.0.5"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -550,6 +550,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.0.5",
+            "title_hu": "SCADA passzív radiátor-fűtés figyelés (10p/1ó), folyamatos áramlásvonal és tiszta 1 tizedes kijelzés",
+            "title_en": "SCADA Passive Radiator Warming Tracker (10m/1h), Continuous Unvalved Flow & 1-Decimal Display",
+            "changes_hu": [
+                "Passzív szobai hőmérséklet-emelkedés figyelés (10 percenkénti mintavétel, max. 1 órás gördülő ablak a memóriában): ha a fő szivattyú fut és egy szabályozatlan radiátoros helyiségben emelkedik a hőmérséklet (+0,1 °C), a SCADA radiátor ikonja és szobakerete aktív fűtést mutat.",
+                "Folyamatos áramlásvonal és aktív osztó-csonk a szelep nélküli (szabad) radiátoros körökhöz, amíg a fő szivattyú fut; a hőleadóval rendelkező kikapcsolt körök már nem jelennek meg tévesen 'Ledugózva / tartalék' felirattal.",
+                "A SCADA folyamatábrán a puffer, az előremenő és a visszatérő hőmérsékletek 1 tizedesjegyre kerekítve jelennek meg (pl. 62.9 °C a 62.875 °C helyett)."
+            ],
+            "changes_en": [
+                "Passive room temperature-rise tracker (10-minute sampling, max 1-hour rolling window in memory): when the main pump runs and an uncontrolled radiator room warms up (+0.1 °C), its SCADA radiator icon and room border show active heating.",
+                "Continuous animated flow pipe and active manifold port for unvalved hydronic loops while the main pump runs; disabled circuits with assigned emitters no longer falsely display as 'Capped / spare'.",
+                "SCADA buffer, flow, and return temperatures are now rounded cleanly to 1 decimal place."
+            ]
+        },
         {
             "version": "2.0.4",
             "title_hu": "Hotfix: Beállítások többes eszközkijelölő (mentés gomb) és SCADA szoba-boost kikapcsolás javítása",

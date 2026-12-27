@@ -207,6 +207,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._valve_wakeup_handle: Any = None
         self._valve_wakeup_at: float = 0.0
         self._circuit_pump_meta: dict[str, dict[str, Any]] = {}
+        self._room_temp_samples: dict[str, list[tuple[float, float]]] = {}
 
     @property
     def dry_run(self) -> bool:
@@ -5676,6 +5677,21 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             active_srcs = room_sources.get(rid, [])
             active_heating = any(devices_live.get(d, {}).get("active_heating") for d in room.get("devices", []))
             active_cooling = any(devices_live.get(d, {}).get("active_cooling") for d in room.get("devices", []))
+
+            # Passive visual warming tracker (10-min sampling, max 1-hour rolling window in RAM)
+            passive_warming = False
+            passive_temp_delta: float | None = None
+            if r_temp is not None:
+                samples = self._room_temp_samples.setdefault(rid, [])
+                if not samples or (ts_now - samples[-1][0]) >= 600.0:
+                    samples.append((ts_now, float(r_temp)))
+                cutoff_1h = ts_now - 3600.0
+                samples[:] = [pt for pt in samples if pt[0] >= cutoff_1h][-7:]
+                if samples:
+                    oldest_t = samples[0][1]
+                    passive_temp_delta = round(float(r_temp) - oldest_t, 2)
+                    if pump_running and not bool(getattr(self, "_last_extras", {}).get("cooling_mode_active", False)) and passive_temp_delta >= 0.1:
+                        passive_warming = True
             extras = getattr(self, "_last_extras", {})
             is_cool_now = bool(extras.get("cooling_mode_active", False))
             r_hum = self._get_float(room.get("room_humidity_sensor"))
@@ -5706,6 +5722,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "hvac_mode": r_hvac_mode,
                 "active_heating": active_heating,
                 "active_cooling": active_cooling,
+                "passive_warming": passive_warming,
+                "passive_temp_delta": passive_temp_delta,
                 "active_heat_source": ", ".join(active_srcs) if active_srcs else None,
                 "active_heat_source_names": [devices_live[d]["friendly_name"] for d in active_srcs if d in devices_live],
                 "devices": list(room.get("devices", [])),
