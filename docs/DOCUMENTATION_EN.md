@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.0.2`  
+> **Version:** `v2.2.2`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -278,24 +278,36 @@ In conventional buffer-tank systems, the heating circulation pump often runs non
 | `min_off_hold` | **OFF** (anti-cycle) | Mild non-urgent demand arrived before `min_off` elapsed (urgent `-0.6 °C`, manual override, or Boost bypasses immediately!) |
 | `preheat` | **ON** (pre-circulation) | Upcoming scheduled turn-on or temperature step-up is within `≤ calculated preheat minutes` |
 | `buffer_cold` | **OFF** | Buffer cooled below `buffer_min_temp` |
+| `depletion_latch` | **OFF** (depletion latch) | Cooling buffer cannot complete pipe warm-up or priming stalled (`v2.2.0`) — auto-unlatches on firing |
 | `solar_paused` | **OFF** | PV or battery AC mode fully took over heating |
 | `bypass_safety` | **ON** | Buffer overheat — safety always overrides Eco |
 | `inactive` / `disabled` | Legacy behavior | Summer standby / paused, or Pump Eco disabled |
 
-#### Self-Learning Pipe Constant ($k$) & Lookahead Formula
+#### 72h Continuous $\Delta T$-Normalized Pipe Constant ($k$), HX Drop & Error Feedback (`v2.2.0`)
 
-Even before enabling Pump Eco, the controller silently measures real cold-pipe warm-ups: whenever the pump starts with a return pipe colder than `return_min_temp - 1.5 °C`, it times how many minutes (`eff_min`) the return pipe takes to reach `return_min_temp` and updates your piping thermal inertia constant:
+Even before enabling Pump Eco, the controller silently measures valid cold-pipe warm-ups: whenever the pump starts from a stably warm, viable buffer with a return pipe at least `2.5 °C` below `return_min_temp`, it times how many minutes (`eff_min`) the return takes to reach `return_min_temp`.
 
-$$k = \frac{t_{\text{warmup}}}{\max\left(0.15,\ \frac{T_{\text{ret,min}} - T_{\text{ret,start}}}{T_{\text{buffer,avg}} - T_{\text{ret,min}}}\right)}$$
+* **Passively Learned Heat-Exchanger Drop (`ΔT_HX`):** When a manifold flow thermometer (`flow_temp_sensor`) is present, the controller continuously learns the internal buffer coil drop ($\Delta T_{\text{HX}} = T_{\text{buffer}} - T_{\text{flow}}$) during steady circulation, computing preheat from the true effective supply temperature ($T_{\text{source}} = T_{\text{buffer}} - \Delta T_{\text{HX}}$).
+* **Outdoor Temperature Scaling (`outdoor_delta_t`):** Scales piping heat loss against the living-space indoor–outdoor temperature difference ($s_{\Delta T} = 0.70 + 0.30 \cdot \Delta T_{\text{outdoor}}/20$, clamped to `0.75–1.45`).
+* **72h Rolling Window + Weighted Median + Self-Correcting Feedback (`error_corr`):** Samples from the last 72 hours (with a minimum-3 safety floor and 48h exponential recency decay) are aggregated using a **recency-weighted median** so single outliers cannot skew the model, while automatically tracking changing weather. Predicted vs. actual warm-up ratios continuously tune `error_corr` (`0.70–1.40`):
+  $$t_{\text{preheat}} = \lceil k \cdot \text{error\_corr} \cdot s_{\Delta T} \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,now}}}{T_{\text{source}} - T_{\text{ret,min}}} + 1.5 \rceil \quad (\text{min. } 2\text{ min, max. } 45\text{ min})$$
+* **Two-Stage Early Pre-Circulation (`v2.2.0`):** In addition to upcoming hourly schedule starts/rises, monitors ON-but-resting primary rooms cooling within `0.01–0.40 °C` of their turn-on threshold and starts pre-circulation ahead of time based on each room's learned cooling rate.
+* **Saved Heat Estimation (`kWh` & Buffer `°C`, `v2.1.0`):** Using `buffer_volume_liters` (e.g., `900 L`) and `pump_eco_idle_loss_kw` (`0.0` = automatic: `1.8 kW` for unvalved loops, `0.8 kW` for valved loops), tracks daily and total thermal savings in both `kWh` and equivalent buffer `°C`.
 
-* During the first 3 samples, the conservative manual preheat time (`pump_eco_preheat_min`, default `10 min`) is used.
-* **After 3 samples**, adaptive mode engages (smoothed via exponential moving average):
-  $$t_{\text{preheat}} = \lceil k \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,now}}}{T_{\text{buffer}} - T_{\text{ret,min}}} + 1.5 \rceil \quad (\text{min. } 2\text{ min, max. } 45\text{ min})$$
-* If the return pipe is already warm (`≥ ret_min`), it automatically uses just `2 min`.
+#### Two-Way Buffer Viability Gate & Depletion Latch (`v2.2.0`)
 
-#### Key `v1.9.6`–`v1.9.7` Pump Eco Safeguards
+Starting pipe priming on a cooling buffer near `buffer_min_temp` (e.g., `40 °C`) often wastes residual heat without ever lifting the return pipe to `return_min_temp`. The **Two-Way Buffer Viability Gate** handles cooling and firing cleanly on separate paths:
 
-* **Full System Awareness (`hydronic_carrying_load`):** `eco_standby`, `overrun`, `min_off_hold`, `preheat`, **and** `active_demand` (cold-pipe warm-up) are all recognized as active warm-buffer hydronic operation — so parking or waking the pump **never falsely triggers split ACs**, never falsely triggers `buffer_cold` in the `buf_min..buf_min+1.5 °C` band, and never falsely triggers Auto-Away.
+* **Cooling Branch (`buffer_trend == cooling` or `≤ -0.5 °C/h`):**
+  * **No `-2 °C` overshoot:** On a cooling buffer, priming is never allowed to run below `buffer_min_temp`.
+  * **Pre-start feasibility check:** Before starting priming or Pump Eco `preheat`, verifies whether remaining buffer runtime covers warm-up + minimum run time and whether projected supply ($T_{\text{buffer}} - \Delta T_{\text{HX}}$) reaches at least `return_min_temp + 3 °C`. If not, the pump stays off.
+  * **3-Minute Stall Guard (`priming_stalled`):** If return temperature fails to rise by `+0.2 °C` within 3 minutes during cooling-buffer priming (or flow `< return_min_temp + 2.5 °C`), immediately aborts circulation, engages **`depletion_latch`**, and hands heating cleanly to backup sources (e.g., split ACs).
+* **Rising / Firing Branch (Automatic Recovery):**
+  * During boiler firing, the latch automatically clears once the buffer rises past `buffer_min_temp + pump_cold_start_margin` (or under rapid firing `≥ +1.5 °C/h` once projected supply reaches `return_min_temp + 5 °C`), or unconditionally above `buffer_min_temp + pump_cold_start_margin + 2 °C`.
+
+#### Key Pump Eco Safeguards
+
+* **Full System Awareness (`hydronic_carrying_load`):** On a viable (unlatched) buffer, `eco_standby`, `overrun`, `min_off_hold`, `preheat`, and `active_demand` are all recognized as active warm-buffer hydronic operation — so parking or waking the pump **never falsely triggers split ACs**. When `depletion_latch` engages, hydronic load is released immediately to backup heating.
 * **External Room Sensor Priority:** Once the room thermometer reaches `target + 0.1 °C`, room demand immediately clears even if a fancoil's cooler internal sensor still reports `hvac_action: heating`.
 
 ---
@@ -332,6 +344,15 @@ Cloud-backed ACs (e.g. AUX Cloud, Gree, Midea) often take 10–30 s to report st
 
 * **Self-Healing `OFF` Enforcement:** `_apply_climate` **never skips** sending `off` to a climate entity that is still physically heating, even if the previous `command_key` matches.
 * **Mode (`ack`) & Temperature (`temp_ack`) Acknowledgment:** When the controller sends `off` or `set_temperature` (`20 → 22 °C`), it records whether the device confirmed it. If cloud lag causes the old mode or stale pre-command setpoint to remain visible 15–30 s later, `_detect_manual_overrides` **does not create a phantom 120-minute manual override** — it clears the applied key and cleanly retries. Genuine user edits (after acknowledgment or to a brand-new setpoint) are still detected immediately.
+
+#### Silent Restart — Anti-Beep AC Protection (`v2.2.2`)
+
+Most split ACs emit an audible beep on every incoming command, even when the command repeats their current state. To prevent wake-up beeps after Home Assistant restarts, three safeguards work together:
+
+* **Idempotent State Matching & `target_temp_step` Snapping (`_apply_climate`):** Never sends commands to `unavailable` / `unknown` climate entities. Snaps desired temperatures to each device's exposed `target_temp_step` (e.g., `1.0 °C` for integer-only ACs) and silently adopts matching live states with **zero redundant service calls**. During the first 60s after boot, if mode already matches while `temperature` is still `None`, waits silently instead of blind-beeping.
+* **45-Second Boot Sensor Settle Guard:** During the first 45s after startup, holds non-emergency AC flips while configured outdoor (or automatic HA `weather.*`), room, PV, or battery sensors are still initializing *(overheat and frost safety bypasses remain immediate)*.
+* **Silent Fan-Mode Sync (`_apply_ac_fan_mode`):** Waits until the AC reports its live `fan_mode` attribute and treats synonym labels (e.g. `silent` / `quiet`) as already matching.
+* **90-Second Startup Sensor Fault Grace (`v2.1.0`):** Suppresses transient `sensor_fault` alarms on buffer/return sensors for at least 90s after Home Assistant restarts.
 
 #### Dynamic AC Calibration
 
@@ -371,7 +392,7 @@ When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controll
 `v2.0.0` focuses exclusively on **physical thermal efficiency and kWh conservation** — intentionally free of tariffs, spot-price APIs, or currency logic, running 100% locally in any country:
 
 * **Self-Learning Room Physics — Optimal Start & Optimal Stop:**
-  * Passively observes each room's real heating rate (`°C/h`) and natural cool-down rate (`°C/h`) over a rolling 15–45 minute window and persists these thermal models (including in full JSON backups).
+  * Event-driven observation (recording only on real `≥ 0.2 °C` movements within 10–60 min windows) over a **72-hour rolling window** using weighted medians (`v2.2.0`): normalizes cooling to indoor–outdoor $\Delta T$ (`cool_rate_per_dt`) and heating to supply–room $\Delta T$ (`heat_rate_per_wdt`). Open windows, Boost, and secondary (`can_trigger_pump: false`) rooms are automatically excluded.
   * **Optimal Start (`optimal_start_enabled`):** Ahead of an upcoming scheduled turn-on or step-up (within `optimal_start_max_lead_min`), computes the exact lead time needed so the room arrives at target temperature right on time.
   * **Optimal Stop (`optimal_stop_enabled`):** Ahead of a scheduled setback or turn-off (within `optimal_stop_max_lead_min`), projects whether thermal inertia will keep the room comfortable without heating — stopping early to eliminate wasted tail-end energy.
   * **Passive Solar Gain Guard (`passive_solar_gain_guard`):** If an unheated sunny room is warming by at least `+0.25 °C / 30 min` and sits within `0.4 °C` of target, holds back re-ignition to avoid overheating.
@@ -395,13 +416,13 @@ Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. T
 
 | Tab Name | Features & Capabilities |
 | :--- | :--- |
-| **1. Live Status (Graphical SCADA)** | **Dynamic 100% local SVG schematic** showing only your actual hardware and hydraulic couplings: animated pipe flows, stratified buffer with internal coil, spinning pump impeller, segmented LFP battery, solar thermal, A2W, gas boiler, and fancoil/radiator/underfloor room icons. **Floating hover tooltips** on devices and pipes, **tap-to-configure slide-over hardware drawers**, **24-hour graphical mode timeline**, plus a collapsible drawer containing classic tables and the **50-line decision log** (one-click switch to Classic View). |
+| **1. Live Status (Graphical SCADA)** | **Dynamic 100% local SVG schematic** showing only your actual hardware and hydraulic couplings: animated pipe flows, stratified buffer with internal coil (learned `HX` drop & `kWh / °C` savings), spinning pump impeller, segmented LFP battery, solar thermal, A2W, gas boiler, fancoil/radiator/underfloor room icons, passive radiator heat detection (`v2.0.5`), and unified `0.1 °C` formatting (`v2.1.0`). **Floating hover tooltips** on devices and pipes, **tap-to-configure slide-over hardware drawers**, **24-hour graphical mode timeline**, plus a collapsible drawer containing classic tables and the **50-line decision log** (one-click switch to Classic View). |
 | **2. Schedule (1–4 weeks)** | Independent **Winter** and **Summer** seasonal profiles (each with 1–4 week rotation cycle and cycle-start Monday). Per-device 24-hour grid (00:00–23:00), quick range filler (*From–To*), copy day/week/device, and full **JSON Export / Import** backup. |
 | **3. Special Days / Vacation** | Date ranges for holidays, vacations, or custom events. 3 types: *Use another cycle day* (e.g. Sunday schedule on public holidays), *Apply custom 24h template*, or *Vacation / Away* (fixed temp + optional return-day preheat hour). One-click **Add Hungarian Holidays** button. |
 | **4. Custom Templates** | Create unlimited 24-hour templates (e.g., *Home Office*, *Guests*, *Christmas*). Assign to special days or activate anytime directly from the Dashboard card or `select.*_schedule_template`. |
 | **5. Self-Learning** | Background passive schedule recorder (records even while Automation is paused!). Two modes: **Weekly Rotation Cycle (1 day – 4 weeks)** or **Custom 24h Template**. Live hourly preview and confirmation dialog before applying to Winter or Summer profile. |
 | **6. Devices & Rooms** | Rooms (virtual room thermostats), external room thermometers, humidity sensors, mirror thermostats (Hybrid / Per-Device + Child Lock), static offsets, hysteresis, window/door sensors, PV priority order, multi-circuit zone valves, and automatic **Configuration Health Check**. |
-| **7. Settings (v2.0 Category Menu)** | 6-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Safety & Backup*), **instant live search** across all 140 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
+| **7. Settings (v2.0 Category Menu)** | 6-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Safety & Backup*), **instant live search** across all 146 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
 | **8. How It Works & Entities** | Overview of active entities, Dry-Run toggle, mode explanation, plus **direct GitHub download & viewing links for both separate Hungarian and English User Manuals** (`v1.9.8+`). |
 
 ---
@@ -413,6 +434,7 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
 1. **Rooms / Zones & Mirror Thermostats:**
    * Group emitters sharing the same space (e.g., `Dining Room`: `climate.dining_fancoil` + `climate.dining_ac`).
    * Assign an **external room thermometer** (used by frost protection, hysteresis, Pump Eco, and dynamic AC calibration) and optionally a **room humidity sensor** (for A2W cooling dew-point protection).
+   * **Per-Room Frost Protection (`frost_enabled` / `frost_temp`, `v2.1.0`):** Individually enable/disable frost protection per room or set a custom threshold (`3.0–20.0 °C`; blank inherits global frost temperature — e.g., `8 °C` in a garage, `16 °C` in bedrooms).
    * Every configured room automatically gets a unified **Virtual Room Climate** entity (`climate.<room_name>`) in Home Assistant!
 2. **Devices, Offsets, Hysteresis, Window Sensors & PV Priority:**
    * **Static Offset (`temp_offset`):** Fixed correction applied to setpoints sent to a device (e.g. `+1.0 °C`).
@@ -422,6 +444,7 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
      * **Wall-thermostat fancoil (with external sensor):** Recommended **`On 0.3 °C / Off 0.3 °C`**.
      * **Inverter split ACs:** Intentionally disabled to protect compressors and COP (use Offset + Dynamic AC Calibration instead).
    * **Window / Door Sensors:** Bind multiple `binary_sensor.*` entities per device; pauses after `window_open_delay_sec` if any opens, resumes after all stay closed for `window_close_delay_sec`.
+   * **Pump & Preheat Trigger Permission (`can_trigger_pump`, `v2.0.6`):** Per-emitter toggle for hydronic devices (default: `ON`). When disabled (e.g., workshop, garage, utility room — *“passive rider / secondary zone”*), the room never starts the circulation pump or Pump Eco preheat on its own (and is excluded from room heat-rate learning), receiving heat only when a primary living room is already circulating water.
    * **PV Priority (Up / Down arrows):** Determines which split AC starts first, second, etc. during partial solar surplus.
 3. **Multi-Circuit Control (Advanced View or when circuits exist):**
    * Control zone valves, solenoid valves, secondary pumps, or mixing entities (`switch.*`, `valve.*`, `number.*`) with optional per-circuit return sensor, `auto_shutoff`, assigned emitters, and **Allow summer cooling** (`allow_cooling`).
@@ -496,6 +519,8 @@ The **Devices & Rooms** tab organizes your physical home into three collapsible 
 | Minimum pump run time (min) | `pump_eco_min_run_min` | `10` | Advanced | Anti-short-cycle minimum run duration once started |
 | Minimum pump off time (min) | `pump_eco_min_off_min` | `15` | Advanced | Anti-short-cycle rest duration (urgent demand / Boost bypasses immediately) |
 | Overrun after demand ends (min) | `pump_eco_overrun_min` | `2` | Advanced | Post-circulation time before parking pump in `eco_standby` |
+| Buffer tank volume (liters) (`v2.1.0`) | `buffer_volume_liters` | `500 L` | Core | Tank capacity (`50–10000 L`, e.g., `900 L`) used to convert Pump Eco saved `kWh` into equivalent buffer `°C` retained |
+| Idle circulation heat loss (kW) (`v2.1.0`) | `pump_eco_idle_loss_kw` | `0.0` (Auto) | Engineering | Estimated heat lost during idle circulation (`0.0–10.0 kW`); `0.0` auto-selects `1.8 kW` for unvalved loops or `0.8 kW` for valved loops |
 
 #### Section 5 — Solar PV & Battery Settings
 
@@ -637,7 +662,7 @@ The integration auto-registers **`custom:hybrid-heating-card`** with a full Visu
 | `show_header` | `boolean` | `true` | Show header (icon, title, active mode badge) |
 | `show_eco_badge` | `boolean` | `true` | Show Pump Eco status badge / toggle in header |
 | `show_controls` | `boolean` | `true` | Auto / Comfort / Cooling / Pause + Boost bar |
-| `show_eco_pump` | `boolean` | `false` | Detailed Pump Eco statistics block inside the card |
+| `show_eco_pump` | `boolean` | `false` | Detailed Pump Eco block (`v2.2.0`: 72h samples, `k`, `HX` drop, `ΔT_out`, depletion latch & `kWh / °C` savings) |
 | `show_schedule_selector` | `boolean` | `true` | Active schedule / 24h template + Winter/Summer selector |
 | `show_telemetry` | `boolean` | `true` | Live sensor tiles (buffer, PV, battery, temps) |
 | `show_rooms` | `boolean` | `true` | Show rooms section |
@@ -1220,9 +1245,9 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v1.9.9-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v2.2.2-YYYY-MM-DD.json`):
 
-* **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 122 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
+* **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 146 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
 * **Selective Restore Wizard (granular checkboxes):** Click **Restore Config from File…** (also supports legacy schedule-only JSON backups!) and choose with 7 checkboxes exactly what to overwrite in your running system:
   1. *Parameters & thresholds* (100% entity-independent — safe even if every entity ID changed on a new server!)
   2. *Active subsystem toggles*
@@ -1255,9 +1280,13 @@ Check the **Eco State** tile on the **Live Status → Pump Eco** card:
 * **`preheat`:** An upcoming scheduled heat-up is within the calculated lookahead window.
 * **`active_demand`:** At least one room is still below `target + 0.1 °C` (or has no external room thermometer — rooms without a sensor always keep fail-safe demand).
 * **`bypass_safety`:** Buffer overheat dump is active.
+* **`depletion_latch` (`Depleted (latched)`, `v2.2.0`):** Pump is intentionally parked because the cooling buffer can no longer sustain pipe warm-up — automatically unlatches once the buffer warms during the next firing.
 
 ### Why did the AC setpoint jump to `26–28 °C` when my schedule says `22 °C`?
 **Dynamic AC Calibration** (and/or static `Offset`) is actively compensating for the AC's ceiling temperature sensor — see the **Offset** column in the Device Status table (e.g. `+3°C (dyn +3)`). To make it more gradual, raise `Calibration sampling interval` in Section 7 to **`10–15 min`**, or click *Reset dynamic offsets* to clear it to `0 °C` anytime. *(From `v1.9.7` onward, calibration automatically pauses during Boost.)*
+
+### Why didn't my split ACs beep or switch immediately after an HA restart (`v2.2.2`)?
+This is the **Silent Restart (Anti-Beep)** protection working as designed: when an AC is already in the right mode and setpoint (snapped to its `target_temp_step`), the controller silently adopts its state with zero commands. During the first 45s after boot, it also waits if outdoor / `weather.*` / room / PV / battery sensors are still `unavailable` so transient startup states never flip your ACs.
 
 ### After updating, I don't see the new UI features or the old version still appears
 Browser or mobile app cache is serving the previous JS bundle:
@@ -1269,4 +1298,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.0.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.2.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

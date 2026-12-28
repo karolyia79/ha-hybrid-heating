@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.0.2`  
+> **Verzió:** `v2.2.2`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -278,24 +278,36 @@ Hagyományos pufferes fűtésnél a fűtőköri szivattyú sokszor akkor is foly
 | `min_off_hold` | **KI** (rángatásgátló) | Kisebb nem-sürgős igény érkezett, de még nem telt le a `min_off` pihenőidő (sürgős `-0,6 °C` alatti igény vagy kézi felülbírálás/Boost átugorja!) |
 | `preheat` | **BE** (előforgatás) | A következő órarendi fűtésindulás vagy hőfokemelés `≤ számított előforgatási idő` percen belül jön |
 | `buffer_cold` | **KI** | A puffer lehűlt `buffer_min_temp` alá |
+| `depletion_latch` | **KI** (lemerülési retesz) | Hűlő puffernél nem teljesíthető a csőfelfutás vagy elakadt az előmelegítés (`v2.2.0`) — begyújtáskor magától old |
 | `solar_paused` | **KI** | PV vagy akkus klímamód teljesen átvette a fűtést |
 | `bypass_safety` | **BE** | Puffer túlmelegedés — a biztonság minden Eco szabályt felülír |
 | `inactive` / `disabled` | Hagyományos logika | Nyári szünet / főkapcsoló KI, vagy a Pump Eco funkció ki van kapcsolva |
 
-#### Öntanuló csőállandó ($k$) és előforgatás képlete
+#### 72 órás folyamatos, $\Delta T$-normalizált csőállandó ($k$), hőcserélő-esés és hibavisszacsatolás (`v2.2.0`)
 
-A Pump Eco még kikapcsolt állapotban is csendben méri a valódi hideg csőfelfutásokat: amikor a szivattyú elindul egy `return_min_temp - 1,5 °C`-nál hidegebb visszatérő csővel, leméri, hány perc (`eff_min`) alatt éri el a visszatérő víz a `return_min_temp` értéket, és ebből számolja a csőrendszered fizikai hőtehetetlenségi állandóját:
+A Pump Eco még kikapcsolt állapotban is csendben méri a valódi hideg csőfelfutásokat: amikor a szivattyú stabilan meleg, élhető pufferről indul el egy legalább `return_min_temp - 2,5 °C`-os visszatérő csővel, leméri, hány perc (`eff_min`) alatt éri el a visszatérő víz a `return_min_temp` értéket.
 
-$$k = \frac{t_{\text{felfutás}}}{\max\left(0{,}15,\ \frac{T_{\text{ret,min}} - T_{\text{ret,induló}}}{T_{\text{puffer,átlag}} - T_{\text{ret,min}}}\right)}$$
+* **Passzívan tanult hőcserélő-esés (`ΔT_HX`):** Ha van előremenő hőmérő (`flow_temp_sensor`), a rendszer üzemi keringetés közben folyamatosan tanulja a puffer és az osztó előremenő közötti hőesést ($\Delta T_{\text{HX}} = T_{\text{puffer}} - T_{\text{előremenő}}$), így a képlet a ténylegesen rendelkezésre álló előremenő vízzel számol ($T_{\text{forrás}} = T_{\text{puffer}} - \Delta T_{\text{HX}}$).
+* **Külső hőmérséklet-skálázás (`outdoor_delta_t`):** A csővezetékek hőveszteségét a lakószobák átlaga és a külső hőmérséklet különbségéhez ($\Delta T_{\text{külső}}$) skálázza ($s_{\Delta T} = 0{,}70 + 0{,}30 \cdot \Delta T_{\text{külső}}/20$, `0,75–1,45` közé korlátozva).
+* **72 órás gördülő ablak + súlyozott medián + önjavító hibakorrekció (`error_corr`):** Az elmúlt 72 óra mintáit (minimum 3 minta biztonsági hálóval, 48 órás felezésű súlyozással) **súlyozott mediánnal** dolgozza fel, így egyetlen kiugró mérés sem tudja elrontani a modellt, és folyamatosan követi az időjárás-változást. A megjósolt és a tényleges felfutási idő arányából önjavító korrekciós szorzót (`error_corr`, `0,70–1,40`) tart karban:
+  $$t_{\text{előforgatás}} = \lceil k \cdot \text{error\_corr} \cdot s_{\Delta T} \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,aktuális}}}{T_{\text{forrás}} - T_{\text{ret,min}}} + 1{,}5 \rceil \quad (\text{min. } 2\text{ perc, max. } 45\text{ perc})$$
+* **Kétlépcsős korai előforgatás (`v2.2.0`):** A következő órafordulón érkező órarendi fűtésindulás/hőfokemelés mellett az aktív, de pihenő elsődleges szobák tanult lehűlési üteméből is előrejelzi, ha `0,01–0,40 °C`-on belül közelítenek a bekapcsolási küszöbhöz, és időben elindítja az előforgatást.
+* **Megtakarított hő becslése (`kWh` és puffer `°C`, `v2.1.0`):** A `buffer_volume_liters` (pl. `900 l`) és a `pump_eco_idle_loss_kw` (`0,0` = automatikus: `1,8 kW` szelepnélküli köröknél, `0,8 kW` szelepesnél) alapján a rendszer kiszámolja a mai és összes megtakarított hőenergiát `kWh`-ban és a puffertartályra vetített `°C`-nyereségben is.
 
-* Az első 3 mérés alatt az óvatos manuális előforgatási időt (`pump_eco_preheat_min`, alap `10 perc`) használja.
-* **3 minta után** átvált adaptív üzemmódra (exponenciális mozgóátlaggal simítva az új méréseket):
-  $$t_{\text{előforgatás}} = \lceil k \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,aktuális}}}{T_{\text{puffer}} - T_{\text{ret,min}}} + 1{,}5 \rceil \quad (\text{min. } 2\text{ perc, max. } 45\text{ perc})$$
-* Ha a visszatérő cső már eleve meleg (`≥ ret_min`), automatikusan csak `2 perc` előforgatást számol.
+#### Kétirányú puffer élhetőségi kapu és lemerülési retesz (`v2.2.0`)
 
-#### Kiemelt `v1.9.6`–`v1.9.7` védelmek a Pump Eco-ban
+Hűlő puffernél a `buffer_min_temp` (pl. `40 °C`) környéki cső-előmelegítés sokszor csak feleslegesen elpazarolja a maradék meleget anélkül, hogy a visszatérő elérné a `return_min_temp` küszöböt. Ezt a **kétirányú élhetőségi kapu** két külön ágon kezeli:
 
-* **Teljes rendszer-tudatosság (`hydronic_carrying_load`):** A vezérlő az `eco_standby`, `overrun`, `min_off_hold`, `preheat` **és** az `active_demand` (csőfelfutás) állapotokat is aktív, fűtőképes pufferes üzemként ismeri fel — így a szivattyú parkolásakor vagy hideg csőből való újraindulásakor **soha nem indítja be tévesen a klímákat**, és a `40,0–41,5 °C` sávban sem minősíti tévesen hidegnek a puffert.
+* **Hűlő ág (`buffer_trend == cooling` vagy `≤ -0,5 °C/h`):**
+  * **Nincs `-2 °C`-os túllövés:** Hűlő puffernél a vezérlő soha nem engedi `buffer_min_temp` alá a keringetést.
+  * **Előzetes megvalósíthatóság:** Cső-előmelegítés vagy Pump Eco `preheat` indítása előtt ellenőrzi, hogy a jelenlegi hűlési ütemmel marad-e elég idő a felfutásra és a minimális futásidőre, illetve a várható előremenő ($T_{\text{puffer}} - \Delta T_{\text{HX}}$) eléri-e legalább a `return_min_temp + 3 °C`-ot. Ha nem, el sem indítja a szivattyút.
+  * **3 perces elakadás-figyelő (`priming_stalled`):** Ha előmelegítés közben 3 perc alatt nem emelkedik legalább `+0,2 °C`-ot a visszatérő (vagy az előremenő `< return_min_temp + 2,5 °C`), azonnal leállítja a keringetést és lezárja a **`depletion_latch`** reteszt (`Lemerült (retesz)`), átadva a terhelést a tartalék forrásnak (pl. split klímáknak).
+* **Emelkedő / begyújtási ág (automatikus oldás):**
+  * Begyújtáskor a retesz magától old, amint a puffer stabilan emelkedve eléri a `buffer_min_temp + pump_cold_start_margin` szintet (vagy intenzív felfűtésnél `≥ +1,5 °C/h` emelkedéssel a vetített előremenő eléri a `return_min_temp + 5 °C`-ot), illetve `buffer_min_temp + pump_cold_start_margin + 2 °C` felett feltétel nélkül.
+
+#### Kiemelt védelmek a Pump Eco-ban
+
+* **Teljes rendszer-tudatosság (`hydronic_carrying_load`):** Élhető (nem reteszelt) puffernél a vezérlő az `eco_standby`, `overrun`, `min_off_hold`, `preheat` és az `active_demand` állapotokat is aktív vizes üzemként ismeri fel — így a szivattyú parkolásakor **soha nem indítja be tévesen a klímákat**. Lemerülési retesz (`depletion_latch`) esetén viszont azonnal elengedi a terhelést a tartaléknak.
 * **Külső szobahőmérő elsőbbsége:** Amint a szobahőmérő eléri a `célhőfok + 0,1 °C`-ot, a szoba igénye azonnal megszűnik akkor is, ha a fancoil saját belső érzékelője hidegebbet mérve még `hvac_action: heating` állapotot jelezne.
 
 ---
@@ -333,6 +345,15 @@ A felhős alapú klímák (pl. AUX Cloud, Gree, Midea) gyakran lassan (10–30 m
 * **Öngyógyító `OFF` és újraküldés:** A vezérlő **soha nem hagy ki** egy `off` parancsot egy még ténylegesen `heat` módban ragadt klímánál csak azért, mert az előző parancskulcs megegyezett.
 * **Mód- (`ack`) és hőfok- (`temp_ack`) nyugtázás:** Ha a vezérlő kiküld egy `off` vagy egy `set_temperature` (`20 → 22 °C`) parancsot, megjegyzi, hogy a klíma visszaigazolta-e már. Ha a felhő késése miatt a klíma 15–30 mp múlva még a régi állapotát/hőfokát mutatja, a rendszer **nem csinál belőle hamis 120 perces kézi felülbírálást**, hanem tisztán újraküldi a parancsot. Ha viszont a felhasználó ténylegesen elállítja a klímát (akár nyugtázás után, akár közben egy teljesen új hőfokra), azt azonnal rögzíti valódi kézi felülbírálásként.
 
+#### Csendes újraindulás — klíma-csipogás elleni védelem (`v2.2.2`)
+
+A split klímák többsége minden beérkező parancsra hangjelzéssel (csipogással) reagál, még akkor is, ha az adott parancs nem változtat a beállításon. Ennek elkerülésére a vezérlő háromszintű csendes védelemmel indul:
+
+* **Idempotens állapot-egyeztetés és `target_temp_step` kerekítés (`_apply_climate`):** Soha nem küld parancsot `unavailable` / `unknown` állapotú klímára. A kért célhőfokot a készülék saját `target_temp_step` lépcsőjéhez igazítja (pl. `1,0 °C`-os klímáknál egész fokra kerekít), és ha a klíma már a kívánt üzemmódban és célhőfokon áll, **egyetlen parancsot sem küld ki** — csendben szinkronizálja a belső memóriáját. Újraindítás után 60 mp-ig, ha a mód már egyezik, de a `temperature` attribútum még `None`, türelmesen megvárja a frissítést.
+* **45 mp-es indulási szenzor-kivárás (boot settle guard):** Home Assistant újraindítás után 45 mp-ig nem kapcsolgatja át a klímákat, amíg a konfigurált külső hőmérő (vagy az automatikusan felvett HA `weather.*` entitás), a szobahőmérő, a PV vagy az akku szenzor még nem jelentett érvényes adatot *(a puffer-túlmelegedés és a fagyvédelem azonnal felülírja)*.
+* **Csendes ventilátor-szinkron (`_apply_ac_fan_mode`):** Kivár, amíg a klíma jelenti a jelenlegi `fan_mode` attribútumát, és a szinonimákat (pl. `silent` / `quiet`) azonosnak tekinti.
+* **90 mp-es indulási szenzor-türelem (`v2.1.0`):** A puffer és visszatérő szenzoroknál HA újraindítás után legalább 90 mp-ig nem dob téves `sensor_fault` riasztást.
+
 #### Dinamikus klíma-kalibráció
 
 Mivel a split klímák a mennyezet alatt mérnek, gyakran `2–3 °C`-kal melegebbet hisznek a szobában a valósnál. Ha a szobához tartozik külső hőmérő, a dinamikus kalibráció `dynamic_ac_calib_interval_min` percenként (ajánlott: **`10–15 perc`**) összehasonlítja a szobahőmérőt a célhőfokkal:
@@ -369,7 +390,7 @@ Ha a levegő–víz (A2W) hőszivattyúhoz meg van adva mind az előremenő (`a2
 A `v2.0.0` kizárólag **fizikai hatásfokra és kWh-megtakarításra** optimalizál — szándékosan mentes minden pénzügyi, tarifa- vagy spot-ár logikától, 100%-ban lokálisan és országfüggetlenül működik:
 
 * **Öntanuló szobafizika — Optimal Start és Optimal Stop:**
-  * A vezérlő passzívan méri minden szoba fűtési (`°C/h`) és természetes lehűlési (`°C/h`) sebességét a szobahőmérő 15–45 perces görbéjéből, és ezt elmenti a futásidejű tárolóba (valamint a teljes JSON backupba).
+  * A vezérlő eseményalapon (csak valódi, `≥ 0,2 °C`-os elmozdulásnál, 10–60 perces ablakban) méri minden szoba fűtési és természetes lehűlési sebességét, **72 órás gördülő ablakban** súlyozott mediánnal (`v2.2.0`): a hűlést a külső $\Delta T$-re (`cool_rate_per_dt`), a fűtést a víz–szoba $\Delta T$-re (`heat_rate_per_wdt`) normalizálja. Ablaknyitás, Boost és másodlagos (`can_trigger_pump: false`) szobák automatikusan kizárva maradnak.
   * **Optimal Start (`optimal_start_enabled`):** Ha közeledik egy órarendi fűtésindulás vagy hőfokemelés (legfeljebb `optimal_start_max_lead_min` percen belül), a szoba tanult felfűtési sebességéből kiszámolja, pontosan hány perccel hamarabb kell elindulnia ahhoz, hogy a célóra kezdetére meglegyen a kívánt hőfok.
   * **Optimal Stop (`optimal_stop_enabled`):** Órarendi visszavétel vagy leállás előtt (`optimal_stop_max_lead_min` ablakon belül) a szoba lehűlési rátájából ellenőrzi, hogy fűtés nélkül is a komfortsávban marad-e a hőmérséklet — ha igen, időben leállítja a hőtermelőt és a szoba hőtehetetlenségén „kigurul”, megspórolva az utolsó 15–45 perc felesleges fűtését.
   * **Passzív napsütés-felismerés (`passive_solar_gain_guard`):** Ha egy déli szoba álló fűtés mellett is legalább `+0,25 °C / 30 perc` ütemben melegszik a besütő naptól és már a célhőfok `0,4 °C`-os közelében jár, visszafogja a ráindítást a túlfűtés elkerülésére.
@@ -393,13 +414,13 @@ A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes
 
 | Fül neve | Funkciók és lehetőségek |
 | :--- | :--- |
-| **1. Élő állapot (Grafikus SCADA)** | **Dinamikus, 100% lokális SVG folyamatábra** (csak a meglévő hardverekkel és valós bekötésekkel): animált csőáramlások, rétegződő puffer belső hőcserélővel, forgó szivattyú-járókerék, szegmentált LFP akku, A2W/gáz/napkollektor és szobai fancoil/radiátor/padlófűtés ikonok. Lebegő **egér-ráhúzásos tooltipek** az eszközökön és csöveken, kattintásra becsúszó **rátapintós beállító oldalfiók**, **24 órás grafikus idővonal**, alatta összecsukható fiókban a klasszikus táblázatok és az **50 soros döntésnapló** (egy kattintással átváltható Klasszikus nézetre is). |
+| **1. Élő állapot (Grafikus SCADA)** | **Dinamikus, 100% lokális SVG folyamatábra** (csak a meglévő hardverekkel és valós bekötésekkel): animált csőáramlások, rétegződő puffer belső hőcserélővel (tanult `HX` hőlépcsővel és `kWh / °C` megtakarítással), forgó szivattyú-járókerék, szegmentált LFP akku, A2W/gáz/napkollektor, szobai fancoil/radiátor/padlófűtés ikonok és passzív radiátor-fűtés jelzés (`v2.0.5`), egységes `0,1 °C` kijelzéssel (`v2.1.0`). Lebegő **egér-ráhúzásos tooltipek** az eszközökön és csöveken, kattintásra becsúszó **rátapintós beállító oldalfiók**, **24 órás grafikus idővonal**, alatta összecsukható fiókban a klasszikus táblázatok és az **50 soros döntésnapló** (egy kattintással átváltható Klasszikus nézetre is). |
 | **2. Órarend (1–4 hét)** | Külön **Téli** és **Nyári** szezonális profil (mindkettő 1–4 hetes rotációs ciklussal és kezdőhétfővel). Eszközönkénti 24 órás rács (00:00–23:00), gyors sávkitöltő (*Órától–Óráig*), nap/hét másolása másik eszközre vagy napra, valamint teljes órarend **JSON export/import** biztonsági mentéshez. |
 | **3. Különleges napok / Nyaralás** | Dátumtartományok (pl. ünnepek, szabadság, egyedi napok) felvétele. 3 típus: *Másik ciklusnap használata* (pl. ünnepnapon vasárnapi menetrend), *Egyedi 24 órás sablon alkalmazása*, vagy *Nyaralás / Távollét* (fix hőfok + opcionális hazaérkezési előfűtés órája). Egykattintásos **Magyar ünnepnapok betöltése** gomb. |
 | **4. Egyedi sablonok** | Tetszőleges számú 24 órás sablon létrehozása (pl. *Home Office*, *Vendégek*, *Karácsony*). Egy sablon hozzárendelhető különleges naphoz, vagy a Dashboard kártyáról / `select.*_schedule_template` entitásról bármikor azonnal aktiválható. |
 | **5. Öntanuló** | Háttérben futó passzív órarend-rögzítő (akkor is mér, ha az Automatika szünetel!). Két mód: **Heti rotációs ciklus (1 nap – 4 hét)** vagy **Egyedi 24 órás sablon** rögzítése. Valós idejű órás előnézet, majd megerősítéssel beilleszthető a Téli vagy Nyári profilba (csak a mintavételezett órák frissítésével vagy teljes felülírással). |
 | **6. Eszközök & Szobák** | Helyiségek (virtuális szobatermosztátok), külső szobahőmérők, szobai páratartalom-szenzorok, tükörtermosztátok (Hibrid / Eszközönkénti + Gyerekzár), eszközönkénti eltolás, hiszterézis, ablak-/ajtóérzékelők, PV-prioritási sorrend, több fűtőkör (zónaszelepek) és automatikus **Konfiguráció ellenőrző**. |
-| **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 6 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 140 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
+| **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 6 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 146 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
 | **8. Működés és entitások** | Áttekintő referencia az aktív entitásokról, a Dry-Run tesztmód gyorskapcsolójáról, a rendszerlogikáról, valamint a **két különálló (magyar és angol) kézikönyv közvetlen GitHubos letöltéséről és megnyitásáról** (`v1.9.8+`). |
 
 ---
@@ -411,6 +432,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
 1. **Helyiségek / Zónák és tükörtermosztátok:**
    * Vond egy helyiségbe az egy légtérben lévő hőtermelőket (pl. `Ebédlő`: `climate.ebedlo_fancoil` + `climate.ebedlo_klima`).
    * Rendelj hozzá **külső szobahőmérőt** (ezt használja a fagyvédelem, a hiszterézis, a Pump Eco és a dinamikus klíma-kalibráció is) és opcionálisan **szobai páratartalom-szenzort** (A2W hűtés harmatpont-számításához).
+   * **Szobánkénti fagyvédelem (`frost_enabled` / `frost_temp`, `v2.1.0`):** Minden szobánál külön kikapcsolható a fagyvédelem vagy megadható egyedi hőfok (`3,0–20,0 °C`, üresen a globális fagyvédelmi küszöb érvényes — pl. garázsban `8 °C`, lakószobában `16 °C`).
    * Minden felvett szobához a Home Assistant automatikusan létrehoz egy **virtuális szobatermosztátot** (`climate.<szoba_neve>`), amely egyetlen entitás mögé rejti a fancoil–klíma átadást!
 2. **Eszközök, eltolás, hiszterézis, ablakérzékelők és PV-prioritás:**
    * **Statikus eltolás (`temp_offset`):** Fix korrekció a készüléknek küldött hőfokra (pl. `+1,0 °C`, ha a készülék mindig 1 fokkal kevesebbre fűt).
@@ -420,6 +442,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
      * **Fali termosztátos fancoil (külső hőmérővel):** Ajánlott **`Be 0,3 °C / Ki 0,3 °C`**.
      * **Inverteres split klíma:** Szándékosan tiltva van — a ki-be kapcsolgatás rontja a COP-ot és koptatja a kompresszort; helyette az Eltolás + Dinamikus klíma-kalibráció való rá.
    * **Ablak-/ajtóérzékelők:** Több `binary_sensor.*` is hozzárendelhető egy eszközhöz. Bármelyik kinyílik, `window_open_delay_sec` után szünetel a fűtés/hűtés; csak akkor indul újra, ha az összes csukva marad `window_close_delay_sec` ideig.
+   * **Szivattyú- és előfűtés-indítási engedély (`can_trigger_pump`, `v2.0.6`):** Vizes hőleadónként kapcsolható (alap: `BE`). Ha kikapcsolod (pl. Műhely, garázs, mellékhelyiség — *„potyautas / másodlagos zóna”*), a helyiség önmagában nem indítja el a szivattyút és a Pump Eco előforgatást (és ki van zárva a szobai fűtés-tanulásból), csak akkor fűt, ha egy elsődleges lakószoba miatt amúgy is megy a keringetés.
    * **PV-prioritás (Fel / Le nyilak):** Meghatározza, hogy részleges napelemes többletnél (pl. csak 1 klímára elég a PV) melyik split klíma induljon elsőként, másodikként stb.
 3. **Több fűtőkör (Haladó nézetben vagy ha már van kör):**
    * Zónaszelepek, mágnesszelepek, körszivattyúk vagy keverőszelep-entitások (`switch.*`, `valve.*`, `number.*`) vezérlése.
@@ -495,6 +518,8 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Három fő össze
 | Minimum szivattyú futásidő (perc) | `pump_eco_min_run_min` | `10` | Haladó | Rángatásgátló: bekapcsolás után ennyi ideig legalább megy a szivattyú |
 | Minimum szivattyú állásidő (perc) | `pump_eco_min_off_min` | `15` | Haladó | Rángatásgátló: leállás után normál igénnyel ennyi ideig pihen (sürgős igény átugorja) |
 | Utókeringetés fűtés után (perc) | `pump_eco_overrun_min` | `2` | Haladó | Igény megszűnése után ennyi percig még keringet, majd `eco_standby`-ba lép |
+| Puffertartály térfogata (liter) (`v2.1.0`) | `buffer_volume_liters` | `500 l` | Alap | A tartály űrtartalma (`50–10000 l`, pl. `900 l`) — ebből számolja a Pump Eco a megtakarított `kWh`-hoz tartozó puffer `°C`-nyereséget |
+| Üresjárati keringetési veszteség (kW) (`v2.1.0`) | `pump_eco_idle_loss_kw` | `0,0` (Auto) | Mérnöki | A felesleges szivattyú-keringetés becsült hővesztesége (`0,0–10,0 kW`); `0,0` értéknél automatikus (`1,8 kW` szelepnélküli köröknél, `0,8 kW` zónaszelepes rendszernél) |
 
 #### 5. blokk — Napelem (PV) és akkumulátor beállítások
 
@@ -634,7 +659,7 @@ Az integráció beépítetten regisztrálja a **`custom:hybrid-heating-card`** k
 | `show_header` | `boolean` | `true` | Fejléc (ikon, cím, aktív mód jelvény) megjelenítése |
 | `show_eco_badge` | `boolean` | `true` | Pump Eco állapotjelvény és gyorskapcsoló a fejlécben |
 | `show_controls` | `boolean` | `true` | Auto / Komfort / Hűtés / Szünet + Boost vezérlősor |
-| `show_eco_pump` | `boolean` | `false` | Részletes Pump Eco statisztikai blokk a kártyán belül |
+| `show_eco_pump` | `boolean` | `false` | Részletes Pump Eco blokk (`v2.2.0`: 72 órás minta, `k`, `HX` hőcserélő-esés, `ΔT_külső`, lemerülési retesz és `kWh / °C` megtakarítás) |
 | `show_schedule_selector` | `boolean` | `true` | Aktív órarend / 24 órás sablon + Téli/Nyári választó |
 | `show_telemetry` | `boolean` | `true` | Élő szenzor-csempék (puffer, PV, akku, hőmérsékletek) |
 | `show_rooms` | `boolean` | `true` | Szobák szekció megjelenítése |
@@ -1217,9 +1242,9 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v1.9.9-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v2.2.2-ÉÉÉÉ-HH-NN.json`):
 
-* **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 122 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
+* **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 146 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
 * **Szelektív visszaállítás (checkboxokkal):** A **Konfig betöltése fájlból…** gomb megnyitja a visszaállítási varázslót (régebbi, csak órarendet tartalmazó JSON fájlokat is kezel!), ahol 7 külön pipával döntheted el, mit írj felül a futó rendszerben:
   1. *Paraméterek és küszöbértékek* (entitásfüggetlen — akkor is 100%-ban biztonságos, ha egy új szerveren minden entitásnév megváltozott!)
   2. *Aktív alrendszerek kapcsolói*
@@ -1252,9 +1277,13 @@ Nézd meg az **Élő állapot → Pump Eco** kártyán az **Eco állapot** mező
 * **`preheat`:** A következő órafordulón fűtés vagy hőfokemelés következik, ezért már előforgat.
 * **`active_demand`:** Legalább egy szoba még `cél + 0,1 °C` alatt van (vagy nincs külső szobahőmérője — szenzor nélkül biztonsági okból mindig igényt jelez).
 * **`bypass_safety`:** Puffer túlmelegedés miatt kényszerített hőelvonás fut.
+* **`depletion_latch` (`Lemerült (retesz)`, `v2.2.0`):** A szivattyú szándékosan áll, mert a hűlő puffer már nem tudta biztonsággal megemelni a visszatérő cső hőmérsékletét — begyújtáskor a puffer melegedésével a retesz automatikusan felold.
 
 ### Miért ugrott fel a klíma célhőfoka `26–28 °C`-ra, miközben az órarend `22 °C`?
 A **Dinamikus klíma-kalibráció** (és/vagy a statikus `Eltolás`) dolgozik: a `Fűtőeszközök állapota` táblázat **Eltolás** oszlopában látod az aktuális értéket (pl. `+3°C (dyn +3)`). Ez szándékosan kompenzálja a klíma mennyezeti hőmérőjét, hogy a szobahőmérőnél legyen meg a `22 °C`. Ha túl gyorsan ugrál, emeld a 7. blokkban a `Kalibráció mintavételezési sűrűsége` mezőt **`10–15 percre`**, és a `Dinamikus eltolások nullázása` gombbal bármikor `0 °C`-ra állíthatod. *(A `v1.9.7`-től Boost alatt automatikusan szünetel.)*
+
+### Miért nem csipognak (vagy miért nem kapcsolnak át azonnal) a klímák HA újraindításkor (`v2.2.2`)?
+Ez a **Csendes újraindulás (Anti-Beep)** védelem normál működése: ha a klíma már a kívánt módban és célhőfokon áll (a saját `target_temp_step` lépcsőjéhez igazítva), a vezérlő csendben átveszi az állapotát parancsküldés nélkül. Újraindítás után 45 mp-ig akkor is várakozik, ha a külső hőmérő / `weather.*` / szobahőmérő / PV / akku szenzorok még `unavailable` állapotban vannak, hogy egy átmeneti szenzorhiány miatt ne kapcsolgassa feleslegesen a klímákat.
 
 ### Frissítés után nem látom az új funkciókat vagy régi verziószám látszik a fejlécben
 A böngésző vagy a Home Assistant mobilalkalmazás a régi JavaScript fájlokat tartja a gyorsítótárban:
@@ -1266,4 +1295,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.0.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.2.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
