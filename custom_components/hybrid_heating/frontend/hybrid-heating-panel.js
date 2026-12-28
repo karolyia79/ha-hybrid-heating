@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.1.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.1.0";
+    return this._data?.version || this._panel?.config?.version || "2.2.0";
   }
 
   _hasActiveInputFocus() {
@@ -2346,7 +2346,8 @@ class HybridHeatingPanel extends HTMLElement {
         [this.t("scada.tt_buf_trend"), `${trendIcon} ${s.buffer_rate_c_per_h ?? 0} °C/h`],
         s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(s.flow_temp)} °C`] : null,
         ["Visszatérő", s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
-        s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${s.heat_exchanger_drop} °C`] : null,
+        s.heat_exchanger_drop != null ? [this.t("scada.tt_coil_drop"), `${f1(s.heat_exchanger_drop)} °C${s.pump_eco?.hx_drop_c != null ? ` (tanult: ${f1(s.pump_eco.hx_drop_c)} °C)` : ""}`] : null,
+        s.pump_eco?.depletion_latched ? [this.t("scada.tt_buf_viability"), this.t("scada.viability_latched")] : null,
       ]);
       nodes.push(`
         <g class="scada-node" data-scada-open="buffer" ${tt}>
@@ -2513,6 +2514,8 @@ class HybridHeatingPanel extends HTMLElement {
       const openCircs = circuits.filter((c) => c.active).length;
       const pumpSub = sFaults.buffer
         ? this.t("scada.state_fault")
+        : eco.depletion_latched
+        ? `🧊 ${this.t("scada.state_depletion_latch")}`
         : (s.hydronic_priming || eco.state === "pipe_priming")
         ? `🔥 ${this.t("scada.state_pipe_priming")}`
         : ecoParked
@@ -2523,7 +2526,7 @@ class HybridHeatingPanel extends HTMLElement {
         ["Állapot", pumpSub],
         s.flow_temp != null ? [this.t("scada.tt_flow_temp"), `${f1(s.flow_temp)} °C`] : null,
         [this.t("scada.pipe_hydronic_return"), s.return_temp != null ? `${f1(s.return_temp)} °C` : "—"],
-        eco.enabled ? [this.t("scada.tt_eco_k"), `${eco.k_factor} (${eco.learned_samples} minta)`] : null,
+        eco.enabled ? [this.t("scada.tt_eco_adaptive"), `k=${f1(eco.k_factor)} · 72ó: ${eco.learned_samples ?? 0} minta${eco.outdoor_delta_t != null ? ` · ΔT ${f1(eco.outdoor_delta_t)} °C` : ""}`] : null,
         eco.enabled ? [this.t("scada.tt_eco_saved"), `${eco.saved_min_today ?? 0} p ma / ${eco.saved_min_total ?? 0} p össz`] : null,
         (eco.enabled && (eco.saved_kwh_total > 0 || eco.saved_kwh_today > 0)) ? [this.t("scada.tt_eco_saved_heat"), `${f1(eco.saved_kwh_today)} / ${f1(eco.saved_kwh_total)} kWh${eco.saved_buf_c_total != null ? ` (~${f1(eco.saved_buf_c_today)}/${f1(eco.saved_buf_c_total)} °C)` : ""}`] : null,
         circuits.length ? [this.t("scada.tt_circuits_open"), `${openCircs} / ${circuits.length}`] : null,
@@ -2951,9 +2954,9 @@ class HybridHeatingPanel extends HTMLElement {
               <div style="font-size:11px;opacity:.8;margin-top:2px">${esc(s.pump_eco.mode === "manual" ? this.t("settings.pump_eco_mode_manual") : this.t("settings.pump_eco_mode_auto"))} (${s.pump_eco.preheat_min ?? 10} min)</div>
             </div>
             <div class="stat">
-              <div class="lbl">${esc(this.t("live.pump_eco_learn_lbl"))}</div>
-              <div class="val">${s.pump_eco.learned_samples ?? 0}/3 · k=${s.pump_eco.k_factor ?? 12.0}</div>
-              <div style="font-size:11px;opacity:.8;margin-top:2px">${s.pump_eco.last_warmup_min != null ? `${s.pump_eco.last_warmup_min} min` : (s.pump_eco.learning_active ? "…" : "—")}</div>
+              <div class="lbl">${esc(this.t("live.pump_eco_adaptive_lbl"))}</div>
+              <div class="val">72h: ${s.pump_eco.learned_samples ?? 0} · k=${this._f1(s.pump_eco.k_factor ?? 12.0)}</div>
+              <div style="font-size:11px;opacity:.8;margin-top:2px">${s.pump_eco.last_warmup_min != null ? `${s.pump_eco.last_warmup_min} min` : (s.pump_eco.learning_active ? "…" : "—")}${s.pump_eco.outdoor_delta_t != null ? ` · ΔT ${this._f1(s.pump_eco.outdoor_delta_t)}°C` : ""}${s.pump_eco.hx_drop_c != null ? ` · HX ${this._f1(s.pump_eco.hx_drop_c)}°C` : ""}</div>
             </div>
             <div class="stat">
               <div class="lbl">${esc(this.t("live.pump_eco_next_lbl"))}</div>

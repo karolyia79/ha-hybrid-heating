@@ -231,7 +231,8 @@
     "kids_badge_pin": "Kids card: PIN unlocked ({rem}m)",
     "kids_badge_off": "Kids card: Locked",
     "battery_recharging": "Recharging ({soc}% → {start}%)",
-    "pump_eco_saved_heat_lbl": "Estimated heat saved"
+    "pump_eco_saved_heat_lbl": "Estimated heat saved",
+    "pump_eco_adaptive_lbl": "Adaptive 72h model"
   },
   "schedule": {
     "season_profile": "Edit profile",
@@ -899,7 +900,12 @@
     "emitter_monitor": "Monitor",
     "manifold_capped": "Capped / spare",
     "manifold_passive": "Open loop (no valve)",
-    "tt_eco_saved_heat": "Saved heat (est.)"
+    "tt_eco_saved_heat": "Saved heat (est.)",
+    "state_depletion_latch": "Depleted (latched)",
+    "tt_eco_adaptive": "Adaptive model (72h)",
+    "tt_buf_viability": "Buffer viability",
+    "viability_ok": "Viable",
+    "viability_latched": "Depletion latch (waiting for recharge)"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

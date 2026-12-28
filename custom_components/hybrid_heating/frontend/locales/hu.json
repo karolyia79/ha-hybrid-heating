@@ -231,7 +231,8 @@
     "kids_badge_pin": "Gyerek kártya: PIN feloldva ({rem}p)",
     "kids_badge_off": "Gyerek kártya: Zárolva",
     "battery_recharging": "Töltésre vár ({soc}% → {start}%)",
-    "pump_eco_saved_heat_lbl": "Becsült hő-megtakarítás"
+    "pump_eco_saved_heat_lbl": "Becsült hő-megtakarítás",
+    "pump_eco_adaptive_lbl": "Adaptív 72ó modell"
   },
   "schedule": {
     "season_profile": "Szerkesztett profil",
@@ -899,7 +900,12 @@
     "emitter_monitor": "Csak mérés",
     "manifold_capped": "Ledugózva / tartalék",
     "manifold_passive": "Szabad kör (szelep nélkül)",
-    "tt_eco_saved_heat": "Megtakarított hő (becsült)"
+    "tt_eco_saved_heat": "Megtakarított hő (becsült)",
+    "state_depletion_latch": "Lemerült (retesz)",
+    "tt_eco_adaptive": "Adaptív modell (72ó)",
+    "tt_buf_viability": "Puffer élhetőség",
+    "viability_ok": "Élhető",
+    "viability_latched": "Lemerülési retesz (újragyújtásra vár)"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

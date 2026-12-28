@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.1.0) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.2.0) */
 
 (() => {
-  const CARD_VERSION = "2.1.0";
+  const CARD_VERSION = "2.2.0";
 
   const I18N = {
     hu: {
@@ -117,8 +117,8 @@
         mode_manual: "Manuális",
         preheat_lbl: "Előforgatás",
         computed_lbl: "Számított",
-        learning_lbl: "Tanulás",
-        learning_ready: "Kész ({samples} minta · k={k})",
+        learning_lbl: "Adaptív 72ó",
+        learning_ready: "Adaptív · 72ó: {samples} minta · k={k}",
         learning_collecting: "Gyűjtés ({samples}/3 minta)",
         learning_measuring: "Mérés folyamatban…",
         last_warmup: "Utolsó felfutás",
@@ -138,6 +138,7 @@
           overrun: "Utókeringetés ({min}p)",
           min_off_hold: "Rángatásgátló ({min}p)",
           buffer_cold: "Puffer hideg (< min)",
+          depletion_latch: "Puffer lemerült (újragyújtásra vár)",
           solar_paused: "Napelem / klíma előny",
           bypass_safety: "Biztonsági felülbírálás",
           inactive: "Inaktív",
@@ -329,8 +330,8 @@
         mode_manual: "Manual",
         preheat_lbl: "Pre-circulation",
         computed_lbl: "Computed",
-        learning_lbl: "Learning",
-        learning_ready: "Ready ({samples} samples · k={k})",
+        learning_lbl: "Adaptive 72h",
+        learning_ready: "Adaptive · 72h: {samples} · k={k}",
         learning_collecting: "Collecting ({samples}/3 samples)",
         learning_measuring: "Measuring warm-up…",
         last_warmup: "Last warm-up",
@@ -350,6 +351,7 @@
           overrun: "Post-heating overrun ({min}m)",
           min_off_hold: "Anti-short-cycle hold ({min}m)",
           buffer_cold: "Buffer cold (< min)",
+          depletion_latch: "Buffer depleted (awaiting recharge)",
           solar_paused: "Solar / AC priority",
           bypass_safety: "Safety override",
           inactive: "Inactive",
@@ -1774,7 +1776,7 @@
                       : esc(this._t("eco.learning_collecting", { samples: ecoSamples }))}
                   </div>
                   <div class="eco-prog-bar"><div class="eco-prog-fill" style="width:${ecoProgressPct}%"></div></div>
-                  ${eco.last_warmup_min !== null && eco.last_warmup_min !== undefined ? `<div class="eco-stat-sub">${esc(this._t("eco.last_warmup"))}: ${eco.last_warmup_min}${esc(this._t("min_short"))}</div>` : ""}
+                  ${`<div class="eco-stat-sub">${eco.last_warmup_min != null ? `${esc(this._t("eco.last_warmup"))}: ${eco.last_warmup_min}${esc(this._t("min_short"))}` : ""}${eco.outdoor_delta_t != null ? `${eco.last_warmup_min != null ? " · " : ""}ΔT ${Number(eco.outdoor_delta_t).toFixed(1)}°C` : ""}${eco.hx_drop_c != null ? ` · HX ${Number(eco.hx_drop_c).toFixed(1)}°C` : ""}</div>`}
                 </div>
 
                 <div class="eco-stat">
@@ -1790,7 +1792,7 @@
                 <div class="eco-stat">
                   <div class="eco-stat-lbl">⚡ ${esc(this._t("eco.saved_lbl"))}</div>
                   <div class="eco-stat-val">${esc(this._t("eco.saved_today"))}: ${esc(fmtDur(eco.saved_min_today))}</div>
-                  <div class="eco-stat-sub">${esc(this._t("eco.saved_total"))}: ${esc(fmtDur(eco.saved_min_total))}</div>
+                  <div class="eco-stat-sub">${esc(this._t("eco.saved_total"))}: ${esc(fmtDur(eco.saved_min_total))}${(eco.saved_kwh_total > 0 || eco.saved_kwh_today > 0) ? ` · 🔥 ${Number(eco.saved_kwh_today || 0).toFixed(1)}/${Number(eco.saved_kwh_total || 0).toFixed(1)} kWh${eco.saved_buf_c_total != null ? ` (~${Number(eco.saved_buf_c_today || 0).toFixed(1)}/${Number(eco.saved_buf_c_total || 0).toFixed(1)}°C)` : ""}` : ""}</div>
                 </div>
 
                 <div class="eco-stat">

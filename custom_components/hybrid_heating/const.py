@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -554,6 +554,27 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.2.0",
+            "title_hu": "Kétirányú puffer élhetőségi kapu, 72 órás adaptív ΔT-normalizált tanulás és frissített mobilos Eco kártya",
+            "title_en": "Two-Way Buffer Viability Gate, 72h Adaptive ΔT-Normalized Learning & Upgraded Mobile Eco Card",
+            "changes_hu": [
+                "Kétirányú puffer élhetőségi kapu és lemerülési retesz: hűlő puffer esetén megszűnik a buf_min − 2 °C alatti felesleges cső-előmelegítési túlhúzás; a rendszer kiszámolja a tartály maradék használható idejét, és el sem indít felesleges előforgatást/előmelegítést, ha a puffer előbb lemerülne, mint hogy a cső átmelegedjen.",
+                "Élő előremenő/visszatérő elakadás-figyelő és automatikus visszakapcsolás begyújtásnál: futó cső-előmelegítés közben 3 perc után leállítja a forgatást, ha a visszatérő elakad/csökken hűlő puffernél; begyújtáskor pedig a passzívan tanult hőcserélő-esés (ΔT_HX) és a puffer emelkedési üteme alapján automatikusan oldja a reteszt, amint a tendencia élhető.",
+                "Pump Eco és cső-előmelegítés összehangolása: aktív Pump Eco mellett a cső-előmelegítés csak valódi szobaigénynél, előforgatásnál vagy fagyvédelemnél indulhat el — nem forgatja üresen a tartályt, ha minden fő lakószoba a célhőfok felett van.",
+                "Folyamatos 72 órás, ΔT_külső-normalizált és önjavító csőállandó-modell (Pump Eco): a valódi előremenőt (vagy hőcserélő-korrigált puffert), a külső–belső ΔT-t, az aktív nyitott körszámot és a jósolt vs. valós felfutási idő hibavisszacsatolását is használja; min. 2,5 °C induló lehűlést kér, és 72 órás gördülő ablakban (min. 3 minta védőhálóval) folyamatosan alkalmazkodik az időjáráshoz.",
+                "Eseményalapú 72 órás szobai hűlés/fűtés tanulás (csak >= 0,2 °C valódi elmozdulásnál rögzít) külső ΔT- és vízhőfok-skálázással, valamint kétlépcsős korai cső-előforgatás az ON állapotban pihenő, hűlő fő szobákhoz.",
+                "Frissített mobilos Lovelace kártya és SCADA panelek: 'Kész' helyett élő 72 órás adaptív állapot (minta, k, ΔT_külső, ΔT_HX), lemerülési retesz kijelzés, valamint a megtakarított kWh és puffer °C kiírása a mobilos kártyán is."
+            ],
+            "changes_en": [
+                "Two-way buffer viability gate & depletion latch: eliminates wasteful priming overshoot below buf_min on cooling buffers; evaluates remaining buffer runtime against preheat + useful run time and skips futile circulation near cutoff.",
+                "Live priming stall guard & automatic firing recovery: aborts stalled/falling-return priming on a cooling buffer after a 3-minute flush window, and automatically clears the latch on boiler firing using passively learned heat-exchanger drop (ΔT_HX) and projected flow temperature.",
+                "Pump Eco & pipe-priming coordination: when Pump Eco is enabled, pipe priming only runs for genuine room demand, scheduled/projected preheat, or frost protection — never circulating idle water when all primary rooms are satisfied.",
+                "Continuous 72-hour ΔT_outdoor-normalized & self-correcting Pump Eco model: uses real manifold flow temp (or HX-corrected buffer), primary living-space indoor–outdoor ΔT, active circuit count, and predicted-vs-actual error feedback; requires >= 2.5 °C initial cooling and continuously adapts in a 72h rolling window (with 3-sample safety net).",
+                "Event-driven 72-hour room thermal learning (records only on >= 0.2 °C actual movement) normalized to outdoor ΔT and supply water ΔT, plus two-stage early pipe pre-circulation for cooling primary rooms resting in ON slots.",
+                "Upgraded mobile Lovelace card & SCADA panel: live adaptive 72h status (samples, k, outdoor ΔT, HX drop), depletion latch state indicator, and saved thermal kWh / buffer °C directly on the mobile card."
+            ]
+        },
         {
             "version": "2.1.0",
             "title_hu": "Stabilitás & finomhangolás: indítási szenzor-türelem, szobánkénti fagyvédelem, kWh/°C megtakarítás, pontosabb öntanulás és egységes 1 tizedes kijelzés",

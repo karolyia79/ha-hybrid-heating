@@ -134,6 +134,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._eco_overrun_rem_min: int = 0
         self._eco_min_off_rem_min: int = 0
         self._eco_real_demand_count: int = 0
+        # v2.2.0 Continuous 72h Adaptive Model & Two-Way Buffer Viability Gate
+        self._eco_warmup_samples: list[dict[str, Any]] = []
+        self._eco_error_corr: float = 1.0
+        self._eco_hx_drop_c: float | None = None
+        self._eco_hx_samples: int = 0
+        self._eco_outdoor_delta_t: float | None = None
+        self._buffer_depletion_latched: bool = False
+        self._buffer_viability_reason: str = "ok"
+        self._priming_started_mono: float | None = None
+        self._priming_best_return: float | None = None
+        self._priming_last_progress_mono: float | None = None
+        self._room_last_recorded_temp: dict[str, tuple[float, float]] = {}
         self._kids_pin_unlock_until: float = 0.0
         self._away_applied_at: float | None = None
         self._fire_reminder_active: bool = False
@@ -334,6 +346,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 lw = eco_saved.get("last_warmup_min")
                 self._eco_last_warmup_min = float(lw) if lw is not None else None
                 self._eco_saved_sec_total = max(0.0, float(eco_saved.get("saved_sec_total", 0.0) or 0.0))
+                raw_ws = eco_saved.get("warmup_samples_72h")
+                if isinstance(raw_ws, list):
+                    self._eco_warmup_samples = [
+                        s for s in raw_ws[-40:]
+                        if isinstance(s, dict) and s.get("norm_k") is not None
+                    ]
+                    if self._eco_warmup_samples:
+                        self._eco_learned_samples = len(self._eco_warmup_samples)
+                ec = eco_saved.get("error_corr")
+                if ec is not None:
+                    self._eco_error_corr = max(0.70, min(1.40, float(ec)))
+                hxd = eco_saved.get("hx_drop_c")
+                if hxd is not None:
+                    self._eco_hx_drop_c = max(0.0, min(15.0, float(hxd)))
+                self._eco_hx_samples = max(0, int(eco_saved.get("hx_samples", 0) or 0))
+                self._buffer_depletion_latched = bool(eco_saved.get("depletion_latched", False))
                 self._eco_saved_date = str(eco_saved.get("saved_date", "") or "")
                 today_iso = dt_util.now().date().isoformat()
                 if self._eco_saved_date == today_iso:
@@ -364,6 +392,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                                 "cool_rate": max(0.05, min(3.0, float(tm.get("cool_rate", 0.4)))),
                                 "heat_samples": max(0, int(tm.get("heat_samples", 0))),
                                 "cool_samples": max(0, int(tm.get("cool_samples", 0))),
+                                "cool_rate_per_dt": (
+                                    max(0.002, min(0.25, float(tm["cool_rate_per_dt"])))
+                                    if tm.get("cool_rate_per_dt") is not None else None
+                                ),
+                                "heat_rate_per_wdt": (
+                                    max(0.005, min(0.40, float(tm["heat_rate_per_wdt"])))
+                                    if tm.get("heat_rate_per_wdt") is not None else None
+                                ),
+                                "cool_events": [e for e in (tm.get("cool_events") or [])[-40:] if isinstance(e, dict)],
+                                "heat_events": [e for e in (tm.get("heat_events") or [])[-40:] if isinstance(e, dict)],
                             }
                         except (TypeError, ValueError):
                             continue
@@ -467,6 +505,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "saved_sec_today": round(self._eco_saved_sec_today, 0),
                 "saved_sec_total": round(self._eco_saved_sec_total, 0),
                 "saved_date": self._eco_saved_date,
+                "warmup_samples_72h": self._eco_warmup_samples[-40:],
+                "error_corr": round(self._eco_error_corr, 3),
+                "hx_drop_c": round(self._eco_hx_drop_c, 2) if self._eco_hx_drop_c is not None else None,
+                "hx_samples": self._eco_hx_samples,
+                "depletion_latched": self._buffer_depletion_latched,
             },
             "startup_snapshot": self._startup_snapshot,
             "legacy_automation_states": self._legacy_automation_states,
@@ -519,6 +562,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     "cool_rate": round(float(tm.get("cool_rate", 0.4)), 2),
                     "heat_samples": int(tm.get("heat_samples", 0)),
                     "cool_samples": int(tm.get("cool_samples", 0)),
+                    "cool_rate_per_dt": round(float(tm["cool_rate_per_dt"]), 4) if tm.get("cool_rate_per_dt") is not None else None,
+                    "heat_rate_per_wdt": round(float(tm["heat_rate_per_wdt"]), 4) if tm.get("heat_rate_per_wdt") is not None else None,
+                    "cool_events": (tm.get("cool_events") or [])[-40:],
+                    "heat_events": (tm.get("heat_events") or [])[-40:],
                 }
                 for rid, tm in self._room_thermal_models.items()
             },
@@ -963,11 +1010,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self.hass.config_entries.async_update_entry(entry, options=merged)
 
     async def async_reset_pump_eco_learning(self) -> None:
-        """Resets learned pipe warm-up constant and sample count."""
+        """Resets learned pipe warm-up constant, 72h sample history, error correction and depletion latch."""
         self._eco_k_factor = 12.0
         self._eco_learned_samples = 0
         self._eco_last_warmup_min = None
         self._eco_warmup_session = None
+        self._eco_warmup_samples = []
+        self._eco_error_corr = 1.0
+        self._buffer_depletion_latched = False
+        self._buffer_viability_reason = "ok"
         self._log_decision("pump_eco_learning_reset")
         await self._async_persist_runtime()
 
@@ -1177,6 +1228,123 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         return has_demand, is_urgent, demanding_count
 
+    @staticmethod
+    def _weighted_median(items: list[tuple[float, float]]) -> float:
+        """Computes a recency-weighted median from (value, weight) pairs."""
+        valid = [(float(v), max(0.01, float(w))) for v, w in items]
+        if not valid:
+            return 12.0
+        valid.sort(key=lambda x: x[0])
+        total_w = sum(w for _, w in valid)
+        acc = 0.0
+        half = total_w / 2.0
+        for v, w in valid:
+            acc += w
+            if acc >= half:
+                return v
+        return valid[-1][0]
+
+    @staticmethod
+    def _outdoor_dt_scale(outdoor_delta_t: float | None) -> float:
+        """Physics scaling factor for active pipe heat loss relative to a 20 °C indoor-outdoor ΔT baseline."""
+        if outdoor_delta_t is None:
+            return 1.0
+        return max(0.75, min(1.45, 0.70 + 0.30 * (max(2.0, float(outdoor_delta_t)) / 20.0)))
+
+    def _compute_living_indoor_avg(
+        self,
+        frost_info: dict[str, dict[str, Any]],
+        fallback_indoor: float | None,
+    ) -> float | None:
+        """Averages current room temperatures across primary living rooms (excluding secondary-only zones)."""
+        temps: list[float] = []
+        for room in self.schedule.get_rooms():
+            if self._is_secondary_only_room(room):
+                continue
+            rt = self._get_float(room.get("room_temp_sensor"))
+            if rt is None:
+                for d in room.get("devices", []):
+                    t = frost_info.get(d, {}).get("temp")
+                    if t is not None:
+                        rt = float(t)
+                        break
+            if rt is not None:
+                temps.append(rt)
+        if temps:
+            return round(sum(temps) / len(temps), 2)
+        return fallback_indoor
+
+    def _update_hx_drop_learning(
+        self,
+        pump_running: bool,
+        buffer_temp: float | None,
+        flow_temp: float | None,
+        return_temp: float | None,
+        ret_min: float,
+    ) -> None:
+        """Passively learns internal buffer heat-exchanger drop (buffer_temp - flow_temp) during steady circulation."""
+        if (
+            not pump_running
+            or buffer_temp is None
+            or flow_temp is None
+            or return_temp is None
+            or return_temp < ret_min
+            or buffer_temp <= flow_temp
+        ):
+            return
+        drop = max(0.0, min(15.0, float(buffer_temp) - float(flow_temp)))
+        if self._eco_hx_drop_c is None or self._eco_hx_samples == 0:
+            self._eco_hx_drop_c = drop
+        else:
+            alpha = 0.25 if self._eco_hx_samples < 5 else 0.12
+            self._eco_hx_drop_c = (self._eco_hx_drop_c * (1.0 - alpha)) + (drop * alpha)
+        self._eco_hx_samples = min(999, self._eco_hx_samples + 1)
+
+    def _effective_hx_drop(self, has_flow_sensor: bool) -> float:
+        if self._eco_hx_drop_c is not None:
+            return float(self._eco_hx_drop_c)
+        return 4.0 if has_flow_sensor else 0.0
+
+    def _recompute_eco_adaptive_k(self, now_ts: float, open_circuits_count: int | None = None) -> None:
+        """Maintains a 72h rolling window (with min-3 safety net) and computes recency-weighted median k & error correction."""
+        cutoff = now_ts - 259200.0  # 72 hours
+        if len(self._eco_warmup_samples) > 3:
+            fresh = [s for s in self._eco_warmup_samples if float(s.get("ts", 0)) >= cutoff]
+            if len(fresh) >= 3:
+                self._eco_warmup_samples = fresh[-40:]
+            else:
+                self._eco_warmup_samples = self._eco_warmup_samples[-3:]
+        self._eco_learned_samples = len(self._eco_warmup_samples)
+        if not self._eco_warmup_samples:
+            return
+
+        # Prefer samples matching active circuit count if at least 2 exist
+        matching = (
+            [s for s in self._eco_warmup_samples if s.get("open_circuits") == open_circuits_count]
+            if open_circuits_count is not None
+            else []
+        )
+        pool = matching if len(matching) >= 2 else self._eco_warmup_samples
+
+        k_weighted: list[tuple[float, float]] = []
+        err_weighted: list[tuple[float, float]] = []
+        for s in pool:
+            age_h = max(0.0, (now_ts - float(s.get("ts", now_ts))) / 3600.0)
+            w = math.exp(-age_h / 48.0)  # Smooth 48h half-decay inside 72h window
+            nk = s.get("norm_k")
+            if nk is not None:
+                k_weighted.append((float(nk), w))
+            er = s.get("err_ratio")
+            if er is not None:
+                err_weighted.append((float(er), w))
+
+        if k_weighted:
+            self._eco_k_factor = max(2.0, min(45.0, self._weighted_median(k_weighted)))
+        if len(err_weighted) >= 2:
+            med_err = self._weighted_median(err_weighted)
+            target_corr = max(0.70, min(1.40, 0.5 * 1.0 + 0.5 * med_err))
+            self._eco_error_corr = round(0.6 * self._eco_error_corr + 0.4 * target_corr, 3)
+
     def _compute_eco_preheat_lead_min(
         self,
         eco_mode: str,
@@ -1184,6 +1352,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         buffer_temp: float | None,
         return_temp: float | None,
         ret_min: float,
+        flow_temp: float | None = None,
+        outdoor_delta_t: float | None = None,
+        pump_running: bool = False,
     ) -> int:
         if eco_mode != PUMP_ECO_MODE_AUTO:
             return max(1, min(60, manual_preheat_min))
@@ -1191,22 +1362,30 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if return_temp is not None and return_temp >= ret_min:
             return 2
 
+        eff_supply: float | None = None
+        if flow_temp is not None and (pump_running or (return_temp is not None and flow_temp > (return_temp + 2.0))):
+            eff_supply = float(flow_temp)
+        elif buffer_temp is not None:
+            has_flow_cfg = bool(self.cfg.get(CONF_FLOW_TEMP))
+            eff_supply = float(buffer_temp) - self._effective_hx_drop(has_flow_cfg)
+
+        dt_scale = self._outdoor_dt_scale(outdoor_delta_t)
+
         if (
             self._eco_learned_samples >= 3
-            and buffer_temp is not None
+            and eff_supply is not None
             and return_temp is not None
         ):
-            denom = max(5.0, buffer_temp - ret_min)
+            denom = max(5.0, eff_supply - ret_min)
             numer = max(0.0, ret_min - return_temp)
             ratio = numer / denom
-            est = self._eco_k_factor * ratio + 1.5
+            est = (self._eco_k_factor * ratio * dt_scale * self._eco_error_corr) + 1.5
             return int(round(max(3.0, min(45.0, est))))
 
-        # Safe physics-scaled default until 3 warm-up cycles have been observed
-        if buffer_temp is not None and return_temp is not None and return_temp < ret_min:
-            denom = max(5.0, buffer_temp - ret_min)
+        if eff_supply is not None and return_temp is not None and return_temp < ret_min:
+            denom = max(5.0, eff_supply - ret_min)
             numer = max(0.0, ret_min - return_temp)
-            est = 12.0 * (numer / denom) + 2.0
+            est = (12.0 * (numer / denom) * dt_scale) + 2.0
             blended = (manual_preheat_min + est) / 2.0
             return int(round(max(3.0, min(45.0, blended))))
         return max(3, min(45, manual_preheat_min))
@@ -1223,11 +1402,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         now_local: datetime,
         now_ts: float,
     ) -> tuple[int | None, str | None]:
-        """Looks ahead to the next hour boundary (1..60 min) for upcoming fancoil heating."""
+        """Looks ahead 1..60 min for (1) next-hour schedule starts/rises AND (2) ON-but-resting primary rooms projected to cross turn-on threshold."""
         if not fancoils:
             return None, None
         mins_until_next_hour = max(1, 60 - now_local.minute)
         next_hour_dt = (now_local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
+
+        best_min: int | None = None
+        best_label: str | None = None
 
         for fc in fancoils:
             if not self._can_trigger_pump(fc):
@@ -1240,20 +1422,36 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             cur_slot = slots[fc]
             nxt_slot = self.schedule.resolve_device_slot(fc, next_hour_dt)
-            if not nxt_slot["on"]:
-                continue
-
             r_t = self._get_fancoil_temp_for_eco(fc, frost_info)
-            is_turn_on = (not cur_slot["on"]) and nxt_slot["on"]
-            is_temp_rise = nxt_slot["temp"] > cur_slot["temp"]
-            room_needs_next = (r_t is None) or (r_t < (nxt_slot["temp"] + 0.2))
+            room = self.schedule.get_room_for_device(fc)
+            label = room["name"] if room else self._friendly_name(fc)
 
-            if (is_turn_on or is_temp_rise) and room_needs_next:
-                room = self.schedule.get_room_for_device(fc)
-                label = room["name"] if room else self._friendly_name(fc)
-                return mins_until_next_hour, label
+            # 1. Next-hour schedule turn-on or setpoint rise
+            if nxt_slot["on"]:
+                is_turn_on = (not cur_slot["on"]) and nxt_slot["on"]
+                is_temp_rise = nxt_slot["temp"] > cur_slot["temp"]
+                room_needs_next = (r_t is None) or (r_t < (nxt_slot["temp"] + 0.2))
+                if (is_turn_on or is_temp_rise) and room_needs_next:
+                    if best_min is None or mins_until_next_hour < best_min:
+                        best_min = mins_until_next_hour
+                        best_label = label
 
-        return None, None
+            # 2. Two-stage early pre-circulation for ON-but-resting primary rooms cooling toward threshold
+            if cur_slot["on"] and r_t is not None and room is not None:
+                sm = self._room_smart_status.get(room["id"], {})
+                eff_cool = float(sm.get("cool_rate", 0.0) or 0.0)
+                cool_samples = int(sm.get("cool_samples", 0) or 0)
+                if cool_samples >= 2 and eff_cool >= 0.08:
+                    hyst = float(self.schedule.get_device_config(fc).get("hysteresis", 0.3) or 0.3)
+                    turn_on_t = float(cur_slot["temp"]) - hyst
+                    margin = r_t - turn_on_t
+                    if 0.01 <= margin <= 0.40:
+                        proj_min = int(round((margin / eff_cool) * 60.0))
+                        if 1 <= proj_min <= 45 and (best_min is None or proj_min < best_min):
+                            best_min = proj_min
+                            best_label = label
+
+        return best_min, best_label
 
     def _update_eco_warmup_learning(
         self,
@@ -1264,31 +1462,44 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         ret_min: float,
         now_ts: float,
         open_circuits_count: int | None = None,
+        flow_temp: float | None = None,
+        outdoor_delta_t: float | None = None,
+        viable: bool = True,
+        predicted_min: int | None = None,
     ) -> None:
-        """Measures real cold-pipe warm-up durations (return_temp -> ret_min) to refine k_factor."""
+        """Continuously measures valid cold-pipe warm-ups into a 72h ΔT-normalized rolling window."""
         if buffer_temp is None or return_temp is None:
             return
 
         sess = self._eco_warmup_session
         min_stable_buf = buf_min + 3.0
-        if not pump_is_on or buffer_temp < min_stable_buf:
+        if not pump_is_on or (not viable) or self._buffer_depletion_latched or buffer_temp < min_stable_buf:
             if sess is not None:
                 self._eco_warmup_session = None
             return
 
-        # Start measuring when pump is ON with cold return pipe and stably warm buffer
+        # Require at least 2.5 °C initial cooling below ret_min so small ΔT starts cannot blow up k
         if sess is None:
-            if return_temp < (ret_min - 1.5):
+            if return_temp <= (ret_min - 2.5):
+                has_flow_cfg = bool(self.cfg.get(CONF_FLOW_TEMP))
+                init_src = (
+                    float(flow_temp)
+                    if (flow_temp is not None and flow_temp > (return_temp + 3.0))
+                    else (float(buffer_temp) - self._effective_hx_drop(has_flow_cfg))
+                )
                 self._eco_warmup_session = {
                     "ts": now_ts,
-                    "start_ret": return_temp,
-                    "start_buf": buffer_temp,
-                    "ret_min": ret_min,
+                    "start_ret": float(return_temp),
+                    "start_buf": float(buffer_temp),
+                    "ret_min": float(ret_min),
                     "open_circuits": open_circuits_count,
+                    "predicted_min": float(predicted_min) if predicted_min is not None else float(self._eco_calculated_preheat_min),
+                    "outdoor_delta_t": float(outdoor_delta_t) if outdoor_delta_t is not None else None,
+                    "src_sum": init_src,
+                    "src_cnt": 1,
                 }
             return
 
-        # Abort if active circuit topology changed mid-session (flow hydraulics shifted)
         if open_circuits_count is not None and sess.get("open_circuits") is not None and open_circuits_count != sess.get("open_circuits"):
             self._eco_warmup_session = None
             return
@@ -1298,26 +1509,40 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._eco_warmup_session = None
             return
 
+        has_flow_cfg = bool(self.cfg.get(CONF_FLOW_TEMP))
+        cur_src = (
+            float(flow_temp)
+            if (flow_temp is not None and flow_temp > (float(sess["start_ret"]) + 3.0))
+            else (float(buffer_temp) - self._effective_hx_drop(has_flow_cfg))
+        )
+        sess["src_sum"] = float(sess.get("src_sum", cur_src)) + cur_src
+        sess["src_cnt"] = int(sess.get("src_cnt", 0)) + 1
+
         if return_temp >= float(sess["ret_min"]):
             eff_min = max(1.0, elapsed_min)
-            avg_buf = (float(sess["start_buf"]) + buffer_temp) / 2.0
-            denom = max(5.0, avg_buf - float(sess["ret_min"]))
-            numer = max(1.5, float(sess["ret_min"]) - float(sess["start_ret"]))
+            avg_src = float(sess["src_sum"]) / max(1, int(sess["src_cnt"]))
+            denom = max(5.0, avg_src - float(sess["ret_min"]))
+            numer = max(2.5, float(sess["ret_min"]) - float(sess["start_ret"]))
             ratio = numer / denom
-            measured_k = max(2.0, min(60.0, eff_min / max(0.15, ratio)))
+            odt = sess.get("outdoor_delta_t")
+            dt_scale = self._outdoor_dt_scale(odt)
+            norm_k = max(2.0, min(45.0, eff_min / max(0.15, ratio * dt_scale)))
+            pred = float(sess.get("predicted_min") or 0.0)
+            err_ratio = max(0.5, min(2.0, eff_min / pred)) if pred >= 2.0 else None
 
-            # Outlier clamp once baseline samples exist so anomalous starts don't skew k_factor
-            if self._eco_learned_samples >= 2:
-                lo_k = max(2.0, self._eco_k_factor * 0.5)
-                hi_k = min(60.0, self._eco_k_factor * 1.8)
-                measured_k = max(lo_k, min(hi_k, measured_k))
-
-            if self._eco_learned_samples == 0:
-                self._eco_k_factor = measured_k
-            else:
-                alpha = 0.35 if self._eco_learned_samples < 5 else 0.20
-                self._eco_k_factor = (self._eco_k_factor * (1.0 - alpha)) + (measured_k * alpha)
-            self._eco_learned_samples += 1
+            self._eco_warmup_samples.append({
+                "ts": round(now_ts, 0),
+                "actual_min": round(eff_min, 1),
+                "predicted_min": round(pred, 1) if pred > 0 else None,
+                "start_ret": round(float(sess["start_ret"]), 1),
+                "target_ret": round(float(sess["ret_min"]), 1),
+                "avg_source_temp": round(avg_src, 1),
+                "outdoor_delta_t": round(float(odt), 1) if odt is not None else None,
+                "open_circuits": open_circuits_count,
+                "norm_k": round(norm_k, 2),
+                "err_ratio": round(err_ratio, 3) if err_ratio is not None else None,
+            })
+            self._recompute_eco_adaptive_k(now_ts, open_circuits_count=open_circuits_count)
             self._eco_last_warmup_min = round(eff_min, 1)
             self._eco_warmup_session = None
             self._log_decision("pump_eco_learned", {
@@ -3125,9 +3350,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self,
         now_ts: float,
         frost_info: dict[str, Any],
+        outdoor_temp: float | None = None,
+        supply_temp: float | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """Passively observes room temperature slopes to learn heating & cooling rates (°C/h)."""
+        """Event-driven 72h ΔT-normalized room thermal learning (records only on >= 0.2 °C real movement)."""
         room_metrics: dict[str, dict[str, Any]] = {}
+        cutoff_72h = now_ts - 259200.0
         for room in self.schedule.get_rooms():
             rid = room["id"]
             r_temp = self._get_float(room.get("room_temp_sensor"))
@@ -3145,13 +3373,19 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 hist.popleft()
 
             any_heating = False
+            any_window_open = False
             for d in room.get("devices", []):
+                if self._window_paused.get(d, False):
+                    any_window_open = True
                 dst = self.hass.states.get(d)
                 if dst is not None and dst.state == "heat":
                     act = str(dst.attributes.get("hvac_action") or "").lower()
                     if act in ("heating", ""):
                         any_heating = True
-                        break
+
+            room_boost_now = self.get_room_boost(rid, now_ts) is not None or self._boost_until > now_ts
+            cur_odt = max(4.0, r_temp - float(outdoor_temp)) if outdoor_temp is not None else 20.0
+            cur_wdt = max(10.0, float(supply_temp) - r_temp) if supply_temp is not None else 25.0
 
             rate_c_per_h: float | None = None
             delta_30m: float | None = None
@@ -3164,37 +3398,73 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     rate_c_per_h = round(delta / dt_h, 2)
                     delta_30m = round(delta * (1800.0 / dt_sec), 2)
 
-                    tm = self._room_thermal_models.setdefault(rid, {
-                        "heat_rate": 1.2,
-                        "cool_rate": 0.4,
-                        "heat_samples": 0,
-                        "cool_samples": 0,
-                    })
-                    if any_heating and (not self._is_secondary_only_room(room)) and 0.2 <= rate_c_per_h <= 6.0:
-                        alpha = 0.25 if tm["heat_samples"] >= 3 else 0.5
-                        tm["heat_rate"] = round(tm["heat_rate"] * (1 - alpha) + rate_c_per_h * alpha, 2)
-                        tm["heat_samples"] = min(999, int(tm["heat_samples"]) + 1)
-                    elif (not any_heating) and -3.0 <= rate_c_per_h <= -0.08:
-                        cool_mag = abs(rate_c_per_h)
-                        alpha = 0.25 if tm["cool_samples"] >= 3 else 0.5
-                        tm["cool_rate"] = round(tm["cool_rate"] * (1 - alpha) + cool_mag * alpha, 2)
-                        tm["cool_samples"] = min(999, int(tm["cool_samples"]) + 1)
-
-            tm = self._room_thermal_models.get(rid, {
+            tm = self._room_thermal_models.setdefault(rid, {
                 "heat_rate": 1.2,
                 "cool_rate": 0.4,
                 "heat_samples": 0,
                 "cool_samples": 0,
+                "cool_rate_per_dt": None,
+                "heat_rate_per_wdt": None,
+                "cool_events": [],
+                "heat_events": [],
             })
+
+            prev_rec = self._room_last_recorded_temp.get(rid)
+            if prev_rec is None:
+                self._room_last_recorded_temp[rid] = (now_ts, r_temp)
+            else:
+                prev_ts, prev_t = prev_rec
+                ev_dt_sec = now_ts - prev_ts
+                ev_delta = r_temp - prev_t
+                if abs(ev_delta) >= 0.2 and 600.0 <= ev_dt_sec <= 3600.0 and not any_window_open:
+                    ev_rate = ev_delta / (ev_dt_sec / 3600.0)
+                    if any_heating and (not room_boost_now) and (not self._is_secondary_only_room(room)) and 0.2 <= ev_rate <= 6.0:
+                        norm_wdt = ev_rate / cur_wdt
+                        hev = list(tm.get("heat_events") or [])
+                        hev.append({"ts": round(now_ts, 0), "rate": round(ev_rate, 3), "norm_wdt": round(norm_wdt, 4), "wdt": round(cur_wdt, 1)})
+                        fresh_h = [e for e in hev if float(e.get("ts", 0)) >= cutoff_72h]
+                        tm["heat_events"] = (fresh_h if len(fresh_h) >= 3 else hev[-3:])[-40:]
+                        w_items = [(float(e["norm_wdt"]), math.exp(-max(0.0, (now_ts - float(e["ts"])) / 3600.0) / 48.0)) for e in tm["heat_events"] if e.get("norm_wdt")]
+                        if w_items:
+                            tm["heat_rate_per_wdt"] = round(self._weighted_median(w_items), 4)
+                            tm["heat_rate"] = round(max(0.2, min(6.0, tm["heat_rate_per_wdt"] * 25.0)), 2)
+                        tm["heat_samples"] = len(tm["heat_events"])
+                    elif (not any_heating) and -3.0 <= ev_rate <= -0.05:
+                        cool_mag = abs(ev_rate)
+                        norm_dt = cool_mag / cur_odt
+                        cev = list(tm.get("cool_events") or [])
+                        cev.append({"ts": round(now_ts, 0), "rate": round(cool_mag, 3), "norm_dt": round(norm_dt, 4), "odt": round(cur_odt, 1)})
+                        fresh_c = [e for e in cev if float(e.get("ts", 0)) >= cutoff_72h]
+                        tm["cool_events"] = (fresh_c if len(fresh_c) >= 3 else cev[-3:])[-40:]
+                        w_items = [(float(e["norm_dt"]), math.exp(-max(0.0, (now_ts - float(e["ts"])) / 3600.0) / 48.0)) for e in tm["cool_events"] if e.get("norm_dt")]
+                        if w_items:
+                            tm["cool_rate_per_dt"] = round(self._weighted_median(w_items), 4)
+                            tm["cool_rate"] = round(max(0.05, min(3.0, tm["cool_rate_per_dt"] * 20.0)), 2)
+                        tm["cool_samples"] = len(tm["cool_events"])
+                    self._room_last_recorded_temp[rid] = (now_ts, r_temp)
+                elif ev_dt_sec > 3600.0 or any_window_open:
+                    self._room_last_recorded_temp[rid] = (now_ts, r_temp)
+
+            eff_cool_rate = (
+                round(max(0.05, min(3.0, float(tm["cool_rate_per_dt"]) * cur_odt)), 2)
+                if tm.get("cool_rate_per_dt") is not None
+                else float(tm.get("cool_rate", 0.4))
+            )
+            eff_heat_rate = (
+                round(max(0.2, min(6.0, float(tm["heat_rate_per_wdt"]) * cur_wdt)), 2)
+                if tm.get("heat_rate_per_wdt") is not None
+                else float(tm.get("heat_rate", 1.2))
+            )
+
             room_metrics[rid] = {
                 "temp": r_temp,
                 "any_heating": any_heating,
                 "rate_c_per_h": rate_c_per_h,
                 "delta_30m": delta_30m,
-                "heat_rate": tm["heat_rate"],
-                "cool_rate": tm["cool_rate"],
-                "heat_samples": tm["heat_samples"],
-                "cool_samples": tm["cool_samples"],
+                "heat_rate": eff_heat_rate,
+                "cool_rate": eff_cool_rate,
+                "heat_samples": int(tm.get("heat_samples", 0)),
+                "cool_samples": int(tm.get("cool_samples", 0)),
             }
         return room_metrics
 
@@ -3210,9 +3480,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         load_watts: float,
         pv_cov_pct: float,
         cooling_mode_active: bool,
+        supply_temp: float | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """Applies v2.0.0 room presence, Optimal Start/Stop, passive solar gain & forecast rules to slots."""
-        room_metrics = self._update_room_thermal_learning(now_ts, frost_info)
+        """Applies v2.0.0+ room presence, ΔT-scaled Optimal Start/Stop, passive solar gain & forecast rules to slots."""
+        room_metrics = self._update_room_thermal_learning(now_ts, frost_info, outdoor_temp=outdoor_temp, supply_temp=supply_temp)
         self._room_smart_status = {}
         self._pv_forecast_watts = self._read_pv_forecast_watts()
         self._forecast_min_outdoor = self._read_forecast_min_outdoor(outdoor_temp)
@@ -3780,9 +4051,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         active_hydronic_source: str | None = None
 
         # v2.0.0 Pure Energy-Saving Slot Adjustments (Room Presence, Optimal Start/Stop, Passive Solar, Forecast)
+        _eff_room_supply = flow_temp if (flow_temp is not None and flow_temp >= 28.0) else (
+            (buffer_temp - self._effective_hx_drop(bool(flow_entity))) if buffer_temp is not None else None
+        )
         slots = self._apply_v2_smart_slot_adjustments(
             slots, now_local, now_ts, frost_temp, frost_info,
             outdoor_temp, pv_watts, load_watts, pv_cov_pct, cooling_mode_active,
+            supply_temp=_eff_room_supply,
         )
         wc_target = self._calc_weather_comp_target(outdoor_temp, slots, frost_info)
         if wc_target is not None:
@@ -4205,13 +4480,64 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             a2w_faulted = self._is_source_faulted("a2w", now_ts)
             gas_faulted = self._is_source_faulted("gas", now_ts)
 
+            # v2.2.0: Compute living-space indoor–outdoor ΔT & fresh buffer trend BEFORE evaluating buffer viability
+            living_indoor_avg = self._compute_living_indoor_avg(frost_info, indoor_temp)
+            outdoor_delta_t = (
+                round(max(2.0, float(living_indoor_avg) - float(outdoor_temp)), 1)
+                if (living_indoor_avg is not None and outdoor_temp is not None)
+                else None
+            )
+            self._eco_outdoor_delta_t = outdoor_delta_t
+
+            _pre_buf_delta = (
+                round(buffer_temp - self._buffer_min_since_stop, 2)
+                if (buffer_temp is not None and self._buffer_min_since_stop is not None)
+                else 0.0
+            )
+            buffer_trend, _buffer_rate = self._update_buffer_trend(buffer_temp, now, _pre_buf_delta, away_delta_t)
+            buffer_is_cooling = bool(buffer_trend == TREND_COOLING or _buffer_rate <= -0.5)
+            buffer_is_rising = bool(buffer_trend == TREND_RISING or (_buffer_rate >= 1.5 and _pre_buf_delta >= 0.3))
+            hx_drop_est = self._effective_hx_drop(bool(flow_entity))
+
+            # Two-Way Buffer Viability Gate: automatic recovery on firing vs. depletion latch on cooling
+            self._buffer_viability_reason = "ok"
+            if has_buffer and buffer_temp is not None:
+                if self._buffer_overheat:
+                    self._buffer_depletion_latched = False
+                elif self._buffer_depletion_latched:
+                    est_lead_proj = min(15.0, max(3.0, float(self._eco_calculated_preheat_min)))
+                    proj_flow_rise = buffer_temp + max(0.0, _buffer_rate) * (est_lead_proj / 60.0) - hx_drop_est
+                    if buffer_temp >= (buf_min + cold_start_margin + 2.0):
+                        self._buffer_depletion_latched = False
+                        self._log_decision("buffer_viability_restored", {"buffer": round(buffer_temp, 1), "reason": "recharged"})
+                    elif buffer_is_rising and buffer_temp >= buf_min and (
+                        buffer_temp >= (buf_min + cold_start_margin)
+                        or (proj_flow_rise >= (ret_min + 5.0) and _buffer_rate >= 1.5)
+                    ):
+                        self._buffer_depletion_latched = False
+                        self._log_decision("buffer_viability_restored", {"buffer": round(buffer_temp, 1), "proj_flow": round(proj_flow_rise, 1)})
+                    else:
+                        self._buffer_viability_reason = "depletion_latch"
+
+                # Cooling branch: never allow -2°C priming overshoot below buf_min on a cooling buffer!
+                if (not self._buffer_overheat) and buffer_is_cooling and buffer_temp < buf_min:
+                    if not self._buffer_depletion_latched:
+                        self._log_decision("buffer_depletion_latched", {"buffer": round(buffer_temp, 1), "rate": _buffer_rate})
+                    self._buffer_depletion_latched = True
+                    self._buffer_viability_reason = "depletion_latch"
+                    self._hydronic_priming = False
+                    self._hydronic_primed = False
+
             eco_managing_warm_buffer = bool(
                 pump_eco_cfg_enabled
+                and (not self._buffer_depletion_latched)
                 and self._eco_state in ("eco_standby", "min_off_hold", "overrun", "preheat", "active_demand")
             )
-            if self._hydronic_priming:
+            if self._hydronic_priming and not buffer_is_cooling:
                 buf_threshold = max(20.0, buf_min - 2.0)
-            elif pump_currently_on or eco_managing_warm_buffer or self._hydronic_primed:
+            elif self._hydronic_priming:
+                buf_threshold = buf_min
+            elif (pump_currently_on or eco_managing_warm_buffer or self._hydronic_primed) and not self._buffer_depletion_latched:
                 buf_threshold = buf_min
             else:
                 buf_threshold = buf_min + cold_start_margin
@@ -4219,6 +4545,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             main_buffer_ready = (
                 has_buffer
                 and (not buffer_faulted or self._buffer_overheat)
+                and (not self._buffer_depletion_latched or self._buffer_overheat)
                 and (
                     buffer_temp is None
                     or self._buffer_overheat
@@ -4228,6 +4555,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if has_buffer and not main_buffer_ready and not self._buffer_overheat:
                 self._hydronic_priming = False
                 self._hydronic_primed = False
+                self._priming_started_mono = None
+                self._priming_best_return = None
+                self._priming_last_progress_mono = None
             buffer_priority_over_battery = bool(
                 self.cfg.get(CONF_BUFFER_PRIORITY_OVER_BATTERY, DEFAULT_BUFFER_PRIORITY_OVER_BATTERY)
             )
@@ -4361,7 +4691,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self._away_active = False
                 self._away_applied_at = None
 
-            buffer_trend, _buffer_rate = self._update_buffer_trend(buffer_temp, now, buffer_delta_t, away_delta_t)
+            if buffer_delta_t >= away_delta_t:
+                self._buffer_trend = TREND_RISING
+                buffer_trend = TREND_RISING
 
             self._battery_heating_active = (
                 has_battery
@@ -4785,30 +5117,164 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 for c in enabled_circuits
             )
 
+            using_independent_source = (
+                (active_hydronic_source == "a2w" and a2w_coupling != COUPLING_MAIN_BUFFER)
+                or (active_hydronic_source == "gas" and gas_coupling != COUPLING_MAIN_BUFFER)
+            )
+
+            # v2.2.0: Pre-evaluate Pump Eco demand, upcoming need & buffer cooling feasibility BEFORE pipe priming!
+            _pre_eco_mode = str(self.cfg.get(CONF_PUMP_ECO_MODE, DEFAULT_PUMP_ECO_MODE))
+            _pre_eco_manual = int(self.cfg.get(CONF_PUMP_ECO_PREHEAT_MIN, DEFAULT_PUMP_ECO_PREHEAT_MIN))
+            _pre_eco_min_run_m = max(2, int(self.cfg.get(CONF_PUMP_ECO_MIN_RUN_MIN, DEFAULT_PUMP_ECO_MIN_RUN_MIN)))
+            self._eco_calculated_preheat_min = self._compute_eco_preheat_lead_min(
+                _pre_eco_mode, _pre_eco_manual, buffer_temp, return_temp, ret_min,
+                flow_temp=flow_temp, outdoor_delta_t=outdoor_delta_t, pump_running=pump_currently_on,
+            )
+            self._eco_next_heat_in_min, self._eco_next_heat_label = self._find_upcoming_hydronic_need(
+                fancoils, slots, frost_info, now_local, now_ts
+            )
+            _pre_solar_paused_fcs = (
+                {
+                    fc for fc in fancoils
+                    if (not frost_info[fc]["frost"])
+                    and any(self._devices_share_space(fc, pv_ac) for pv_ac in allowed_pv_acs)
+                }
+                if (solar_priority_active and effective_solar_pauses_fancoil and self._pure_pv_active and allowed_pv_acs)
+                else set()
+            )
+            _pre_eco_real, _pre_eco_urgent, _pre_eco_cnt = self._eval_pump_eco_room_demand(
+                fancoils, enabled_circuits, circuit_pump_demands, slots, frost_info, boost_active, now_ts,
+                solar_paused_fancoils=_pre_solar_paused_fcs,
+            )
+            self._eco_real_demand_count = _pre_eco_cnt
+
+            _buf_near_cutoff_cooling = bool(
+                has_buffer
+                and not using_independent_source
+                and buffer_temp is not None
+                and buffer_is_cooling
+                and buffer_temp < (buf_min + cold_start_margin)
+            )
+            _buf_rem_min = (
+                ((buffer_temp - buf_min) / abs(_buffer_rate)) * 60.0
+                if (has_buffer and not using_independent_source and buffer_temp is not None and buffer_is_cooling and _buffer_rate <= -0.5)
+                else 999.0
+            )
+            _proj_flow_now = (
+                float(flow_temp)
+                if (pump_currently_on and flow_temp is not None)
+                else ((float(buffer_temp) - hx_drop_est) if buffer_temp is not None else None)
+            )
+            _preheat_viable = True
+            _priming_start_viable = True
+            if has_buffer and not using_independent_source and buffer_temp is not None and buffer_is_cooling and not self._buffer_overheat:
+                _needed_preheat_m = float(self._eco_calculated_preheat_min) + float(_pre_eco_min_run_m)
+                _needed_prime_m = float(self._eco_calculated_preheat_min) + max(5.0, float(_pre_eco_min_run_m) * 0.5)
+                if _buf_near_cutoff_cooling or _buf_rem_min < _needed_preheat_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
+                    _preheat_viable = False
+                    if self._buffer_viability_reason == "ok":
+                        self._buffer_viability_reason = "insufficient_margin"
+                if _buf_near_cutoff_cooling or _buf_rem_min < _needed_prime_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
+                    _priming_start_viable = False
+                    if self._buffer_viability_reason == "ok":
+                        self._buffer_viability_reason = "insufficient_margin"
+
+            _pre_eco_preheat_due = bool(
+                pump_eco_cfg_enabled
+                and _preheat_viable
+                and self._eco_next_heat_in_min is not None
+                and self._eco_next_heat_in_min <= self._eco_calculated_preheat_min
+            )
+            _prime_demand_ok = (
+                bool(any_fc_frost or _pre_eco_real or _pre_eco_urgent or _pre_eco_preheat_due)
+                if pump_eco_cfg_enabled
+                else bool(any_hydronic_demand)
+            )
+
+            # Live stall guard while priming on a cooling buffer
+            if self._hydronic_priming and return_temp is not None:
+                if self._priming_started_mono is None:
+                    self._priming_started_mono = now
+                    self._priming_best_return = float(return_temp)
+                    self._priming_last_progress_mono = now
+                elif self._priming_best_return is None or float(return_temp) >= (self._priming_best_return + 0.2):
+                    self._priming_best_return = float(return_temp)
+                    self._priming_last_progress_mono = now
+
+                priming_elapsed = now - self._priming_started_mono
+                stall_elapsed = now - (self._priming_last_progress_mono or self._priming_started_mono)
+                if (
+                    has_buffer
+                    and not using_independent_source
+                    and buffer_temp is not None
+                    and buffer_is_cooling
+                    and buffer_temp < (buf_min + 3.0)
+                    and priming_elapsed >= 180.0
+                    and (
+                        stall_elapsed >= 180.0
+                        or (flow_temp is not None and flow_temp < (ret_min + 2.5))
+                    )
+                ):
+                    self._hydronic_priming = False
+                    self._hydronic_primed = False
+                    self._buffer_depletion_latched = True
+                    self._buffer_viability_reason = "priming_stalled"
+                    self._priming_started_mono = None
+                    self._priming_best_return = None
+                    self._priming_last_progress_mono = None
+                    hydronic_supply_ready = False
+                    main_buffer_ready = False
+                    self._log_decision("buffer_priming_stalled", {
+                        "buffer": round(buffer_temp, 1),
+                        "return": round(return_temp, 1),
+                        "flow": round(flow_temp, 1) if flow_temp is not None else None,
+                    })
+
             has_circuit_pumps = any(c.get("control_entity") and c.get("control_type") == "pump" for c in enabled_circuits)
             need_global_cold_prime = bool(
                 (pump_id or has_circuit_pumps)
                 and hydronic_supply_ready
-                and any_hydronic_demand
+                and _prime_demand_ok
                 and not self._buffer_overheat
                 and normal_heating_allowed
                 and not pause_fancoil_for_solar
                 and not ac_outranks_hydronic
                 and return_temp is not None
                 and not self._hydronic_primed
-                and (self._hydronic_priming or return_temp < ret_min)
+                and (
+                    self._hydronic_priming
+                    or (return_temp < ret_min and _priming_start_viable)
+                )
             )
             if need_global_cold_prime and return_temp >= ret_min and (not has_buffer or buffer_temp is None or buffer_temp >= buf_min):
                 self._hydronic_priming = False
                 self._hydronic_primed = True
-                self._log_decision("pump_pipe_priming_done", {"return": return_temp, "buffer": buffer_temp})
+                self._priming_started_mono = None
+                self._priming_best_return = None
+                self._priming_last_progress_mono = None
+                self._log_decision("pump_pipe_priming_done", {"return": round(return_temp, 1), "buffer": round(buffer_temp, 1) if buffer_temp is not None else None})
                 need_global_cold_prime = False
             elif need_global_cold_prime:
                 if not self._hydronic_priming:
                     self._hydronic_priming = True
-                    self._log_decision("pump_pipe_priming_start", {"buffer": buffer_temp, "return": return_temp})
-            elif hydronic_supply_ready and not self._hydronic_priming and (return_temp is None or return_temp >= ret_min):
-                self._hydronic_primed = True
+                    self._priming_started_mono = now
+                    self._priming_best_return = float(return_temp)
+                    self._priming_last_progress_mono = now
+                    self._log_decision("pump_pipe_priming_start", {"buffer": round(buffer_temp, 1) if buffer_temp is not None else None, "return": round(return_temp, 1)})
+            else:
+                if self._hydronic_priming:
+                    self._hydronic_priming = False
+                    self._priming_started_mono = None
+                    self._priming_best_return = None
+                    self._priming_last_progress_mono = None
+                if _buf_near_cutoff_cooling and return_temp is not None and return_temp < ret_min and not self._hydronic_primed and not self._buffer_overheat:
+                    self._buffer_depletion_latched = True
+                    if self._buffer_viability_reason == "ok":
+                        self._buffer_viability_reason = "insufficient_margin"
+                    hydronic_supply_ready = False
+                    main_buffer_ready = False
+                elif hydronic_supply_ready and not self._hydronic_priming and (return_temp is None or return_temp >= ret_min):
+                    self._hydronic_primed = True
 
             # Pre-open valve-type circuits & per-emitter TRVs using EACH VALVE'S INDIVIDUAL OPENING DELAY!
             # Series path delay = max(circuit_valve_rem, emitter_trv_rem); Parallel paths = min across open paths!
@@ -4907,11 +5373,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     )
                 )
 
-                using_independent_source = (
-                    (active_hydronic_source == "a2w" and a2w_coupling != COUPLING_MAIN_BUFFER)
-                    or (active_hydronic_source == "gas" and gas_coupling != COUPLING_MAIN_BUFFER)
-                )
-
                 pump_eco_enabled = bool(self.cfg.get(CONF_PUMP_ECO_ENABLED, DEFAULT_PUMP_ECO_ENABLED))
                 pump_eco_mode = str(self.cfg.get(CONF_PUMP_ECO_MODE, DEFAULT_PUMP_ECO_MODE))
                 pump_eco_preheat_min = int(self.cfg.get(CONF_PUMP_ECO_PREHEAT_MIN, DEFAULT_PUMP_ECO_PREHEAT_MIN))
@@ -4941,26 +5402,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 self._eco_overrun_rem_min = 0
                 self._eco_min_off_rem_min = 0
-                self._eco_calculated_preheat_min = self._compute_eco_preheat_lead_min(
-                    pump_eco_mode, pump_eco_preheat_min, buffer_temp, return_temp, ret_min
-                )
-                self._eco_next_heat_in_min, self._eco_next_heat_label = self._find_upcoming_hydronic_need(
-                    fancoils, slots, frost_info, now_local, now_ts
-                )
-                solar_paused_fcs = (
-                    {
-                        fc for fc in fancoils
-                        if (not frost_info[fc]["frost"])
-                        and any(self._devices_share_space(fc, pv_ac) for pv_ac in allowed_pv_acs)
-                    }
-                    if (solar_priority_active and effective_solar_pauses_fancoil and self._pure_pv_active and allowed_pv_acs)
-                    else set()
-                )
-                eco_real_demand, eco_urgent_demand, eco_demand_cnt = self._eval_pump_eco_room_demand(
-                    fancoils, enabled_circuits, circuit_pump_demands, slots, frost_info, boost_active, now_ts,
-                    solar_paused_fancoils=solar_paused_fcs,
-                )
-                self._eco_real_demand_count = eco_demand_cnt
+                eco_real_demand, eco_urgent_demand, eco_demand_cnt = _pre_eco_real, _pre_eco_urgent, _pre_eco_cnt
 
                 # Absolute safety & existing priority layer FIRST (Eco NEVER overrides safety!)
                 if self._buffer_overheat:
@@ -4970,12 +5412,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif not normal_heating_allowed and not any_fc_frost:
                     self._eco_state = "inactive" if pump_eco_enabled else "disabled"
                 elif not using_independent_source and buffer_temp is not None and (not main_buffer_ready):
-                    if pump_auto_shutoff:
+                    if pump_auto_shutoff or self._buffer_depletion_latched:
                         await self._set_switch(pump_id, False)
                         pump_running = False
                     self._hydronic_priming = False
                     self._hydronic_primed = False
-                    self._eco_state = "buffer_cold" if pump_eco_enabled else "disabled"
+                    self._eco_state = ("depletion_latch" if self._buffer_depletion_latched else "buffer_cold") if pump_eco_enabled else "disabled"
                 elif pause_fancoil_for_solar or ac_outranks_hydronic:
                     if pump_auto_shutoff:
                         await self._set_switch(pump_id, False)
@@ -5007,7 +5449,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else:
                         # Normal Pump Eco Gate active
                         preheat_needed = (
-                            self._eco_next_heat_in_min is not None
+                            _preheat_viable
+                            and self._eco_next_heat_in_min is not None
                             and self._eco_next_heat_in_min <= self._eco_calculated_preheat_min
                         )
                         prev_eco_state = self._eco_state
@@ -5078,7 +5521,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 # Passive pipe warm-up learning runs whenever pump runs from a cold return pipe (even before enabling Eco!)
                 _open_c_cnt = sum(1 for c in enabled_circuits if circuit_demands.get(c['id'], False) or (not c.get('control_entity') and bool(c.get('devices'))))
-                self._update_eco_warmup_learning(pump_running, buffer_temp, return_temp, buf_min, ret_min, now_ts, open_circuits_count=_open_c_cnt)
+                self._update_hx_drop_learning(pump_running, buffer_temp, flow_temp, return_temp, ret_min)
+                self._update_eco_warmup_learning(
+                    pump_running, buffer_temp, return_temp, buf_min, ret_min, now_ts,
+                    open_circuits_count=_open_c_cnt,
+                    flow_temp=flow_temp,
+                    outdoor_delta_t=outdoor_delta_t,
+                    viable=(not self._buffer_depletion_latched and not _buf_near_cutoff_cooling),
+                    predicted_min=self._eco_calculated_preheat_min,
+                )
                 circ_probe = flow_temp if flow_temp is not None else return_temp
                 circ_ready_t = (ret_min + 2.0) if flow_temp is not None else ret_min
                 if (
@@ -5987,6 +6438,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "min_run_min": int(self.cfg.get(CONF_PUMP_ECO_MIN_RUN_MIN, DEFAULT_PUMP_ECO_MIN_RUN_MIN)),
                 "min_off_min": int(self.cfg.get(CONF_PUMP_ECO_MIN_OFF_MIN, DEFAULT_PUMP_ECO_MIN_OFF_MIN)),
                 "overrun_min": int(self.cfg.get(CONF_PUMP_ECO_OVERRUN_MIN, DEFAULT_PUMP_ECO_OVERRUN_MIN)),
+                "window_hours": 72,
+                "error_corr": round(self._eco_error_corr, 2),
+                "hx_drop_c": round(self._eco_hx_drop_c, 1) if self._eco_hx_drop_c is not None else None,
+                "outdoor_delta_t": self._eco_outdoor_delta_t,
+                "depletion_latched": self._buffer_depletion_latched,
+                "viability_reason": self._buffer_viability_reason,
             },
             "kids_control": {
                 "enabled": bool(self.cfg.get(CONF_KIDS_CONTROL_ENABLED, DEFAULT_KIDS_CONTROL_ENABLED)),
