@@ -207,6 +207,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._pv_forecast_watts: float | None = None
         self._forecast_min_outdoor: float | None = None
         self._timeline_24h: list[dict[str, Any]] = []
+        self._last_electric_source: str | None = None
+        self._pending_electric_source: str | None = None
+        self._pending_electric_source_since: float = 0.0
 
         # v2.0.2 Cold-Start Pipe Priming, Bivalent Hysteresis, Source Dwell, Universal Watchdog & Per-Valve Delays
         self._hydronic_priming: bool = False
@@ -3781,29 +3784,91 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._weather_comp_target = target
         return target
 
-    def _record_timeline_point(self, now_ts: float, mode: str, eco_standby: bool, pv_stage: int) -> None:
+    def _classify_electric_power_source(
+        self,
+        pv_watts: float,
+        load_watts: float,
+        soc: float,
+    ) -> tuple[str, int, str]:
+        """Classifies real electrical power source for active AC/A2W operation -> (tag, pv_pct, backup)."""
+        pv_w = max(0.0, float(pv_watts or 0.0))
+        load_w = max(0.0, float(load_watts or 0.0))
+        if load_w > 10.0:
+            real_cov_pct = min(100.0, (pv_w / load_w) * 100.0)
+        else:
+            real_cov_pct = 100.0 if pv_w >= 250.0 else 0.0
+
+        has_pv = bool(self.subsystems.get(CONF_HAS_PV) and self.cfg.get(CONF_PV_POWER))
+        has_batt = bool(self.subsystems.get(CONF_HAS_BATTERY) and self.cfg.get(CONF_BATTERY_SOC))
+        soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
+        batt_supplying = bool(has_batt and float(soc) > (soc_stop + 1.0))
+        backup = "battery" if batt_supplying else "grid"
+
+        if has_pv and pv_w >= 250.0 and real_cov_pct >= 95.0:
+            tag = "electric_pv_free"
+        elif has_pv and pv_w >= 250.0 and real_cov_pct >= 10.0:
+            tag = "electric_pv_partial"
+        elif batt_supplying:
+            tag = "electric_battery"
+        else:
+            tag = "electric_grid"
+
+        return tag, int(round(real_cov_pct)), backup
+
+    def _record_timeline_point(
+        self,
+        now_ts: float,
+        mode: str,
+        eco_standby: bool,
+        pv_stage: int,
+        electric_source: str | None = None,
+        pv_pct: int | None = None,
+        soc: float | None = None,
+        backup: str | None = None,
+    ) -> None:
         """Records compressed 24h operating mode timeline segments for the SCADA visual bar."""
-        effective_tag = "pump_eco_standby" if (mode == MODE_FANCOIL and eco_standby) else mode
+        if mode == MODE_FANCOIL and eco_standby:
+            effective_tag = "pump_eco_standby"
+        elif electric_source is not None:
+            effective_tag = electric_source
+        else:
+            effective_tag = mode
         cutoff = now_ts - 86400.0
         self._timeline_24h = [
             seg for seg in self._timeline_24h if float(seg.get("end", 0)) >= cutoff
         ]
         if self._timeline_24h:
             last = self._timeline_24h[-1]
-            if (
-                last.get("tag") == effective_tag
-                and int(last.get("pv_stage", 0)) == int(pv_stage)
-                and (now_ts - float(last.get("end", 0))) <= 180.0
-            ):
+            same_tag = last.get("tag") == effective_tag
+            same_sub = (
+                (last.get("backup") == backup if effective_tag == "electric_pv_partial" else True)
+                if electric_source is not None
+                else (int(last.get("pv_stage", 0)) == int(pv_stage))
+            )
+            if same_tag and same_sub and (now_ts - float(last.get("end", 0))) <= 180.0:
                 last["end"] = round(now_ts, 0)
+                if pv_pct is not None:
+                    last["pv_pct"] = int(pv_pct)
+                if soc is not None:
+                    last["soc"] = int(round(float(soc)))
+                if backup is not None and effective_tag == "electric_pv_partial":
+                    last["backup"] = backup
                 return
-        self._timeline_24h.append({
+        seg_entry: dict[str, Any] = {
             "start": round(now_ts, 0),
             "end": round(now_ts, 0),
             "mode": mode,
             "tag": effective_tag,
             "pv_stage": int(pv_stage),
-        })
+        }
+        if electric_source is not None:
+            if pv_pct is not None:
+                seg_entry["pv_pct"] = int(pv_pct)
+            if soc is not None:
+                seg_entry["soc"] = int(round(float(soc)))
+            if backup is not None and effective_tag == "electric_pv_partial":
+                seg_entry["backup"] = backup
+        self._timeline_24h.append(seg_entry)
         if len(self._timeline_24h) > 288:
             self._timeline_24h = self._timeline_24h[-288:]
 
@@ -6437,22 +6502,104 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             for device in devices_live.values()
             if device["type"] == "ac" and (device["active_heating"] or device["active_cooling"])
         )
-        runtime_mode = None
-        if active_ac_count and self.current_mode in (MODE_PURE_PV, MODE_COOLING_PV):
-            runtime_mode = "pv"
-        elif active_ac_count and self.current_mode in (MODE_BATTERY, MODE_COOLING_BATTERY):
-            runtime_mode = "battery"
-        estimated_watts = (
-            active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
-            if runtime_mode
-            else 0.0
+        any_ac_on = any(
+            device["type"] == "ac" and device["hvac_mode"] in ("heat", "cool")
+            for device in devices_live.values()
         )
+        _a2w_live_info = getattr(self, "_last_extras", {}).get("a2w", {})
+        a2w_active = bool(isinstance(_a2w_live_info, dict) and _a2w_live_info.get("active", False))
+        _electric_modes = (
+            MODE_PURE_PV,
+            MODE_BATTERY,
+            MODE_BIVALENT_COMFORT,
+            MODE_MIN_TEMP_FALLBACK,
+            MODE_AWAY_ECO,
+            MODE_A2W_HEATING,
+            MODE_A2W_PV_BUFFER,
+            MODE_COOLING_PV,
+            MODE_COOLING_BATTERY,
+            MODE_COOLING_AC,
+            MODE_COOLING_A2W,
+        )
+        electric_active = bool(
+            (self.current_mode in _electric_modes and (any_ac_on or a2w_active))
+            or (
+                self.current_mode in (MODE_BOOST, MODE_FROST_ONLY)
+                and (active_ac_count > 0 or a2w_active)
+                and not fancoil_active
+            )
+        )
+
+        electric_source_tag: str | None = None
+        electric_pv_pct: int | None = None
+        electric_backup: str | None = None
+        if electric_active:
+            electric_source_tag, electric_pv_pct, electric_backup = self._classify_electric_power_source(
+                pv_watts, load_watts, soc
+            )
+            now_mono = time.monotonic()
+            _log_key = (
+                "electric_power_source_partial"
+                if electric_source_tag == "electric_pv_partial"
+                else "electric_power_source"
+            )
+            _log_params = {
+                "source": electric_source_tag,
+                "backup": electric_backup,
+                "pv_w": int(round(max(0.0, float(pv_watts or 0.0)))),
+                "load_w": int(round(max(0.0, float(load_watts or 0.0)))),
+                "pv_pct": electric_pv_pct,
+                "soc": int(round(float(soc))),
+            }
+            if self._last_electric_source is None:
+                self._last_electric_source = electric_source_tag
+                self._pending_electric_source = None
+                self._pending_electric_source_since = 0.0
+                self._log_decision(_log_key, _log_params)
+            elif electric_source_tag != self._last_electric_source:
+                if self._pending_electric_source != electric_source_tag:
+                    self._pending_electric_source = electric_source_tag
+                    self._pending_electric_source_since = now_mono
+                elif (now_mono - self._pending_electric_source_since) >= 60.0:
+                    self._last_electric_source = electric_source_tag
+                    self._pending_electric_source = None
+                    self._pending_electric_source_since = 0.0
+                    self._log_decision(_log_key, _log_params)
+            else:
+                self._pending_electric_source = None
+                self._pending_electric_source_since = 0.0
+        else:
+            self._last_electric_source = None
+            self._pending_electric_source = None
+            self._pending_electric_source_since = 0.0
+
+        a2w_w = float(_a2w_live_info.get("power_watts") or 0.0) if a2w_active else 0.0
+        active_elec_watts = (
+            active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+            + a2w_w
+        )
+        runtime_mode = None
+        estimated_watts = 0.0
+        if electric_active and active_elec_watts > 0.0:
+            if electric_source_tag == "electric_pv_free":
+                runtime_mode = "pv"
+                estimated_watts = active_elec_watts
+            elif electric_source_tag == "electric_pv_partial":
+                runtime_mode = "pv"
+                estimated_watts = active_elec_watts * ((electric_pv_pct or 0) / 100.0)
+            elif electric_source_tag == "electric_battery":
+                runtime_mode = "battery"
+                estimated_watts = active_elec_watts
         self._update_mode_statistics(runtime_mode, estimated_watts)
         self._record_timeline_point(
             ts_now,
             self.current_mode,
             bool(self._eco_state in ("eco_standby", "min_off_hold")),
             int(self._pure_pv_stage if self._pure_pv_active else 0),
+            electric_source=electric_source_tag,
+            pv_pct=electric_pv_pct,
+            soc=soc if electric_active else None,
+            backup=electric_backup if electric_source_tag == "electric_pv_partial" else None,
         )
 
         override_total = len(self._room_overrides) + len(self._manual_overrides)
@@ -6602,6 +6749,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "active_solar_gain_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("passive_solar_active")],
                 "active_forecast_wait_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("forecast_solar_wait")],
                 "active_forecast_preheat_rooms": [rid for rid, st in self._room_smart_status.items() if st.get("forecast_preheat")],
+            },
+            "electric_power_source": {
+                "active": electric_active,
+                "source": electric_source_tag,
+                "pv_pct": electric_pv_pct,
+                "backup": electric_backup,
+                "active_ac_count": active_ac_count,
+                "a2w_active": a2w_active,
             },
             "timeline_24h": list(self._timeline_24h),
             "decision_log": list(self._decision_log),

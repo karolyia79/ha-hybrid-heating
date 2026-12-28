@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.2.2`  
+> **Verzió:** `v2.2.3`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -402,7 +402,7 @@ A `v2.0.0` kizárólag **fizikai hatásfokra és kWh-megtakarításra** optimali
 * **Szobánkénti jelenlét-alapú Eco visszavétel (`presence_sensor`):**
   * Az **Eszközök & Szobák** fülön bármely helyiséghez rendelhető saját jelenlét-érzékelő (`PIR`, `mmWave`, `binary_sensor.*`). Ha a szoba a beállított ideje (`presence_away_delay_min`, alap `45 perc`) üres, automatikusan `-presence_setback_delta` (`-1,5 °C`) takarékos hőfokra lép, belépéskor azonnal visszaállítva az órarendet.
 * **24 órás grafikus üzemmód-idővonal (`timeline_24h`):**
-  * A koordinátor tömörített szegmensekben gyűjti az elmúlt 24 óra forrásváltásait (beleértve a Pump Eco készenléti ablakokat is), amelyeket a SCADA főablak alatti színes idővonal jelenít meg.
+  * A koordinátor tömörített szegmensekben gyűjti az elmúlt 24 óra forrásváltásait (beleértve a Pump Eco készenléti ablakokat is), amelyeket a SCADA főablak alatti színes idővonal jelenít meg. A `v2.2.3`-tól aktív klíma- vagy A2W-üzem közben a tényleges áramforrás alapján 4 külön színnel bontja szét a **100% PV ingyenes** (`≥95%`), a **részleges PV** (`10–94%`, PV + Akku/Hálózat), a **tiszta akkumulátoros** és a **hálózati (Grid)** szakaszokat — ugyanezt 60 mp-es felhőszűréssel a döntésnaplóban is rögzítve.
 
 ---
 
@@ -1242,7 +1242,7 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v2.2.2-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v2.2.3-ÉÉÉÉ-HH-NN.json`):
 
 * **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 146 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
 * **Szelektív visszaállítás (checkboxokkal):** A **Konfig betöltése fájlból…** gomb megnyitja a visszaállítási varázslót (régebbi, csak órarendet tartalmazó JSON fájlokat is kezel!), ahol 7 külön pipával döntheted el, mit írj felül a futó rendszerben:
@@ -1295,4 +1295,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.2.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.2.3` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

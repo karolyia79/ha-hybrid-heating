@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.2) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.3) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.2.2";
+    return this._data?.version || this._panel?.config?.version || "2.2.3";
   }
 
   _hasActiveInputFocus() {
@@ -629,6 +629,12 @@ class HybridHeatingPanel extends HTMLElement {
     const params = { ...(item.params || {}) };
     if (item.key === "mode_changed" && params.mode) {
       params.mode = this.t(`modes.${params.mode}`);
+    }
+    if ((item.key === "electric_power_source" || item.key === "electric_power_source_partial") && params.source) {
+      params.source = this._scadaLabelForTag(params.source);
+      if (params.backup) {
+        params.backup = this.t(params.backup === "battery" ? "scada.src_battery" : "scada.src_grid");
+      }
     }
     return this.t(`log.${item.key}`, params);
   }
@@ -1807,6 +1813,10 @@ class HybridHeatingPanel extends HTMLElement {
 
   _scadaColorForMode(tag) {
     return ({
+      electric_pv_free: "#facc15",
+      electric_pv_partial: "#a3e635",
+      electric_battery: "#38bdf8",
+      electric_grid: "#f43f5e",
       pure_pv_heating: "#facc15",
       battery_heating: "#38bdf8",
       fancoil_heating: "#f97316",
@@ -1833,6 +1843,10 @@ class HybridHeatingPanel extends HTMLElement {
 
   _scadaLabelForTag(tag) {
     if (tag === "pump_eco_standby") return this.t("scada.state_eco_parked");
+    if (tag === "electric_pv_free") return this.t("scada.tl_electric_pv_free");
+    if (tag === "electric_pv_partial") return this.t("scada.tl_electric_pv_partial");
+    if (tag === "electric_battery") return this.t("scada.tl_electric_battery");
+    if (tag === "electric_grid") return this.t("scada.tl_electric_grid");
     return this.t(`modes.${tag}`) || tag;
   }
 
@@ -1867,7 +1881,18 @@ class HybridHeatingPanel extends HTMLElement {
             const pct = Math.max(0.5, (dur / span) * 100);
             const tag = seg.tag || seg.mode;
             const col = this._scadaColorForMode(tag);
-            const lbl = `${fmtClock(seg.start)}–${fmtClock(seg.end)}: ${this._scadaLabelForTag(tag)}`;
+            let detail = "";
+            if (tag === "electric_pv_free" && seg.pv_pct != null) {
+              detail = ` (${seg.pv_pct}% PV)`;
+            } else if (tag === "electric_pv_partial" && seg.pv_pct != null) {
+              const bk = seg.backup === "battery" ? this.t("scada.src_battery") : this.t("scada.src_grid");
+              detail = ` (${seg.pv_pct}% PV + ${bk})`;
+            } else if (tag === "electric_battery" && seg.soc != null) {
+              detail = ` (${this.t("scada.src_battery")} ${seg.soc}%)`;
+            } else if (tag === "electric_grid") {
+              detail = seg.soc != null ? ` (${this.t("scada.src_grid")} · ${this.t("scada.src_battery")} ${seg.soc}%)` : ` (${this.t("scada.src_grid")})`;
+            }
+            const lbl = `${fmtClock(seg.start)}–${fmtClock(seg.end)}: ${this._scadaLabelForTag(tag)}${detail}`;
             return `<div class="tl-seg" style="flex:${pct.toFixed(2)} 1 0%;background:${col}" title="${esc(lbl)}"></div>`;
           }).join("")}
         </div>

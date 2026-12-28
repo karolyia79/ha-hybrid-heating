@@ -407,9 +407,9 @@
     "doc_title": "📘 Download Complete User Manuals (GitHub)",
     "doc_desc": "The full installation, operation, and configuration manual is available on GitHub as two separate documents (English and Hungarian) — download or view either one directly below.",
     "doc_hu_title": "🇭🇺 Hungarian Manual (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 122 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
+    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 146 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
     "doc_en_title": "🇬🇧 English Manual (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English guide: all 122 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English guide: all 146 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Download from GitHub (.md)",
     "doc_open_gh": "Open on GitHub ↗",
     "doc_downloading": "Downloading from GitHub…",
@@ -714,7 +714,12 @@
     "pump_pipe_priming_start": "Cold-start pipe priming started (buffer: {buffer} °C, return: {return} °C — backup stays active until handover).",
     "pump_pipe_priming_done": "Pipe priming complete (return: {return} °C, buffer: {buffer} °C) — clean handover to hydronic!",
     "source_fault_detected": "Source/circulation fault detected ({source}: {reason}) — quarantined, switching to backup!",
-    "source_faults_cleared": "Source fault quarantine cleared ({source})."
+    "source_faults_cleared": "Source fault quarantine cleared ({source}).",
+    "electric_power_source": "Electric heating source → {source} (PV {pv_w} W / {pv_pct}%, load {load_w} W, battery {soc}%)",
+    "electric_power_source_partial": "Electric heating source → {source} ({pv_pct}% PV + {backup}, PV {pv_w} W, load {load_w} W, battery {soc}%)",
+    "buffer_depletion_latched": "Buffer depletion latch engaged ({buffer} °C, {rate} °C/h) — backup source takes over",
+    "buffer_priming_stalled": "Pipe priming stalled on cooling buffer (buffer {buffer} °C, flow {flow} °C, return {return} °C) → latch engaged",
+    "buffer_viability_restored": "Buffer depletion latch cleared ({buffer} °C) — hydronic heating ready again"
   },
   "release": {
     "title": "Version & Release Info",
@@ -905,7 +910,13 @@
     "tt_eco_adaptive": "Adaptive model (72h)",
     "tt_buf_viability": "Buffer viability",
     "viability_ok": "Viable",
-    "viability_latched": "Depletion latch (waiting for recharge)"
+    "viability_latched": "Depletion latch (waiting for recharge)",
+    "tl_electric_pv_free": "AC/A2W — 100% PV (Free)",
+    "tl_electric_pv_partial": "AC/A2W — Partial PV",
+    "tl_electric_battery": "AC/A2W — Battery",
+    "tl_electric_grid": "AC/A2W — Grid Power",
+    "src_grid": "Grid",
+    "src_battery": "Battery"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

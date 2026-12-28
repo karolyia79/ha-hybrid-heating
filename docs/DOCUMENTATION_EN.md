@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.2.2`  
+> **Version:** `v2.2.3`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -404,7 +404,7 @@ When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controll
 * **Room-Level Presence Eco Setback (`presence_sensor`):**
   * Assign any `binary_sensor.*` (PIR, mmWave, occupancy) per room on the **Devices & Rooms** tab. Once unoccupied for `presence_away_delay_min` (default `45 min`), steps the room down by `-presence_setback_delta` (`-1.5 °C`), immediately restoring comfort upon entry.
 * **24-Hour Graphical Mode Timeline (`timeline_24h`):**
-  * Tracks compressed mode segments (including Pump Eco standby periods) across the last 24 hours, rendered as a color-coded timeline bar directly beneath the SCADA flow diagram.
+  * Tracks compressed mode segments (including Pump Eco standby periods) across the last 24 hours, rendered as a color-coded timeline bar directly beneath the SCADA flow diagram. From `v2.2.3`, active AC/A2W periods are broken down into 4 distinct real power-source colors — **100% Free PV** (`≥95%`), **Partial PV** (`10–94%`, PV + Battery/Grid), **Battery-only**, and **Grid Power** — with matching 60s cloud-debounced entries in the decision log.
 
 ---
 
@@ -1245,7 +1245,7 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v2.2.2-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v2.2.3-YYYY-MM-DD.json`):
 
 * **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 146 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
 * **Selective Restore Wizard (granular checkboxes):** Click **Restore Config from File…** (also supports legacy schedule-only JSON backups!) and choose with 7 checkboxes exactly what to overwrite in your running system:
@@ -1298,4 +1298,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.2.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.2.3`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

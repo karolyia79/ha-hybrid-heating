@@ -407,9 +407,9 @@
     "doc_title": "📘 Teljes kézikönyvek letöltése (GitHub)",
     "doc_desc": "A teljes telepítési, működési és konfigurációs kézikönyv két különálló dokumentumban (magyar és angol nyelven) érhető el a GitHub repóban — innen egy kattintással letöltheted vagy megnyithatod őket.",
     "doc_hu_title": "🇭🇺 Magyar kézikönyv (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar leírás: mind a 122 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
+    "doc_hu_sub": "Teljes magyar leírás: mind a 146 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
     "doc_en_title": "🇬🇧 Angol kézikönyv (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English manual: all 122 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English manual: all 146 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Letöltés GitHubról (.md)",
     "doc_open_gh": "Megnyitás GitHubon ↗",
     "doc_downloading": "Letöltés GitHubról…",
@@ -714,7 +714,12 @@
     "pump_pipe_priming_start": "Hidegindítási cső-előmelegítés elindult (puffer: {buffer} °C, visszatérő: {return} °C — tartalék marad az átadásig).",
     "pump_pipe_priming_done": "Cső-előmelegítés kész (visszatérő: {return} °C, puffer: {buffer} °C) — tiszta átállás vizes fűtésre!",
     "source_fault_detected": "Forrás/keringés hiba észlelve ({source}: {reason}) — karanténba helyezve, tartalékra váltás!",
-    "source_faults_cleared": "Forráshiba karantén törölve ({source})."
+    "source_faults_cleared": "Forráshiba karantén törölve ({source}).",
+    "electric_power_source": "Elektromos fűtés forrása → {source} (PV {pv_w} W / {pv_pct}%, terhelés {load_w} W, akku {soc}%)",
+    "electric_power_source_partial": "Elektromos fűtés forrása → {source} ({pv_pct}% PV + {backup}, PV {pv_w} W, terhelés {load_w} W, akku {soc}%)",
+    "buffer_depletion_latched": "Puffer lemerülési retesz aktiválva ({buffer} °C, {rate} °C/h) — tartalék forrás átveszi",
+    "buffer_priming_stalled": "Cső-előmelegítés elakadt hűlő puffernél (puffer {buffer} °C, előremenő {flow} °C, visszatérő {return} °C) → retesz lezárva",
+    "buffer_viability_restored": "Puffer lemerülési retesz feloldva ({buffer} °C) — vizes fűtés újra kész"
   },
   "release": {
     "title": "Verzió és kiadási információk",
@@ -905,7 +910,13 @@
     "tt_eco_adaptive": "Adaptív modell (72ó)",
     "tt_buf_viability": "Puffer élhetőség",
     "viability_ok": "Élhető",
-    "viability_latched": "Lemerülési retesz (újragyújtásra vár)"
+    "viability_latched": "Lemerülési retesz (újragyújtásra vár)",
+    "tl_electric_pv_free": "Klíma/A2W — 100% PV (Ingyenes)",
+    "tl_electric_pv_partial": "Klíma/A2W — Részleges PV",
+    "tl_electric_battery": "Klíma/A2W — Akkumulátorról",
+    "tl_electric_grid": "Klíma/A2W — Hálózatról (Grid)",
+    "src_grid": "Hálózat",
+    "src_battery": "Akku"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -554,6 +554,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.2.3",
+            "title_hu": "24 órás idővonal és döntésnapló: valós áramforrás szerinti bontás (100% PV / Részleges PV / Akku / Hálózat)",
+            "title_en": "24h Timeline & Decision Log: Real Electric Power Source Breakdown (100% PV / Partial PV / Battery / Grid)",
+            "changes_hu": [
+                "Valós áramforrás-osztályozás a 24 órás SCADA idővonalon: klíma- vagy A2W hőszivattyú-üzem közben 4 külön színnel és felirattal választja szét a 100% PV ingyenes üzemet (napsárga, ≥95% fedezet), a részleges PV-t (lime, 10–94% PV + Akku vagy Hálózat), a tiszta akkumulátoros üzemet (világoskék) és a hálózati/Grid üzemet (élénk piros-magenta).",
+                "Döntésnapló forráskövetés 60 mp-es felhőszűréssel: naplózza az elektromos fűtés/hűtés tényleges áramforrását és forrásváltásait (PV W, terhelés W, % fedezet, akku SOC), kiegészítve a hiányzó puffer-retesz magyar/angol naplószövegekkel.",
+                "Pontosabb PV és akkumulátor energia-statisztika: a részleges PV-üzemből csak a ténylegesen napelemmel fedezett teljesítményhányadot számolja PV-energiaként, a hálózati (Grid) üzem pedig nem torzítja a PV/akku számlálókat."
+            ],
+            "changes_en": [
+                "Real electric power source breakdown on the 24h SCADA timeline: during active AC or A2W operation, distinctly color-codes and labels 100% Free PV (yellow, ≥95% coverage), Partial PV (lime, 10–94% PV + Battery or Grid), Battery-only (sky blue), and Grid-powered (rose/magenta) operation.",
+                "Decision log power-source tracking with 60s cloud debounce: logs actual electric heating/cooling source transitions with live PV watts, load watts, coverage %, and battery SOC, plus localized log strings for buffer viability/depletion events.",
+                "More accurate PV & battery energy statistics: partial PV operation credits only the real solar-covered watt fraction to PV energy, while Grid operation never inflates PV/battery totals."
+            ]
+        },
         {
             "version": "2.2.2",
             "title_hu": "Hotfix: NameError (CONF_WEATHER_ENTITY) javítása automatikus HA időjárás-forrás esetén",
