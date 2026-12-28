@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.1) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.2) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -139,7 +139,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.2.1";
+    return this._data?.version || this._panel?.config?.version || "2.2.2";
   }
 
   _hasActiveInputFocus() {

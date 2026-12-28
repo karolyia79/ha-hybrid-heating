@@ -6091,7 +6091,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 # Do NOT flip or adjust ACs while configured decision sensors (outdoor/SOC/PV/room) are still booting,
                 # unless it is a hard safety bypass (overheat/frost) or the AC already matches and can be adopted silently.
                 if not safety_bypass and (now - self._started_at_mono) < 45.0:
-                    _out_unready = bool(self.cfg.get(CONF_OUTDOOR_TEMP) or self.cfg.get(CONF_WEATHER_ENTITY)) and outdoor_temp is None
+                    _out_unready = bool(self.cfg.get(CONF_OUTDOOR_TEMP) or self.hass.states.async_all("weather")) and outdoor_temp is None
                     _soc_unready = bool(has_battery and soc_entity) and raw_soc is None
                     _pv_unready = bool(has_pv and pv_entity) and self._get_float(pv_entity) is None
                     _rm_unready = bool(ac_room_sensor) and frost_info.get(ac, {}).get("temp") is None

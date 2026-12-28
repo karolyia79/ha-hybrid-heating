@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -554,6 +554,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.2.2",
+            "title_hu": "Hotfix: NameError (CONF_WEATHER_ENTITY) javítása automatikus HA időjárás-forrás esetén",
+            "title_en": "Hotfix: Fix NameError (CONF_WEATHER_ENTITY) when using automatic HA weather fallback",
+            "changes_hu": [
+                "Javítva a v2.2.1-ben bekerült NameError (CONF_WEATHER_ENTITY) az indulási klíma-kivárásban (coordinator.py), amely akkor lépett fel, amikor külön külső hőmérő szenzor nincs megadva és a rendszer automatikusan a Home Assistant weather.* entitásából olvassa a külső hőmérsékletet.",
+                "Az indulási kivárás most helyesen a konfigurált külső hőmérő (CONF_OUTDOOR_TEMP) vagy az aktív HA weather.* entitások alapján ellenőrzi a külső hőmérséklet rendelkezésre állását."
+            ],
+            "changes_en": [
+                "Fixed a NameError (CONF_WEATHER_ENTITY) introduced in v2.2.1 in the boot sensor settle guard (coordinator.py) when no dedicated outdoor sensor was configured and the controller fell back to Home Assistant's automatic weather.* entity.",
+                "The boot settle guard now correctly checks CONF_OUTDOOR_TEMP or available Home Assistant weather.* entities."
+            ]
+        },
         {
             "version": "2.2.1",
             "title_hu": "Csendes újraindulás (klíma-csipogás elleni védelem): idempotens állapot-egyeztetés, foklépcső-illesztés és indítási szenzor-kivárás",
