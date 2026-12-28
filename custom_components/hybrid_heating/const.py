@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -554,6 +554,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.2.1",
+            "title_hu": "Csendes újraindulás (klíma-csipogás elleni védelem): idempotens állapot-egyeztetés, foklépcső-illesztés és indítási szenzor-kivárás",
+            "title_en": "Silent Restart (Anti-Beep AC Protection): Idempotent State Matching, Temp-Step Snapping & Boot Sensor Settle",
+            "changes_hu": [
+                "Csendes újraindulás és szinkronizálás (_apply_climate): soha nem küld parancsot unavailable/unknown állapotú klímára, illetve ha a klíma már a kívánt üzemmódban és célhőfokon áll (az eszköz saját target_temp_step lépcsőjéhez igazítva, pl. egész fokos klímáknál 1 °C-ra kerekítve), egyetlen felesleges parancsot (csipogást) sem küld ki, csak csendben szinkronizálja a belső állapotát.",
+                "Indulási klíma-kivárás (45 mp boot settle ablak): HA újraindításkor, amíg a külső hőmérő, a szobahőmérők, a napelem vagy az akku szenzorai még nem álltak fel, nem kapcsolgatja ide-oda a klímákat egyetlen átmeneti ciklusra (kivéve puffer-túlmelegedés és igazolt fagyvédelem).",
+                "Csendes ventilátor-mód (_apply_ac_fan_mode): nem küld set_fan_mode parancsot, ha a klíma még nem jelentette a jelenlegi fan_mode attribútumát, illetve ha az aktuális mód szinonimája a kívántnak (pl. silent vs. quiet)."
+            ],
+            "changes_en": [
+                "Silent restart & idempotent state matching (_apply_climate): never sends commands to unavailable/unknown climate entities, snaps desired temperature to the entity's target_temp_step (e.g., 1.0 °C for integer-only ACs), and silently adopts matching live device state without issuing redundant beeping commands.",
+                "Boot sensor settle guard (45s window): prevents transient AC mode flips right after HA restart while outdoor, room, PV, or battery sensors are still initializing (safety bypasses for buffer overheat and confirmed frost remain immediate).",
+                "Silent fan-mode sync (_apply_ac_fan_mode): waits if current fan_mode is not yet reported after boot and treats synonym fan labels (e.g. silent vs. quiet) as already matching."
+            ]
+        },
         {
             "version": "2.2.0",
             "title_hu": "Kétirányú puffer élhetőségi kapu, 72 órás adaptív ΔT-normalizált tanulás és frissített mobilos Eco kártya",

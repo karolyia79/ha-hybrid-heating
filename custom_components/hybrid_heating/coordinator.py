@@ -1921,7 +1921,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if not matched:
             return
         cur_fan = st.attributes.get("fan_mode")
-        if str(cur_fan).lower() == matched.lower():
+        # Never send speculative set_fan_mode before the AC integration reports its live fan_mode after restart
+        if cur_fan is None or str(cur_fan).strip().lower() in ("", "none", "unknown", "unavailable"):
+            return
+        cur_low = str(cur_fan).strip().lower()
+        desired_low = str(desired or "").strip().lower()
+        equiv = {matched.lower(), desired_low} | {s.lower() for s in FAN_SYNONYMS.get(desired_low, [])}
+        if cur_low in equiv:
             self._last_fan_mode[ac] = matched
             return
         if self._last_fan_mode.get(ac) == matched:
@@ -2072,6 +2078,35 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     return
                 await self.hass.services.async_call("homeassistant", "turn_off", {"entity_id": entity_id})
 
+    @staticmethod
+    def _snap_temp_to_device_step(state: Any, desired_temp: float | None) -> tuple[float | None, float]:
+        """Snaps desired_temp to the climate entity's supported target_temp_step and returns (snapped, tolerance)."""
+        if desired_temp is None:
+            return None, 0.15
+        raw_step = state.attributes.get("target_temp_step") if state is not None else None
+        step = 0.5
+        try:
+            if raw_step is not None and float(raw_step) > 0:
+                step = float(raw_step)
+        except (TypeError, ValueError):
+            step = 0.5
+        if step >= 1.0:
+            snapped = round(float(desired_temp) / step) * step
+            tol = max(0.25, step * 0.45)
+        else:
+            snapped = round(float(desired_temp) / step) * step
+            tol = max(0.15, step * 0.45)
+        # Clamp to device min/max bounds if exposed
+        for attr_k, is_min in (("min_temp", True), ("max_temp", False)):
+            raw_b = state.attributes.get(attr_k) if state is not None else None
+            try:
+                if raw_b is not None:
+                    bv = float(raw_b)
+                    snapped = max(bv, snapped) if is_min else min(bv, snapped)
+            except (TypeError, ValueError):
+                pass
+        return round(snapped, 1), tol
+
     async def _apply_climate(
         self,
         entity_id: str,
@@ -2082,7 +2117,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         respect_cooling: bool = True,
     ) -> bool:
         state = self.hass.states.get(entity_id)
-        if not state:
+        if not state or state.state in ("unavailable", "unknown"):
+            # Never fire speculative commands (beeps!) at an AC/thermostat that is still booting or offline
             return False
 
         if respect_cooling and state.state in COOLING_MODES:
@@ -2096,6 +2132,45 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         except (TypeError, ValueError):
             pre_temp = None
 
+        snapped_temp, temp_tol = self._snap_temp_to_device_step(state, desired_temp)
+
+        # Idempotent silent state match: if the device is ALREADY in the exact right mode & setpoint
+        # (including right after HA restart when _last_applied_key is empty), adopt its live state
+        # silently without sending a single redundant command (zero beeps!).
+        mode_already_matches = state.state == desired_mode
+        temp_already_matches = (
+            desired_mode == "off"
+            or snapped_temp is None
+            or (pre_temp is not None and abs(pre_temp - snapped_temp) < temp_tol)
+        )
+        if mode_already_matches and temp_already_matches:
+            self._last_applied_key[entity_id] = command_key
+            if last_cmd is None or not last_cmd.get("ack", True) or not last_cmd.get("temp_ack", True):
+                self._last_commanded[entity_id] = {
+                    "mode": desired_mode,
+                    "temp": snapped_temp if desired_mode != "off" else None,
+                    "prev_temp": pre_temp if desired_mode != "off" else None,
+                    "ts": time.monotonic(),
+                    "ack": True,
+                    "temp_ack": True,
+                }
+            return False
+
+        # During the first 60s after boot or entity reconnection, if the device is ALREADY in desired_mode
+        # but hasn't reported its temperature attribute yet (pre_temp is None), wait instead of blind-beeping!
+        now_m = time.monotonic()
+        if (
+            not force
+            and mode_already_matches
+            and desired_mode != "off"
+            and pre_temp is None
+            and (
+                (now_m - self._started_at_mono) < 60.0
+                or (now_m - self._reconnected_at.get(entity_id, -9999.0)) < 30.0
+            )
+        ):
+            return False
+
         # Self-healing OFF enforcement & unacknowledged mode/temperature command retry:
         # NEVER skip turning OFF a device that is still physically ON (e.g. dropped AUX cloud packet),
         # and retry if a previous mode or temperature command was never acknowledged by device state.
@@ -2107,10 +2182,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         )
         unacked_temp_mismatch = (
             desired_mode != "off"
-            and desired_temp is not None
+            and snapped_temp is not None
             and last_cmd is not None
             and not last_cmd.get("temp_ack", True)
-            and (pre_temp is None or abs(pre_temp - desired_temp) >= 0.1)
+            and (pre_temp is None or abs(pre_temp - snapped_temp) >= temp_tol)
         )
         if (
             not force
@@ -2122,7 +2197,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             return False
 
         if self.dry_run:
-            t_str = f" {desired_temp}°C" if desired_temp is not None and desired_mode != "off" else ""
+            t_str = f" {snapped_temp}°C" if snapped_temp is not None and desired_mode != "off" else ""
             self._dry_run_actions.append(f"{entity_id} -> {desired_mode}{t_str}")
             self._last_applied_key[entity_id] = command_key
             return desired_mode != "off" and state.state != desired_mode
@@ -2139,17 +2214,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     "climate", "set_hvac_mode", {"entity_id": entity_id, "hvac_mode": desired_mode}
                 )
                 turned_on = True
-            if desired_temp is not None:
-                if pre_temp is None or abs(pre_temp - desired_temp) >= 0.1:
+            if snapped_temp is not None:
+                if pre_temp is None or abs(pre_temp - snapped_temp) >= temp_tol:
                     await self.hass.services.async_call(
                         "climate",
                         "set_temperature",
-                        {"entity_id": entity_id, "temperature": desired_temp},
+                        {"entity_id": entity_id, "temperature": snapped_temp},
                     )
 
         post_state = self.hass.states.get(entity_id)
         post_ack = post_state is not None and post_state.state == desired_mode
-        if desired_mode == "off" or desired_temp is None:
+        if desired_mode == "off" or snapped_temp is None:
             post_temp_ack = True
         else:
             raw_post_t = post_state.attributes.get("temperature") if post_state else None
@@ -2157,12 +2232,12 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 post_t = float(raw_post_t) if raw_post_t is not None else None
             except (TypeError, ValueError):
                 post_t = None
-            post_temp_ack = post_t is not None and abs(post_t - desired_temp) < 0.2
+            post_temp_ack = post_t is not None and abs(post_t - snapped_temp) < max(0.2, temp_tol)
 
         self._last_applied_key[entity_id] = command_key
         self._last_commanded[entity_id] = {
             "mode": desired_mode,
-            "temp": desired_temp if desired_mode != "off" else None,
+            "temp": snapped_temp if desired_mode != "off" else None,
             "prev_temp": pre_temp if desired_mode != "off" else None,
             "ts": time.monotonic(),
             "ack": post_ack,
@@ -6008,11 +6083,25 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 if dev_target is not None:
                     cmd_key = f"{cmd_key}:sp={dev_target}"
 
+                cur_st = self.hass.states.get(ac)
+                if cur_st is None or cur_st.state in ("unavailable", "unknown"):
+                    continue
+
+                # Silent Boot Settle Guard (first 45s after HA restart):
+                # Do NOT flip or adjust ACs while configured decision sensors (outdoor/SOC/PV/room) are still booting,
+                # unless it is a hard safety bypass (overheat/frost) or the AC already matches and can be adopted silently.
+                if not safety_bypass and (now - self._started_at_mono) < 45.0:
+                    _out_unready = bool(self.cfg.get(CONF_OUTDOOR_TEMP) or self.cfg.get(CONF_WEATHER_ENTITY)) and outdoor_temp is None
+                    _soc_unready = bool(has_battery and soc_entity) and raw_soc is None
+                    _pv_unready = bool(has_pv and pv_entity) and self._get_float(pv_entity) is None
+                    _rm_unready = bool(ac_room_sensor) and frost_info.get(ac, {}).get("temp") is None
+                    if _out_unready or _soc_unready or _pv_unready or _rm_unready:
+                        continue
+
                 if not safety_bypass and not self._can_ac_change_state(ac, want_on, now, min_run_sec, min_off_sec):
                     continue
 
-                cur_st = self.hass.states.get(ac)
-                was_heating = cur_st is not None and cur_st.state == "heat"
+                was_heating = cur_st.state == "heat"
                 if want_on and not was_heating and turned_on_count > 0 and ac_stagger_sec > 0 and not self.dry_run:
                     await asyncio.sleep(ac_stagger_sec)
 
