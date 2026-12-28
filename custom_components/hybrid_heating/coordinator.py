@@ -21,6 +21,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import *
+from .analytics import HybridHeatingAnalyticsDB
 from .learning import ScheduleLearner
 from .schedule import ScheduleManager
 
@@ -227,6 +228,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._valve_wakeup_at: float = 0.0
         self._circuit_pump_meta: dict[str, dict[str, Any]] = {}
         self._room_temp_samples: dict[str, list[tuple[float, float]]] = {}
+        self.analytics = HybridHeatingAnalyticsDB(
+            hass,
+            entry_id,
+            retention_days=int(self.cfg.get(CONF_ANALYTICS_RETENTION_DAYS, DEFAULT_ANALYTICS_RETENTION_DAYS)),
+        )
 
     @property
     def dry_run(self) -> bool:
@@ -247,6 +253,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "params": p,
             "level": level,
         })
+        if key in (
+            "mode_changed",
+            "electric_power_source",
+            "electric_power_source_partial",
+            "buffer_depletion_latched",
+            "buffer_priming_stalled",
+            "buffer_viability_restored",
+            "source_fault_detected",
+            "source_faults_cleared",
+        ):
+            ev_tag = str(
+                p.get("source")
+                or p.get("mode")
+                or key
+            )
+            self.analytics.record_event(time.time(), key, ev_tag, dict(p))
 
     def clear_decision_log(self) -> None:
         self._decision_log.clear()
@@ -256,6 +278,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._started_at_mono = time.monotonic()
         await self.schedule.async_load()
         await self.learner.async_load()
+        await self.analytics.async_initialize()
         saved = await self._state_store.async_load()
         if isinstance(saved, dict):
             self.automation_enabled = bool(saved.get("automation_enabled", True))
@@ -435,6 +458,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 pass
             self._valve_wakeup_handle = None
             self._valve_wakeup_at = 0.0
+
+    async def async_close_analytics(self) -> None:
+        """Flushes pending analytics deltas and closes SQLite cleanly on unload."""
+        if hasattr(self, "analytics") and self.analytics is not None:
+            await self.analytics.async_close()
 
     def _setup_soc_listener(self) -> None:
         """Tracks real-time battery SOC dips so even a brief touch of <= soc_stop latches immediately."""
@@ -6615,6 +6643,30 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             _eco_idle_kw = 1.8 if _has_unvalved_loop else 0.8
         _buf_vol_l = max(0, int(self.cfg.get(CONF_BUFFER_VOLUME_LITERS, DEFAULT_BUFFER_VOLUME_LITERS) or 0))
         _buf_kwh_per_c = (_buf_vol_l * 0.0011628) if _buf_vol_l > 0 else 0.0
+
+        _an_eco_standby = bool(self._eco_state in ("eco_standby", "min_off_hold"))
+        if self.current_mode == MODE_FANCOIL and _an_eco_standby:
+            _an_tag = "pump_eco_standby"
+        elif electric_source_tag is not None:
+            _an_tag = electric_source_tag
+        else:
+            _an_tag = self.current_mode
+        _an_extras = getattr(self, "_last_extras", {})
+        self.analytics.record_tick(
+            ts_now,
+            _an_tag,
+            outdoor_temp=outdoor_temp,
+            buffer_temp=buffer_temp,
+            flow_temp=_an_extras.get("flow_temp"),
+            return_temp=return_temp,
+            hydronic_delta_t=_an_extras.get("hydronic_delta_t"),
+            hx_drop=_an_extras.get("heat_exchanger_drop"),
+            pump_running=pump_running,
+            eco_standby=_an_eco_standby and self.current_mode == MODE_FANCOIL,
+            idle_loss_kw=_eco_idle_kw,
+            active_elec_watts=active_elec_watts,
+            electric_pv_pct=electric_pv_pct,
+        )
 
         status = {
             "mode": self.current_mode,

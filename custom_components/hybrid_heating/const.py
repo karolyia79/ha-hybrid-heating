@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.2.3"
+VERSION = "2.3.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -150,6 +150,7 @@ CONF_PUMP_ECO_MIN_OFF_MIN = "pump_eco_min_off_min"
 CONF_PUMP_ECO_OVERRUN_MIN = "pump_eco_overrun_min"
 CONF_BUFFER_VOLUME_LITERS = "buffer_volume_liters"
 CONF_PUMP_ECO_IDLE_LOSS_KW = "pump_eco_idle_loss_kw"
+CONF_ANALYTICS_RETENTION_DAYS = "analytics_retention_days"
 CONF_KIDS_CONTROL_ENABLED = "kids_control_enabled"
 CONF_KIDS_MIN_TEMP = "kids_min_temp"
 CONF_KIDS_MAX_TEMP = "kids_max_temp"
@@ -207,6 +208,7 @@ DEFAULT_PUMP_ECO_MIN_OFF_MIN = 15
 DEFAULT_PUMP_ECO_OVERRUN_MIN = 2
 DEFAULT_BUFFER_VOLUME_LITERS = 500
 DEFAULT_PUMP_ECO_IDLE_LOSS_KW = 0.0
+DEFAULT_ANALYTICS_RETENTION_DAYS = 180
 DEFAULT_KIDS_CONTROL_ENABLED = False
 DEFAULT_KIDS_MIN_TEMP = 19.5
 DEFAULT_KIDS_MAX_TEMP = 23.0
@@ -554,6 +556,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.3.0",
+            "title_hu": "9. Elemzés fül + Helyi SQLite adatbázis + Adatbázis karbantartás & Egységes ZIP mentés",
+            "title_en": "9th Analytics Tab + Local SQLite Database + DB Maintenance & Unified ZIP Backup",
+            "changes_hu": [
+                "Önálló, helyi SQLite elemző adatbázis (WAL mód, háttérszálon futó executor írás, 5 perces kötegelt mentés flash-kíméléshez, 0 Recorder-terhelés és 0 beavatkozás az élő vezérlés/72ó ECO matekba).",
+                "Új „9. Elemzés” fül (a Működés és entitások után): 24 óra / 7 nap / 30 nap / Szezon időablakok, 4 KPI kártya, 100% lokális interaktív SVG grafikonok kapcsolható jelmagyarázattal (4 színű áramforrás-bontás, vizes puffer, Eco szünet, ΔT/HX és külső hőfok trendek), 72 órás Pump Eco modell-diagnosztika és SQLite eseménynapló.",
+                "Új „Adatbázis karbantartás” kategória a Beállításokban (a Biztonság & Mentés fölött): élő fájlméret/sor-diagnosztika, állítható megőrzési idő (analytics_retention_days), kézi tisztázás (Purge), tömörítés (VACUUM + WAL checkpoint), épségellenőrzés (PRAGMA integrity_check) és teljes nullázás.",
+                "Egységes ZIP mentés és opcionális visszaállítás: egyetlen .zip csomagban menti a config.json-t és az online sqlite3.backup() pillanatképpel készült analytics.db-t; visszaállításkor a régi .json és az új .zip is támogatott, az elemzési adatbázis visszatöltése külön opcionális jelölőnégyzettel, útvonal-szűréssel és integritás-ellenőrzéssel."
+            ],
+            "changes_en": [
+                "Standalone local SQLite analytics database (WAL mode, background executor I/O, 5-minute batched flushes for flash endurance, zero Recorder bloat, strictly isolated from live control & 72h ECO learning).",
+                "New 9th 'Analytics' tab (after How It Works & Entities): 24h / 7d / 30d / Season selector, 4 KPI cards, 100% local interactive SVG charts with toggleable legend series (4-color electric power sources, hydronic buffer, Eco standby, ΔT/HX & outdoor temp trends), 72h Pump Eco health panel, and SQLite source events feed.",
+                "New 'Database Maintenance' category in Settings (above Safety & Backup): live file/WAL size & row diagnostics, configurable retention policy (analytics_retention_days), manual Purge, Compact (VACUUM + WAL checkpoint), Integrity Check (PRAGMA integrity_check), and full Reset.",
+                "Unified ZIP Backup & Optional Restore: exports config.json plus a transactionally consistent sqlite3.backup() analytics.db snapshot in one .zip archive; restore wizard accepts both legacy .json and .zip files with path-traversal protection, integrity validation, and an optional checkbox to restore analytics history."
+            ]
+        },
         {
             "version": "2.2.3",
             "title_hu": "24 órás idővonal és döntésnapló: valós áramforrás szerinti bontás (100% PV / Részleges PV / Akku / Hálózat)",

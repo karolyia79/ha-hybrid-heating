@@ -66,7 +66,8 @@
     "devices": "Devices & Rooms",
     "help": "About & Entities",
     "settings": "Settings",
-    "learning": "Schedule Learner"
+    "learning": "Schedule Learner",
+    "analytics": "Analytics"
   },
   "reasons": {
     "sensor_fault": "A required temperature sensor is unavailable.",
@@ -407,9 +408,9 @@
     "doc_title": "📘 Download Complete User Manuals (GitHub)",
     "doc_desc": "The full installation, operation, and configuration manual is available on GitHub as two separate documents (English and Hungarian) — download or view either one directly below.",
     "doc_hu_title": "🇭🇺 Hungarian Manual (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 146 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
+    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 147 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
     "doc_en_title": "🇬🇧 English Manual (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English guide: all 146 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English guide: all 147 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Download from GitHub (.md)",
     "doc_open_gh": "Open on GitHub ↗",
     "doc_downloading": "Downloading from GitHub…",
@@ -648,7 +649,9 @@
     "source_fault_timeout_min": "Proof-of-heat / circulation fault timeout (min, 0 = disabled)",
     "source_min_dwell_min": "Minimum source dwell time after switching (min, anti-flap)",
     "buffer_volume_liters": "Buffer tank volume (liters)",
-    "pump_eco_idle_loss_kw": "Idle circulation loss for savings estimate (kW, 0 = auto)"
+    "pump_eco_idle_loss_kw": "Idle circulation loss for savings estimate (kW, 0 = auto)",
+    "analytics_retention_days": "Analytics data retention (days)",
+    "analytics_retention_days_help": "Automatically deletes hourly analytics records and source events older than this many days once per day. 0 = unlimited retention."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -768,8 +771,8 @@
   },
   "backup": {
     "card_title": "💾 Full Configuration Backup & Selective Restore",
-    "card_desc": "Export your entire system into a single portable JSON file (active subsystems, entities, all 122 parameters, Winter & Summer schedules, templates, special days, rooms, heating circuits, and learned Pump Eco / calibration tuning). Restore selectively with smart entity remapping after server failure or migration.",
-    "btn_export_full": "Export Full Config (JSON)",
+    "card_desc": "Export your entire system into a single portable ZIP package (config.json with all 147 parameters, schedules, rooms, and learned tuning + optional consistent SQLite analytics snapshot). Restore wizard supports both legacy .json files and new .zip archives.",
+    "btn_export_full": "Config Only (JSON)",
     "btn_import_full": "Restore Config from File…",
     "modal_title": "Restore Configuration from Backup File",
     "meta_summary": "File: {file} · Version: v{ver} · Exported: {date}",
@@ -825,7 +828,12 @@
     "field_circuit_ret": "Circuit return ({name})",
     "field_legacy_auto": "Legacy automation",
     "field_circuit_flow": "Circuit flow ({name})",
-    "field_iso_valve": "Emitter isolation valve ({name})"
+    "field_iso_valve": "Emitter isolation valve ({name})",
+    "btn_export_zip": "Full Backup (ZIP)",
+    "chk_include_analytics": "Include analytics database (analytics.db) in ZIP archive",
+    "opt_analytics_db": "Analytics history (local SQLite database)",
+    "opt_analytics_db_hint": "Restores the analytics history from the ZIP archive ({size}, {hourly} hourly rows, {events} events) after integrity verification.",
+    "opt_analytics_db_none": "This backup file does not include an analytics database (JSON config only)."
   },
   "scada": {
     "title": "Live Energy & Hydraulic Flow Diagram",
@@ -947,7 +955,65 @@
     "smart_thermal_title": "Self-Learning Room Physics — Optimal Start, Optimal Stop & Passive Solar Gain",
     "smart_forecast_title": "PV & Weather Forecast Energy Management (Pure kWh Savings)",
     "smart_wc_title": "Weather Compensation Heating Curve (A2W / Gas Boiler)",
-    "smart_presence_hint": "Assign and enable per-room presence sensors on the Devices & Rooms tab."
+    "smart_presence_hint": "Assign and enable per-room presence sensors on the Devices & Rooms tab.",
+    "cat_database": "Database Maintenance"
   },
-  "menu_aria": "Toggle Home Assistant sidebar"
+  "menu_aria": "Toggle Home Assistant sidebar",
+  "analytics": {
+    "title": "System Analytics & Historical Statistics",
+    "subtitle": "Powered by a standalone local SQLite database (WAL mode, zero HA Recorder bloat, isolated from live control).",
+    "range_24h": "24 Hours",
+    "range_7d": "7 Days",
+    "range_30d": "30 Days",
+    "range_season": "Season (180d)",
+    "kpi_eco_title": "Pump Eco Saved Heat",
+    "kpi_eco_sub": "{min} min pump paused (~{deg} °C buffer)",
+    "kpi_pv_title": "Free PV Share (Electric)",
+    "kpi_pv_sub": "PV: {pv} kWh · Battery: {batt} kWh · Grid: {grid} kWh",
+    "kpi_dt_title": "Average Hydronic ΔT (Pump Active)",
+    "kpi_dt_sub": "HX drop: {hx} °C · Outdoor avg: {out} °C",
+    "kpi_hours_title": "Active Heating Runtime",
+    "kpi_hours_sub": "Buffer: {fc} h · AC/A2W: {el} h · Eco standby: {eco} h",
+    "chart_modes_title": "Operating Modes & Real Electric Power Sources (Hours)",
+    "chart_toggle_hint": "Click legend pills to toggle series",
+    "chart_temps_title": "Temperature & ΔT Trends (°C)",
+    "chart_temps_sub": "ΔT and heat-exchanger drop averaged only while pump is circulating",
+    "series_delta_t": "Manifold ΔT (flow − return)",
+    "series_hx_drop": "Heat exchanger drop (buffer − flow)",
+    "series_outdoor": "Outdoor temperature",
+    "eco_health_title": "72h Pump Eco Adaptive Model Diagnostics",
+    "eco_samples": "{n} learned warm-up samples",
+    "eco_idle_loss": "Idle circulation loss factor",
+    "eco_saved_today_total": "Today / Total Eco Savings",
+    "events_title": "Source Switching & System Events (SQLite)",
+    "events_empty": "No recorded events in the selected period yet.",
+    "empty_hint": "Not enough hourly data collected in this window yet (flushed to SQLite every 5 minutes)."
+  },
+  "db_maint": {
+    "card_title": "Local SQLite Analytics Database Maintenance",
+    "card_desc": "Standalone WAL-mode SQLite file in .storage — zero impact on Home Assistant Recorder or live heating control.",
+    "btn_refresh": "Refresh Stats",
+    "stat_size": "Database Size",
+    "stat_hourly_rows": "Hourly Rows",
+    "stat_events_sub": "{n} stored events",
+    "stat_span": "Stored Range",
+    "stat_health": "Health & Schema",
+    "integrity_ok": "Healthy (OK)",
+    "integrity_fail": "Error Detected!",
+    "integrity_unchecked": "Not checked yet",
+    "purge_label": "Delete older than (days):",
+    "btn_purge": "Purge",
+    "btn_vacuum": "Compact (VACUUM)",
+    "btn_check": "Integrity Check",
+    "btn_reset": "Full Reset",
+    "retention_title": "Automatic Data Retention",
+    "confirm_purge": "Delete all analytics records and events older than {days} days?",
+    "confirm_reset": "Delete ALL historical analytics data from the SQLite database? Heating configuration and 72h ECO learning remain untouched.",
+    "toast_purged": "Purge complete (>{days}d): {hourly} hourly rows & {events} events removed.",
+    "toast_vacuumed": "Compact complete: {before} → {after}.",
+    "toast_integrity_ok": "SQLite integrity check passed (PRAGMA integrity_check = ok).",
+    "toast_integrity_fail": "SQLite integrity failure: {msg}",
+    "toast_reset": "Analytics database has been reset and compacted.",
+    "err_action": "Database maintenance error: {err}"
+  }
 }

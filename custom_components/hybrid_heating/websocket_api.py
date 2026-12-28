@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import re
 
@@ -9,6 +10,11 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
+from .analytics import (
+    build_backup_zip_bytes,
+    extract_analytics_from_zip_bytes,
+    inspect_backup_zip_bytes,
+)
 from .const import *
 from .coordinator import HybridHeatingCoordinator
 
@@ -32,7 +38,10 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_save_schedule)
     websocket_api.async_register_command(hass, ws_save_config)
     websocket_api.async_register_command(hass, ws_export_backup)
+    websocket_api.async_register_command(hass, ws_inspect_backup_zip)
     websocket_api.async_register_command(hass, ws_restore_backup)
+    websocket_api.async_register_command(hass, ws_analytics_query)
+    websocket_api.async_register_command(hass, ws_analytics_maintenance)
     websocket_api.async_register_command(hass, ws_action)
     domain_data["ws_registered"] = True
 
@@ -121,6 +130,7 @@ def _build_config_defaults() -> dict:
         CONF_PUMP_ECO_OVERRUN_MIN: DEFAULT_PUMP_ECO_OVERRUN_MIN,
         CONF_BUFFER_VOLUME_LITERS: DEFAULT_BUFFER_VOLUME_LITERS,
         CONF_PUMP_ECO_IDLE_LOSS_KW: DEFAULT_PUMP_ECO_IDLE_LOSS_KW,
+        CONF_ANALYTICS_RETENTION_DAYS: DEFAULT_ANALYTICS_RETENTION_DAYS,
         CONF_PUMP_COLD_START_MARGIN: DEFAULT_PUMP_COLD_START_MARGIN,
         CONF_SOURCE_FAULT_TIMEOUT_MIN: DEFAULT_SOURCE_FAULT_TIMEOUT_MIN,
         CONF_SOURCE_MIN_DWELL_MIN: DEFAULT_SOURCE_MIN_DWELL_MIN,
@@ -437,6 +447,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_OPTIMAL_STOP_MAX_LEAD_MIN: (5, 120),
         CONF_SOURCE_FAULT_TIMEOUT_MIN: (0, 45),
         CONF_SOURCE_MIN_DWELL_MIN: (0, 60),
+        CONF_ANALYTICS_RETENTION_DAYS: (0, 3650),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -641,10 +652,12 @@ def _collect_backup_entity_labels(hass: HomeAssistant, cfg: dict, sched: dict, r
 @websocket_api.websocket_command({
     vol.Required("type"): "hybrid_heating/export_backup",
     vol.Optional("entry_id"): str,
+    vol.Optional("format", default="json"): vol.In(["json", "zip"]),
+    vol.Optional("include_analytics", default=True): bool,
 })
-@callback
-def ws_export_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Exports a complete, portable configuration + schedule + runtime backup."""
+@websocket_api.async_response
+async def ws_export_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Exports a complete, portable configuration backup as JSON or unified ZIP (+ analytics.db snapshot)."""
     coord = _get_coordinator(hass, msg.get("entry_id"))
     if coord is None:
         connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
@@ -657,17 +670,71 @@ def ws_export_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     runtime_out = coord.export_runtime_backup()
     labels = _collect_backup_entity_labels(hass, cfg_out, sched_out, runtime_out)
 
+    now_dt = dt_util.now()
     backup = {
         "format": "hybrid_heating_full_backup",
         "schema_version": 1,
         "app_version": VERSION,
-        "exported_at": dt_util.now().isoformat(),
+        "exported_at": now_dt.isoformat(),
         "config": cfg_out,
         "schedule": sched_out,
         "runtime": runtime_out,
         "entity_labels": labels,
     }
+
+    if msg.get("format") == "zip":
+        include_analytics = bool(msg.get("include_analytics", True))
+        db_bytes: bytes | None = None
+        if include_analytics and hasattr(coord, "analytics") and coord.analytics is not None:
+            try:
+                db_bytes = await coord.analytics.async_export_snapshot_bytes()
+            except Exception as err:
+                connection.send_error(msg["id"], "analytics_backup_failed", str(err))
+                return
+        zip_bytes = build_backup_zip_bytes(backup, db_bytes)
+        today_str = now_dt.strftime("%Y-%m-%d")
+        connection.send_result(msg["id"], {
+            "format": "zip",
+            "filename": f"hybrid-heating-backup-v{VERSION}-{today_str}.zip",
+            "zip_base64": base64.b64encode(zip_bytes).decode("ascii"),
+            "has_analytics": db_bytes is not None,
+            "analytics_bytes": len(db_bytes) if db_bytes is not None else 0,
+            "zip_bytes": len(zip_bytes),
+        })
+        return
+
     connection.send_result(msg["id"], {"backup": backup})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/inspect_backup_zip",
+    vol.Optional("entry_id"): str,
+    vol.Required("zip_base64"): str,
+})
+@websocket_api.async_response
+async def ws_inspect_backup_zip(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Securely inspects an uploaded ZIP backup (config.json + optional validated analytics.db)."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    try:
+        zip_bytes = base64.b64decode(msg["zip_base64"], validate=True)
+    except Exception as err:
+        connection.send_error(msg["id"], "invalid_zip", f"Invalid base64 payload: {err}")
+        return
+
+    try:
+        executor = getattr(hass, "async_add_executor_job", None)
+        if callable(executor):
+            info = await executor(inspect_backup_zip_bytes, zip_bytes)
+        else:
+            info = inspect_backup_zip_bytes(zip_bytes)
+    except Exception as err:
+        connection.send_error(msg["id"], "invalid_zip", str(err))
+        return
+
+    connection.send_result(msg["id"], info)
 
 
 @websocket_api.websocket_command({
@@ -677,6 +744,7 @@ def ws_export_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     vol.Required("options"): dict,
     vol.Optional("device_mapping"): dict,
     vol.Optional("entity_mapping"): dict,
+    vol.Optional("analytics_zip_base64"): str,
 })
 @websocket_api.async_response
 async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -700,6 +768,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     restore_device_settings = bool(opts.get("restore_device_settings", False))
     restore_rooms_circuits = bool(opts.get("restore_rooms_circuits", False))
     restore_runtime_tuning = bool(opts.get("restore_runtime_tuning", False))
+    restore_analytics_db = bool(opts.get("restore_analytics_db", False))
 
     raw_dmap = msg.get("device_mapping") if isinstance(msg.get("device_mapping"), dict) else {}
     device_mapping: dict[str, str] = {str(k).strip(): str(v or "").strip() for k, v in raw_dmap.items() if str(k).strip()}
@@ -944,6 +1013,26 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
         await coord.async_restore_runtime_backup(backup_runtime, device_mapping=device_mapping)
         restored_sections.append("runtime_tuning")
 
+    # 3b) Optionally restore analytics SQLite database from ZIP package
+    analytics_restored_info = None
+    if restore_analytics_db and msg.get("analytics_zip_base64") and hasattr(coord, "analytics") and coord.analytics is not None:
+        try:
+            zip_bytes = base64.b64decode(msg["analytics_zip_base64"], validate=True)
+            executor = getattr(hass, "async_add_executor_job", None)
+            if callable(executor):
+                db_bytes = await executor(extract_analytics_from_zip_bytes, zip_bytes)
+            else:
+                db_bytes = extract_analytics_from_zip_bytes(zip_bytes)
+            if not db_bytes:
+                connection.send_error(msg["id"], "invalid_analytics_db", "ZIP archive does not contain analytics.db")
+                return
+            an_res = await coord.analytics.async_restore_from_bytes(db_bytes)
+            analytics_restored_info = an_res.get("restored_info")
+            restored_sections.append("analytics_db")
+        except Exception as err:
+            connection.send_error(msg["id"], "invalid_analytics_db", f"Analytics DB restore failed: {err}")
+            return
+
     # 4) Persist ConfigEntry options (triggers HA async reload) or refresh coordinator
     reloaded = False
     if config_changed:
@@ -960,6 +1049,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     connection.send_result(msg["id"], {
         "ok": True,
         "restored_sections": restored_sections,
+        "analytics_restored_info": analytics_restored_info,
         "remapped_devices": remapped_devices,
         "remapped_entities": remapped_entities,
         "reloaded": reloaded,
@@ -1259,3 +1349,64 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         "active_season": coord.schedule.active_season,
         **extra,
     })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/analytics_query",
+    vol.Optional("entry_id"): str,
+    vol.Optional("range", default="24h"): vol.In(["24h", "7d", "30d", "season"]),
+})
+@websocket_api.async_response
+async def ws_analytics_query(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Queries aggregated hourly/daily/weekly metrics and recent source events from the local SQLite analytics DB."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    try:
+        buf_vol = int(coord.cfg.get(CONF_BUFFER_VOLUME_LITERS, DEFAULT_BUFFER_VOLUME_LITERS) or 500)
+        data = await coord.analytics.async_query(
+            msg.get("range", "24h"),
+            buffer_volume_liters=buf_vol,
+        )
+        connection.send_result(msg["id"], data)
+    except Exception as err:
+        connection.send_error(msg["id"], "analytics_query_failed", str(err))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/analytics_maintenance",
+    vol.Optional("entry_id"): str,
+    vol.Required("action"): vol.In(["stats", "purge", "vacuum", "integrity_check", "reset"]),
+    vol.Optional("older_than_days"): vol.Coerce(int),
+})
+@websocket_api.async_response
+async def ws_analytics_maintenance(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Executes maintenance operations on the standalone local SQLite analytics DB."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    act = msg["action"]
+    try:
+        if act == "stats":
+            res = {"ok": True, "stats": await coord.analytics.async_get_stats()}
+        elif act == "purge":
+            days = int(
+                msg.get("older_than_days")
+                or coord.cfg.get(CONF_ANALYTICS_RETENTION_DAYS, DEFAULT_ANALYTICS_RETENTION_DAYS)
+                or 90
+            )
+            res = await coord.analytics.async_purge(max(1, days))
+        elif act == "vacuum":
+            res = await coord.analytics.async_vacuum()
+        elif act == "integrity_check":
+            res = await coord.analytics.async_integrity_check()
+        elif act == "reset":
+            res = await coord.analytics.async_reset()
+        else:
+            connection.send_error(msg["id"], "invalid_action", f"Unknown action: {act}")
+            return
+        connection.send_result(msg["id"], res)
+    except Exception as err:
+        connection.send_error(msg["id"], "analytics_maintenance_failed", str(err))

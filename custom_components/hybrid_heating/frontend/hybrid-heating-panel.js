@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.2.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.3.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -38,6 +38,15 @@ class HybridHeatingPanel extends HTMLElement {
     this._showRestoreModal = false;
     this._restoreState = null;
     this._restoringBackup = false;
+    this._backupIncludeAnalytics = true;
+    this._analyticsRange = "24h";
+    this._analyticsData = null;
+    this._analyticsLoading = false;
+    this._analyticsError = "";
+    this._analyticsHiddenSeries = {};
+    this._analyticsDbStats = null;
+    this._analyticsDbBusy = "";
+    this._analyticsPurgeDays = 90;
     this._narrow = false;
     this._liveViewMode = "scada";
     this._liveDetailsOpen = false;
@@ -139,7 +148,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.2.3";
+    return this._data?.version || this._panel?.config?.version || "2.3.0";
   }
 
   _hasActiveInputFocus() {
@@ -1106,6 +1115,21 @@ class HybridHeatingPanel extends HTMLElement {
         .tl-seg:hover { opacity: .82; }
         .tl-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 11.5px; opacity: .88; }
         .tl-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+        .an-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .an-kpi { background: var(--card-background-color, #1e1e1e); border: 1px solid var(--divider-color, #2f3542); border-radius: 12px; padding: 14px 16px; position: relative; overflow: hidden; }
+        .an-kpi-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+        .an-kpi-lbl { font-size: 11.5px; opacity: .72; text-transform: uppercase; letter-spacing: .4px; }
+        .an-kpi-val { font-size: 24px; font-weight: 800; margin: 4px 0 2px; line-height: 1.15; }
+        .an-kpi-sub { font-size: 12px; opacity: .78; }
+        .an-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .an-leg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; font-size: 11.5px; cursor: pointer; border: 1px solid var(--divider-color, #334155); background: rgba(148,163,184,0.08); color: inherit; transition: opacity .15s; }
+        .an-leg-btn.off { opacity: .38; text-decoration: line-through; }
+        .an-svg-wrap { width: 100%; overflow-x: auto; }
+        .an-svg-wrap svg { width: 100%; height: auto; display: block; }
+        .db-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+        .db-stat-box { background: rgba(148,163,184,0.07); border: 1px solid var(--divider-color, #334155); border-radius: 10px; padding: 10px 12px; }
+        .db-stat-box .k { font-size: 11px; opacity: .72; }
+        .db-stat-box .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
 
         .drawer-bg {
           position: fixed; inset: 0; z-index: 140; background: rgba(0,0,0,0.48);
@@ -1217,6 +1241,7 @@ class HybridHeatingPanel extends HTMLElement {
         <button class="tab ${this._tab === "devices" ? "active" : ""}" data-tab="devices">${esc(this.t("tabs.devices"))}${(sched && this._collectConfigWarnings(sched).length) ? ` <span class="badge badge-warn" style="margin-left:4px;padding:1px 6px;font-size:11px">⚠ ${this._collectConfigWarnings(sched).length}</span>` : ""}</button>
         <button class="tab ${this._tab === "settings" ? "active" : ""}" data-tab="settings">${esc(this.t("tabs.settings"))}</button>
         <button class="tab ${this._tab === "help" ? "active" : ""}" data-tab="help">${esc(this.t("tabs.help"))}</button>
+        <button class="tab ${this._tab === "analytics" ? "active" : ""}" data-tab="analytics">📊 ${esc(this.t("tabs.analytics"))}</button>
       </div>
 
       <div class="container">
@@ -1229,6 +1254,7 @@ class HybridHeatingPanel extends HTMLElement {
         ${sched && this._tab === "devices" ? this._renderDevices(sched) : ""}
         ${this._configDraft && this._tab === "settings" ? this._renderSettings(this._configDraft) : ""}
         ${sched && this._tab === "help" ? this._renderHelp(status) : ""}
+        ${sched && this._tab === "analytics" ? this._renderAnalytics(status) : ""}
 
         <div class="save-bar" id="save-bar-schedule" style="display:${(this._dirty && this._tab !== "settings") ? "flex" : "none"}">
           <span>${esc(this.t("save_bar.unsaved"))}</span>
@@ -1274,19 +1300,149 @@ class HybridHeatingPanel extends HTMLElement {
     return name && name !== entityId ? `${name} (${entityId})` : entityId;
   }
 
-  async _exportFullBackup() {
+  _bytesToBase64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return window.btoa(bin);
+  }
+
+  _base64ToBytes(b64) {
+    const bin = window.atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  _fmtBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  _fmtEpochDate(ts) {
+    if (!ts) return "—";
+    try {
+      const d = new Date(Number(ts) * 1000);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    } catch (_e) {
+      return "—";
+    }
+  }
+
+  async _loadAnalytics(force = false) {
     if (!this._hass) return;
+    if (this._analyticsLoading && !force) return;
+    this._analyticsLoading = true;
+    this._analyticsError = "";
+    this._render();
     try {
       const entryId = this._panel?.config?.entry_id;
       const res = await this._hass.callWS({
-        type: "hybrid_heating/export_backup",
+        type: "hybrid_heating/analytics_query",
+        range: this._analyticsRange || "24h",
         ...(entryId ? { entry_id: entryId } : {}),
       });
-      const backup = res?.backup;
-      if (!backup) throw new Error("Empty backup payload");
-      const today = new Date().toISOString().slice(0, 10);
-      const fileName = `hybrid-heating-full-backup-v${this._versionTag()}-${today}.json`;
-      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      this._analyticsData = res || null;
+      if (res?.stats) this._analyticsDbStats = res.stats;
+    } catch (err) {
+      this._analyticsError = err?.message || String(err);
+    } finally {
+      this._analyticsLoading = false;
+      this._render();
+    }
+  }
+
+  async _loadAnalyticsStats() {
+    if (!this._hass) return;
+    this._analyticsDbBusy = "stats";
+    this._render();
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/analytics_maintenance",
+        action: "stats",
+        ...(entryId ? { entry_id: entryId } : {}),
+      });
+      if (res?.stats) this._analyticsDbStats = res.stats;
+    } catch (err) {
+      this._showToast(this.t("db_maint.err_action", { err: err?.message || String(err) }));
+    } finally {
+      this._analyticsDbBusy = "";
+      this._render();
+    }
+  }
+
+  async _runAnalyticsMaint(action, extra = {}) {
+    if (!this._hass) return;
+    this._analyticsDbBusy = action;
+    this._render();
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/analytics_maintenance",
+        action,
+        ...extra,
+        ...(entryId ? { entry_id: entryId } : {}),
+      });
+      if (res?.stats) this._analyticsDbStats = res.stats;
+      if (action === "purge") {
+        this._showToast(this.t("db_maint.toast_purged", {
+          days: res?.older_than_days ?? extra.older_than_days ?? 90,
+          hourly: res?.deleted_hourly ?? 0,
+          events: res?.deleted_events ?? 0,
+        }));
+      } else if (action === "vacuum") {
+        this._showToast(this.t("db_maint.toast_vacuumed", {
+          before: this._fmtBytes(res?.before_bytes || 0),
+          after: this._fmtBytes(res?.after_bytes || 0),
+        }));
+      } else if (action === "integrity_check") {
+        this._showToast(res?.ok
+          ? this.t("db_maint.toast_integrity_ok")
+          : this.t("db_maint.toast_integrity_fail", { msg: res?.message || "error" }));
+      } else if (action === "reset") {
+        this._analyticsData = null;
+        this._showToast(this.t("db_maint.toast_reset"));
+      }
+      if (this._analyticsData) {
+        this._analyticsData = { ...this._analyticsData, stats: res?.stats || this._analyticsData.stats };
+      }
+    } catch (err) {
+      this._showToast(this.t("db_maint.err_action", { err: err?.message || String(err) }));
+    } finally {
+      this._analyticsDbBusy = "";
+      this._render();
+    }
+  }
+
+  async _exportFullBackup(format = "zip") {
+    if (!this._hass) return;
+    try {
+      const entryId = this._panel?.config?.entry_id;
+      const isZip = format === "zip";
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/export_backup",
+        format: isZip ? "zip" : "json",
+        include_analytics: isZip ? Boolean(this._backupIncludeAnalytics) : false,
+        ...(entryId ? { entry_id: entryId } : {}),
+      });
+      let blob;
+      let fileName;
+      if (isZip && res?.zip_base64) {
+        const bytes = this._base64ToBytes(res.zip_base64);
+        blob = new Blob([bytes], { type: "application/zip" });
+        fileName = res.filename || `hybrid-heating-backup-v${this._versionTag()}-${new Date().toISOString().slice(0, 10)}.zip`;
+      } else {
+        const backup = res?.backup;
+        if (!backup) throw new Error("Empty backup payload");
+        const today = new Date().toISOString().slice(0, 10);
+        fileName = `hybrid-heating-full-backup-v${this._versionTag()}-${today}.json`;
+        blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -1302,8 +1458,30 @@ class HybridHeatingPanel extends HTMLElement {
   async _openFullBackupFile(file) {
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      const isZip = file.name.toLowerCase().endsWith(".zip") || (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b);
+      let parsed = null;
+      let hasAnalyticsDb = false;
+      let analyticsInfo = null;
+      let analyticsZipBase64 = null;
+
+      if (isZip) {
+        const entryId = this._panel?.config?.entry_id;
+        const b64 = this._bytesToBase64(bytes);
+        const inspected = await this._hass.callWS({
+          type: "hybrid_heating/inspect_backup_zip",
+          zip_base64: b64,
+          ...(entryId ? { entry_id: entryId } : {}),
+        });
+        parsed = inspected?.backup;
+        hasAnalyticsDb = Boolean(inspected?.has_analytics);
+        analyticsInfo = inspected?.analytics_info || null;
+        if (hasAnalyticsDb) analyticsZipBase64 = b64;
+      } else {
+        const text = new TextDecoder("utf-8").decode(bytes);
+        parsed = JSON.parse(text);
+      }
       if (!parsed || typeof parsed !== "object") throw new Error("Not a JSON object");
 
       const hasConfig = Boolean(parsed.config && typeof parsed.config === "object");
@@ -1410,6 +1588,9 @@ class HybridHeatingPanel extends HTMLElement {
           templates: templatesCount,
           specials: specialsCount,
         },
+        hasAnalyticsDb,
+        analyticsInfo,
+        analyticsZipBase64,
         options: {
           restore_parameters: hasConfig,
           restore_subsystems: hasConfig,
@@ -1418,6 +1599,7 @@ class HybridHeatingPanel extends HTMLElement {
           restore_device_settings: hasSchedule,
           restore_rooms_circuits: hasSchedule && (roomsCount > 0 || circuitsCount > 0),
           restore_runtime_tuning: hasRuntime,
+          restore_analytics_db: hasAnalyticsDb,
         },
         deviceMapping,
         entityMapping,
@@ -1555,6 +1737,7 @@ class HybridHeatingPanel extends HTMLElement {
         options: rs.options,
         device_mapping: rs.deviceMapping,
         entity_mapping: rs.entityMapping,
+        ...(rs.options.restore_analytics_db && rs.analyticsZipBase64 ? { analytics_zip_base64: rs.analyticsZipBase64 } : {}),
       });
       this._showRestoreModal = false;
       this._restoreState = null;
@@ -1644,6 +1827,18 @@ class HybridHeatingPanel extends HTMLElement {
               samples: ecoInfo.learned_samples ?? 0,
               k: ecoInfo.k_factor ?? "—",
             })
+          )}
+          ${optRow(
+            "restore_analytics_db",
+            Boolean(rs.hasAnalyticsDb),
+            this.t("backup.opt_analytics_db"),
+            rs.hasAnalyticsDb
+              ? this.t("backup.opt_analytics_db_hint", {
+                  size: this._fmtBytes(rs.analyticsInfo?.size_bytes || 0),
+                  hourly: rs.analyticsInfo?.hourly_rows ?? 0,
+                  events: rs.analyticsInfo?.event_rows ?? 0,
+                })
+              : this.t("backup.opt_analytics_db_none")
           )}
 
           ${needDeviceMapping ? `
@@ -4223,6 +4418,7 @@ class HybridHeatingPanel extends HTMLElement {
       { id: "solar", icon: "☀️", title: this.t("settings_v2.cat_solar"), visible: hasPv || hasBattery },
       { id: "comfort", icon: "🏠", title: this.t("settings_v2.cat_comfort"), visible: true },
       { id: "smart", icon: "🧠", title: this.t("settings_v2.cat_smart"), visible: true },
+      { id: "database", icon: "🗄️", title: this.t("settings_v2.cat_database"), visible: true },
       { id: "backup", icon: "💾", title: this.t("settings_v2.cat_backup"), visible: true },
     ].filter((x) => x.visible);
 
@@ -4470,6 +4666,61 @@ class HybridHeatingPanel extends HTMLElement {
           ${b3 ? `<div class="card"><h3 style="margin:0 0 8px 0">📈 ${esc(this.t("settings_v2.smart_wc_title"))}</h3>${b3}</div>` : ""}`;
       }
 
+      if (catId === "database") {
+        const retItems = [fNum("analytics_retention_days", 180, 0, 3650, 1)];
+        const retBody = renderGroup("database_ret", retItems);
+        const st = this._analyticsDbStats;
+        const busy = Boolean(this._analyticsDbBusy);
+        const intLabel = st
+          ? (st.integrity_ok === true
+              ? `✅ ${this.t("db_maint.integrity_ok")}`
+              : (st.integrity_ok === false ? `⚠ ${this.t("db_maint.integrity_fail")}` : this.t("db_maint.integrity_unchecked")))
+          : "—";
+        const maintCard = (!q && !modOnly) ? `
+          <div class="card">
+            <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+              <div>
+                <h3 style="margin:0 0 4px 0">🗄️ ${esc(this.t("db_maint.card_title"))}</h3>
+                <p style="font-size:12.5px;opacity:.82;margin:0">${esc(this.t("db_maint.card_desc"))}</p>
+              </div>
+              <button type="button" class="btn btn-sm" id="btn-db-refresh" ${busy ? "disabled" : ""}>🔄 ${esc(this.t("db_maint.btn_refresh"))}</button>
+            </div>
+            <div class="db-stat-grid">
+              <div class="db-stat-box">
+                <div class="k">${esc(this.t("db_maint.stat_size"))}</div>
+                <div class="v">${st ? esc(this._fmtBytes(st.total_size_bytes)) : "…"}</div>
+                <div class="k" style="margin-top:2px">${st ? `DB ${esc(this._fmtBytes(st.size_bytes))} + WAL ${esc(this._fmtBytes(st.wal_size_bytes))}` : ""}</div>
+              </div>
+              <div class="db-stat-box">
+                <div class="k">${esc(this.t("db_maint.stat_hourly_rows"))}</div>
+                <div class="v">${st ? esc(st.hourly_rows) : "…"}</div>
+                <div class="k" style="margin-top:2px">${st ? esc(this.t("db_maint.stat_events_sub", { n: st.event_rows })) : ""}</div>
+              </div>
+              <div class="db-stat-box">
+                <div class="k">${esc(this.t("db_maint.stat_span"))}</div>
+                <div class="v" style="font-size:12.5px">${st ? esc(this._fmtEpochDate(st.oldest_ts)) : "…"}</div>
+                <div class="k" style="margin-top:2px">→ ${st ? esc(this._fmtEpochDate(st.newest_ts)) : "—"}</div>
+              </div>
+              <div class="db-stat-box">
+                <div class="k">${esc(this.t("db_maint.stat_health"))}</div>
+                <div class="v" style="font-size:13px">${esc(intLabel)}</div>
+                <div class="k" style="margin-top:2px">Schema v${st?.schema_version ?? 1} · WAL</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px solid var(--divider-color,#2f3542)">
+              <div class="row" style="gap:6px;align-items:center">
+                <label style="font-size:12px;opacity:.85" for="inp-db-purge-days">${esc(this.t("db_maint.purge_label"))}</label>
+                <input type="number" id="inp-db-purge-days" min="1" max="3650" step="1" value="${esc(this._analyticsPurgeDays)}" style="width:74px;padding:5px 7px">
+                <button type="button" class="btn" id="btn-db-purge" ${busy ? "disabled" : ""}>🧹 ${esc(this.t("db_maint.btn_purge"))}</button>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-db-vacuum" ${busy ? "disabled" : ""}>📦 ${esc(this.t("db_maint.btn_vacuum"))}</button>
+              <button type="button" class="btn" id="btn-db-check" ${busy ? "disabled" : ""}>🔍 ${esc(this.t("db_maint.btn_check"))}</button>
+              <button type="button" class="btn btn-danger" id="btn-db-reset" style="margin-left:auto" ${busy ? "disabled" : ""}>🗑 ${esc(this.t("db_maint.btn_reset"))}</button>
+            </div>
+          </div>` : "";
+        return `${maintCard}${retBody ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">⏳ ${esc(this.t("db_maint.retention_title"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="database">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${retBody}</div>` : ""}`;
+      }
+
       if (catId === "backup") {
         const pauseOpts = ["pause_only", "restore_snapshot", "all_off"]
           .map((m) => `<option value="${m}" ${(c.pause_behavior || "pause_only") === m ? "selected" : ""}>${esc(this.t(`settings.pause_behavior_${m}`))}</option>`).join("");
@@ -4483,15 +4734,20 @@ class HybridHeatingPanel extends HTMLElement {
         const body = renderGroup("backup_sys", items, legMulti ? legMulti.html : "");
         const backupCard = (!q && !modOnly) ? `
           <div class="card">
-            <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-              <div style="flex:1;min-width:240px">
+            <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+              <div style="flex:1;min-width:260px">
                 <h3 style="margin:0 0 6px 0">${esc(this.t("backup.card_title"))}</h3>
-                <p style="font-size:12.5px;opacity:.85;margin:0">${esc(this.t("backup.card_desc"))}</p>
+                <p style="font-size:12.5px;opacity:.85;margin:0 0 10px 0">${esc(this.t("backup.card_desc"))}</p>
+                <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+                  <input type="checkbox" id="chk-backup-include-analytics" ${this._backupIncludeAnalytics ? "checked" : ""}>
+                  <span>${esc(this.t("backup.chk_include_analytics"))}</span>
+                </label>
               </div>
-              <div class="row" style="gap:8px;flex-wrap:wrap">
-                <button type="button" class="btn btn-primary" id="btn-export-full-backup">⬇ ${esc(this.t("backup.btn_export_full"))}</button>
+              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn btn-primary" id="btn-export-full-backup-zip">⬇ ${esc(this.t("backup.btn_export_zip"))}</button>
+                <button type="button" class="btn" id="btn-export-full-backup">⬇ ${esc(this.t("backup.btn_export_full"))}</button>
                 <button type="button" class="btn btn-ok" id="btn-import-full-backup">⬆ ${esc(this.t("backup.btn_import_full"))}</button>
-                <input type="file" id="inp-import-full-backup" accept=".json,application/json" hidden>
+                <input type="file" id="inp-import-full-backup" accept=".zip,.json,application/zip,application/json" hidden>
               </div>
             </div>
           </div>` : "";
@@ -4557,6 +4813,253 @@ class HybridHeatingPanel extends HTMLElement {
       this._docDownloading = "";
       this._render();
     }
+  }
+
+  _renderAnalyticsSvgBars(buckets, seriesDefs) {
+    const visible = seriesDefs.filter((s) => !this._analyticsHiddenSeries[s.key]);
+    const W = 760, H = 225, padL = 42, padR = 14, padT = 16, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const totals = buckets.map((b) => visible.reduce((acc, s) => acc + Math.max(0, Number(b[s.key] || 0)), 0));
+    const maxVal = Math.max(0.5, ...totals);
+    const n = Math.max(1, buckets.length);
+    const step = plotW / n;
+    const barW = Math.max(4, Math.min(34, step * 0.68));
+    const gridLines = [0, 0.25, 0.5, 0.75, 1].map((frac) => {
+      const y = padT + plotH * (1 - frac);
+      const val = (maxVal * frac).toFixed(maxVal >= 5 ? 0 : 1);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3,3"/>
+        <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${val}h</text>`;
+    }).join("");
+
+    const labelStep = n > 18 ? 3 : (n > 10 ? 2 : 1);
+    const bars = buckets.map((b, idx) => {
+      const cx = padL + idx * step + step / 2;
+      const x = cx - barW / 2;
+      let yCursor = padT + plotH;
+      const parts = [];
+      const tipLines = [`${b.full_label}`];
+      visible.forEach((s) => {
+        const v = Math.max(0, Number(b[s.key] || 0));
+        if (v <= 0) return;
+        const h = (v / maxVal) * plotH;
+        yCursor -= h;
+        parts.push(`<rect x="${x.toFixed(1)}" y="${yCursor.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="2" fill="${s.color}"/>`);
+        tipLines.push(`${s.label}: ${v.toFixed(2)} h`);
+      });
+      if (b.eco_saved_kwh > 0) tipLines.push(`Eco: ${b.eco_saved_kwh} kWh (${b.eco_saved_min} min)`);
+      const showLbl = idx % labelStep === 0 || idx === n - 1;
+      return `<g>
+        <title>${esc(tipLines.join("\n"))}</title>
+        ${parts.join("")}
+        ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="10">${esc(b.label)}</text>` : ""}
+      </g>`;
+    }).join("");
+
+    return `<div class="an-svg-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${gridLines}${bars}</svg></div>`;
+  }
+
+  _renderAnalyticsSvgLines(buckets, lineDefs) {
+    const visible = lineDefs.filter((s) => !this._analyticsHiddenSeries[s.key]);
+    const W = 760, H = 215, padL = 44, padR = 16, padT = 16, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const allVals = [];
+    buckets.forEach((b) => visible.forEach((s) => {
+      if (b[s.key] !== null && b[s.key] !== undefined) allVals.push(Number(b[s.key]));
+    }));
+    const minV = allVals.length ? Math.floor(Math.min(...allVals, 0) - 1) : -5;
+    const maxV = allVals.length ? Math.ceil(Math.max(...allVals, 10) + 1) : 25;
+    const span = Math.max(2, maxV - minV);
+    const n = Math.max(1, buckets.length);
+    const xFor = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    const yFor = (v) => padT + plotH * (1 - (v - minV) / span);
+
+    const gridLines = [0, 0.25, 0.5, 0.75, 1].map((frac) => {
+      const val = minV + span * frac;
+      const y = yFor(val);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3,3"/>
+        <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${val.toFixed(0)}°C</text>`;
+    }).join("");
+
+    const zeroLine = (minV < 0 && maxV > 0)
+      ? `<line x1="${padL}" y1="${yFor(0).toFixed(1)}" x2="${W - padR}" y2="${yFor(0).toFixed(1)}" stroke="rgba(148,163,184,0.4)" stroke-width="1"/>`
+      : "";
+
+    const paths = visible.map((s) => {
+      let d = "";
+      const dots = [];
+      buckets.forEach((b, idx) => {
+        const v = b[s.key];
+        if (v === null || v === undefined) return;
+        const x = xFor(idx);
+        const y = yFor(Number(v));
+        d += (d ? " L " : "M ") + `${x.toFixed(1)} ${y.toFixed(1)}`;
+        dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${s.color}"><title>${esc(`${b.full_label} — ${s.label}: ${v} °C`)}</title></circle>`);
+      });
+      return `${d ? `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}/>` : ""}${dots.join("")}`;
+    }).join("");
+
+    const labelStep = n > 18 ? 3 : (n > 10 ? 2 : 1);
+    const xLabels = buckets.map((b, idx) => (
+      (idx % labelStep === 0 || idx === n - 1)
+        ? `<text x="${xFor(idx).toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="10">${esc(b.label)}</text>`
+        : ""
+    )).join("");
+
+    return `<div class="an-svg-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${gridLines}${zeroLine}${paths}${xLabels}</svg></div>`;
+  }
+
+  _renderAnalytics(status) {
+    if (!this._analyticsData && !this._analyticsLoading && !this._analyticsError) {
+      window.setTimeout(() => this._loadAnalytics(), 0);
+    }
+    const ad = this._analyticsData;
+    const kpi = ad?.kpi || {};
+    const buckets = ad?.buckets || [];
+    const events = ad?.recent_events || [];
+    const eco = status?.pump_eco || {};
+
+    const rangeOpts = [
+      ["24h", this.t("analytics.range_24h")],
+      ["7d", this.t("analytics.range_7d")],
+      ["30d", this.t("analytics.range_30d")],
+      ["season", this.t("analytics.range_season")],
+    ];
+
+    const modeSeries = [
+      { key: "pv_free_h", color: "#facc15", label: this.t("scada.tl_electric_pv_free") },
+      { key: "pv_partial_h", color: "#a3e635", label: this.t("scada.tl_electric_pv_partial") },
+      { key: "battery_h", color: "#38bdf8", label: this.t("scada.tl_electric_battery") },
+      { key: "grid_h", color: "#f43f5e", label: this.t("scada.tl_electric_grid") },
+      { key: "fancoil_h", color: "#f97316", label: this.t("modes.fancoil_heating") },
+      { key: "eco_h", color: "#4ade80", label: this.t("scada.state_eco_parked") },
+      { key: "gas_h", color: "#ef4444", label: this.t("modes.gas_heating") },
+    ];
+
+    const tempSeries = [
+      { key: "delta_t_avg", color: "#f97316", label: this.t("analytics.series_delta_t") },
+      { key: "hx_drop_avg", color: "#eab308", label: this.t("analytics.series_hx_drop"), dash: "5,3" },
+      { key: "outdoor_avg", color: "#38bdf8", label: this.t("analytics.series_outdoor") },
+    ];
+
+    const renderLegend = (defs) => `
+      <div class="an-legend">
+        ${defs.map((s) => `
+          <button type="button" class="an-leg-btn ${this._analyticsHiddenSeries[s.key] ? "off" : ""}" data-an-series="${esc(s.key)}">
+            <span class="tl-dot" style="background:${s.color};margin:0"></span>
+            <span>${esc(s.label)}</span>
+          </button>`).join("")}
+      </div>`;
+
+    const pvShareTxt = kpi.pv_free_share_pct != null ? `${kpi.pv_free_share_pct}%` : "—";
+    const dtTxt = kpi.avg_delta_t != null ? `${kpi.avg_delta_t} °C` : "—";
+
+    return `
+      <div class="card" style="padding:12px 16px">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2 style="margin:0;font-size:16px">📊 ${esc(this.t("analytics.title"))}</h2>
+            <div style="font-size:12px;opacity:.75;margin-top:2px">${esc(this.t("analytics.subtitle"))}</div>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            ${rangeOpts.map(([rk, rl]) => `
+              <button type="button" class="pill ${this._analyticsRange === rk ? "active" : ""}" data-an-range="${rk}">${esc(rl)}</button>`).join("")}
+            <button type="button" class="btn btn-sm" id="btn-an-refresh" ${this._analyticsLoading ? "disabled" : ""}>🔄 ${esc(this.t("buttons.refresh"))}</button>
+          </div>
+        </div>
+      </div>
+
+      ${this._analyticsError ? `<div class="card" style="border-color:#ef4444;color:#fca5a5">${esc(this._analyticsError)}</div>` : ""}
+
+      <div class="an-kpi-grid">
+        <div class="an-kpi">
+          <div class="an-kpi-bar" style="background:#4ade80"></div>
+          <div class="an-kpi-lbl">${esc(this.t("analytics.kpi_eco_title"))}</div>
+          <div class="an-kpi-val">${esc(kpi.eco_saved_kwh ?? 0)} kWh</div>
+          <div class="an-kpi-sub">${esc(this.t("analytics.kpi_eco_sub", { min: kpi.eco_saved_min ?? 0, deg: kpi.eco_saved_buf_c ?? "—" }))}</div>
+        </div>
+        <div class="an-kpi">
+          <div class="an-kpi-bar" style="background:#facc15"></div>
+          <div class="an-kpi-lbl">${esc(this.t("analytics.kpi_pv_title"))}</div>
+          <div class="an-kpi-val">${esc(pvShareTxt)}</div>
+          <div class="an-kpi-sub">${esc(this.t("analytics.kpi_pv_sub", { pv: kpi.pv_kwh ?? 0, batt: kpi.battery_kwh ?? 0, grid: kpi.grid_kwh ?? 0 }))}</div>
+        </div>
+        <div class="an-kpi">
+          <div class="an-kpi-bar" style="background:#f97316"></div>
+          <div class="an-kpi-lbl">${esc(this.t("analytics.kpi_dt_title"))}</div>
+          <div class="an-kpi-val">${esc(dtTxt)}</div>
+          <div class="an-kpi-sub">${esc(this.t("analytics.kpi_dt_sub", { hx: kpi.avg_hx_drop ?? "—", out: kpi.avg_outdoor ?? "—" }))}</div>
+        </div>
+        <div class="an-kpi">
+          <div class="an-kpi-bar" style="background:#38bdf8"></div>
+          <div class="an-kpi-lbl">${esc(this.t("analytics.kpi_hours_title"))}</div>
+          <div class="an-kpi-val">${esc(kpi.active_heating_h ?? 0)} h</div>
+          <div class="an-kpi-sub">${esc(this.t("analytics.kpi_hours_sub", { fc: kpi.fancoil_h ?? 0, el: kpi.electric_total_h ?? 0, eco: kpi.eco_standby_h ?? 0 }))}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+          <h3 style="margin:0;font-size:14px">${esc(this.t("analytics.chart_modes_title"))}</h3>
+          <span style="font-size:11.5px;opacity:.7">${esc(this.t("analytics.chart_toggle_hint"))}</span>
+        </div>
+        ${buckets.length
+          ? `${this._renderAnalyticsSvgBars(buckets, modeSeries)}${renderLegend(modeSeries)}`
+          : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this._analyticsLoading ? this.t("loading_data") : this.t("analytics.empty_hint"))}</p>`}
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+          <h3 style="margin:0;font-size:14px">${esc(this.t("analytics.chart_temps_title"))}</h3>
+          <span style="font-size:11.5px;opacity:.7">${esc(this.t("analytics.chart_temps_sub"))}</span>
+        </div>
+        ${buckets.length
+          ? `${this._renderAnalyticsSvgLines(buckets, tempSeries)}${renderLegend(tempSeries)}`
+          : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this._analyticsLoading ? this.t("loading_data") : this.t("analytics.empty_hint"))}</p>`}
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;font-size:14px">🧠 ${esc(this.t("analytics.eco_health_title"))}</h3>
+        <div class="db-stat-grid" style="margin:0">
+          <div class="db-stat-box">
+            <div class="k">${esc(this.t("scada.tt_eco_adaptive"))}</div>
+            <div class="v">k = ${esc(eco.k_factor ?? "—")}</div>
+            <div class="k">${esc(this.t("analytics.eco_samples", { n: eco.learned_samples ?? 0 }))}</div>
+          </div>
+          <div class="db-stat-box">
+            <div class="k">${esc(this.t("analytics.eco_idle_loss"))}</div>
+            <div class="v">${esc(eco.idle_loss_kw_used ?? 0.8)} kW</div>
+            <div class="k">${esc(eco.buffer_volume_liters ?? 500)} L</div>
+          </div>
+          <div class="db-stat-box">
+            <div class="k">${esc(this.t("analytics.eco_saved_today_total"))}</div>
+            <div class="v">${esc(eco.saved_kwh_today ?? 0)} / ${esc(eco.saved_kwh_total ?? 0)} kWh</div>
+            <div class="k">${esc(eco.saved_min_today ?? 0)} / ${esc(eco.saved_min_total ?? 0)} min</div>
+          </div>
+          <div class="db-stat-box">
+            <div class="k">${esc(this.t("scada.tt_buf_viability"))}</div>
+            <div class="v" style="font-size:13px">${esc(eco.depletion_latched ? this.t("scada.viability_latched") : this.t("scada.viability_ok"))}</div>
+            <div class="k">ΔT_out: ${esc(eco.outdoor_delta_t ?? "—")} °C · HX: ${esc(eco.hx_drop_c ?? "—")} °C</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+          <h3 style="margin:0;font-size:14px">📜 ${esc(this.t("analytics.events_title"))}</h3>
+          <button type="button" class="btn btn-sm" id="btn-an-open-db">🗄️ ${esc(this.t("settings_v2.cat_database"))}</button>
+        </div>
+        ${events.length
+          ? `<div style="max-height:240px;overflow-y:auto;font-size:12.5px">
+              ${events.map((ev) => `
+                <div style="padding:5px 0;border-bottom:1px solid rgba(148,163,184,0.12);display:flex;gap:8px;align-items:baseline">
+                  <span style="opacity:.65;white-space:nowrap;font-family:monospace">[${esc(ev.time_str)}]</span>
+                  <span>${esc(this._formatLogItem({ key: ev.event_type, params: ev.details || {} }))}</span>
+                </div>`).join("")}
+            </div>`
+          : `<p style="font-size:12.5px;opacity:.75;margin:0">${esc(this.t("analytics.events_empty"))}</p>`}
+      </div>`;
   }
 
   _renderHelp(status) {
@@ -4731,6 +5234,7 @@ class HybridHeatingPanel extends HTMLElement {
         this._settingsSearch = "";
         this._settingsModifiedOnly = false;
         this._render();
+        if (this._settingsCat === "database") this._loadAnalyticsStats();
       })
     );
     const searchInp = r.querySelector("#inp-settings-search");
@@ -4772,6 +5276,7 @@ class HybridHeatingPanel extends HTMLElement {
           solar: ["pv_coverage_percent","ac_unit_watts","soc_start_percent","soc_stop_percent","solar_pauses_fancoil","buffer_priority_over_battery","pv_allow_partial_staging","pv_wait_battery_recharge","solar_pause_min_outdoor_enabled","solar_pause_min_outdoor_temp","pv_start_delay_sec","pv_stop_delay_sec"],
           comfort: ["frost_protection_temp","summer_outdoor_cutoff","manual_override_minutes","boost_minutes","boost_delta_temp","boost_cool_delta_temp","boost_dual_source","kids_control_enabled","kids_min_temp","kids_max_temp","kids_pin_unlock_min","outdoor_bivalent_temp","indoor_min_temp","dynamic_ac_calibration","dynamic_ac_calib_mode","dynamic_ac_calib_interval_min","night_fan_enabled","night_fan_start_hour","night_fan_end_hour","night_fan_mode","day_fan_mode","ac_stagger_sec","ac_min_run_minutes","ac_min_off_minutes","away_start_hour","away_buffer_delta_t","ac_away_target_temp","away_only_below_bivalent","fire_reminder_enabled","fire_reminder_buffer_temp","fire_reminder_start_hour","fire_reminder_end_hour","fire_reminder_mute_during_solar","fire_reminder_on_dying_fire","window_open_delay_sec","window_close_delay_sec","startup_grace_sec","clear_overrides_on_restart","manual_override_min_temp","manual_override_max_temp","auto_summer_cooling","cooling_outdoor_start_temp","a2w_cooling_enabled","a2w_cool_min_flow_temp","a2w_dew_point_margin"],
           smart: ["optimal_start_enabled","optimal_start_max_lead_min","optimal_stop_enabled","optimal_stop_max_lead_min","passive_solar_gain_guard","forecast_solar_wait_enabled","forecast_solar_wait_watts","forecast_solar_wait_delta","forecast_preheat_enabled","forecast_preheat_cold_temp","forecast_preheat_delta","weather_comp_enabled","wc_outdoor_high","wc_flow_low","wc_outdoor_low","wc_flow_high","wc_room_feedback_gain"],
+          database: ["analytics_retention_days"],
         }[cat] || [];
         catKeys.forEach((k) => { if (k in defs) this._configDraft[k] = defs[k]; });
         this._markConfigDirty();
@@ -4912,7 +5417,44 @@ class HybridHeatingPanel extends HTMLElement {
       })
     );
     on("#btn-close-release", "click", () => { this._showReleaseModal = false; this._render(); });
-    on("#btn-export-full-backup", "click", () => this._exportFullBackup());
+    on("#btn-export-full-backup-zip", "click", () => this._exportFullBackup("zip"));
+    on("#btn-export-full-backup", "click", () => this._exportFullBackup("json"));
+    on("#chk-backup-include-analytics", "change", (e) => { this._backupIncludeAnalytics = e.target.checked; });
+    on("#btn-db-refresh", "click", () => this._loadAnalyticsStats());
+    on("#inp-db-purge-days", "change", (e) => { this._analyticsPurgeDays = Math.max(1, parseInt(e.target.value, 10) || 90); });
+    on("#btn-db-purge", "click", () => {
+      const days = Math.max(1, parseInt(r.querySelector("#inp-db-purge-days")?.value || this._analyticsPurgeDays, 10) || 90);
+      this._analyticsPurgeDays = days;
+      if (!window.confirm(this.t("db_maint.confirm_purge", { days }))) return;
+      this._runAnalyticsMaint("purge", { older_than_days: days });
+    });
+    on("#btn-db-vacuum", "click", () => this._runAnalyticsMaint("vacuum"));
+    on("#btn-db-check", "click", () => this._runAnalyticsMaint("integrity_check"));
+    on("#btn-db-reset", "click", () => {
+      if (!window.confirm(this.t("db_maint.confirm_reset"))) return;
+      this._runAnalyticsMaint("reset");
+    });
+    on("#btn-an-refresh", "click", () => this._loadAnalytics(true));
+    on("#btn-an-open-db", "click", () => {
+      this._tab = "settings";
+      this._settingsCat = "database";
+      this._render();
+      this._loadAnalyticsStats();
+    });
+    r.querySelectorAll("[data-an-range]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._analyticsRange = btn.dataset.anRange || "24h";
+        this._loadAnalytics(true);
+      })
+    );
+    r.querySelectorAll("[data-an-series]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.anSeries;
+        if (!k) return;
+        this._analyticsHiddenSeries[k] = !this._analyticsHiddenSeries[k];
+        this._render();
+      })
+    );
     on("#btn-import-full-backup", "click", () => r.querySelector("#inp-import-full-backup")?.click());
     on("#inp-import-full-backup", "change", (e) => {
       this._openFullBackupFile(e.target.files?.[0]);
@@ -5030,7 +5572,12 @@ class HybridHeatingPanel extends HTMLElement {
     );
 
     r.querySelectorAll(".tab").forEach((b) =>
-      b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); })
+      b.addEventListener("click", () => {
+        this._tab = b.dataset.tab;
+        this._render();
+        if (this._tab === "analytics") this._loadAnalytics(true);
+        if (this._tab === "settings" && this._settingsCat === "database") this._loadAnalyticsStats();
+      })
     );
     r.querySelectorAll("[data-sel-dev]").forEach((b) =>
       b.addEventListener("click", () => {

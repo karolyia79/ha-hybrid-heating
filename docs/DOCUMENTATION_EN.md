@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.2.3`  
+> **Version:** `v2.3.0`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -422,8 +422,9 @@ Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. T
 | **4. Custom Templates** | Create unlimited 24-hour templates (e.g., *Home Office*, *Guests*, *Christmas*). Assign to special days or activate anytime directly from the Dashboard card or `select.*_schedule_template`. |
 | **5. Self-Learning** | Background passive schedule recorder (records even while Automation is paused!). Two modes: **Weekly Rotation Cycle (1 day – 4 weeks)** or **Custom 24h Template**. Live hourly preview and confirmation dialog before applying to Winter or Summer profile. |
 | **6. Devices & Rooms** | Rooms (virtual room thermostats), external room thermometers, humidity sensors, mirror thermostats (Hybrid / Per-Device + Child Lock), static offsets, hysteresis, window/door sensors, PV priority order, multi-circuit zone valves, and automatic **Configuration Health Check**. |
-| **7. Settings (v2.0 Category Menu)** | 6-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Safety & Backup*), **instant live search** across all 146 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
+| **7. Settings (v2.0 Category Menu)** | 7-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Database Maintenance*, *Safety & Backup*), **instant live search** across all 147 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
 | **8. How It Works & Entities** | Overview of active entities, Dry-Run toggle, mode explanation, plus **direct GitHub download & viewing links for both separate Hungarian and English User Manuals** (`v1.9.8+`). |
+| **9. Analytics (`v2.3.0`)** | Standalone local WAL-mode SQLite historical analytics (`24h / 7d / 30d / Season`), 4 KPI cards, 100% local interactive SVG charts with toggleable legend series, 72h Pump Eco health diagnostics, and SQLite source events feed. |
 
 ---
 
@@ -1245,9 +1246,10 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-full-backup-v2.2.3-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.3.0-YYYY-MM-DD.json`):
 
-* **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 146 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
+* **Unified ZIP Archive & Optional SQLite Restore (`v2.3.0`):** **Full Backup (ZIP)** packages `config.json` together with an optional transactionally consistent `sqlite3.backup()` snapshot of `analytics.db` in a single `.zip` file. The restore wizard accepts both legacy `.json` and `.zip` backups, validating ZIP member safety and `PRAGMA integrity_check` before optionally restoring analytics history. Under **Settings → Database Maintenance**, you can configure automatic retention (`analytics_retention_days`, default `180` days, `0` = unlimited) and run manual `Purge`, `VACUUM`, `Integrity Check`, or `Full Reset`.
+* **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 147 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
 * **Selective Restore Wizard (granular checkboxes):** Click **Restore Config from File…** (also supports legacy schedule-only JSON backups!) and choose with 7 checkboxes exactly what to overwrite in your running system:
   1. *Parameters & thresholds* (100% entity-independent — safe even if every entity ID changed on a new server!)
   2. *Active subsystem toggles*
@@ -1298,4 +1300,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.2.3`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.3.0`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.2.3`  
+> **Verzió:** `v2.3.0`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -420,8 +420,9 @@ A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes
 | **4. Egyedi sablonok** | Tetszőleges számú 24 órás sablon létrehozása (pl. *Home Office*, *Vendégek*, *Karácsony*). Egy sablon hozzárendelhető különleges naphoz, vagy a Dashboard kártyáról / `select.*_schedule_template` entitásról bármikor azonnal aktiválható. |
 | **5. Öntanuló** | Háttérben futó passzív órarend-rögzítő (akkor is mér, ha az Automatika szünetel!). Két mód: **Heti rotációs ciklus (1 nap – 4 hét)** vagy **Egyedi 24 órás sablon** rögzítése. Valós idejű órás előnézet, majd megerősítéssel beilleszthető a Téli vagy Nyári profilba (csak a mintavételezett órák frissítésével vagy teljes felülírással). |
 | **6. Eszközök & Szobák** | Helyiségek (virtuális szobatermosztátok), külső szobahőmérők, szobai páratartalom-szenzorok, tükörtermosztátok (Hibrid / Eszközönkénti + Gyerekzár), eszközönkénti eltolás, hiszterézis, ablak-/ajtóérzékelők, PV-prioritási sorrend, több fűtőkör (zónaszelepek) és automatikus **Konfiguráció ellenőrző**. |
-| **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 6 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 146 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
+| **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 7 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Adatbázis karbantartás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 147 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
 | **8. Működés és entitások** | Áttekintő referencia az aktív entitásokról, a Dry-Run tesztmód gyorskapcsolójáról, a rendszerlogikáról, valamint a **két különálló (magyar és angol) kézikönyv közvetlen GitHubos letöltéséről és megnyitásáról** (`v1.9.8+`). |
+| **9. Elemzés (`v2.3.0`)** | Saját, helyi WAL-módú SQLite adatbázisra épülő történeti statisztika (`24 óra / 7 nap / 30 nap / Szezon`), 4 KPI kártya, 100% lokális interaktív SVG grafikonok kapcsolható jelmagyarázattal, 72 órás Pump Eco diagnosztika és SQLite eseménynapló. |
 
 ---
 
@@ -1242,9 +1243,10 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-full-backup-v2.2.3-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.3.0-ÉÉÉÉ-HH-NN.json`):
 
-* **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 146 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
+* **Egységes ZIP csomag és opcionális SQLite visszaállítás (`v2.3.0`):** A **Teljes mentés (ZIP)** gomb egyetlen `.zip` fájlba csomagolja a `config.json`-t és (ha be van pipálva) az online `sqlite3.backup()` API-val készült konzisztens `analytics.db` pillanatképet. Visszaállításkor a régi `.json` és az új `.zip` fájlok is feltölthetők, az `analytics.db` visszatöltése külön opcionális jelölőnégyzettel, útvonal-szűréssel és `PRAGMA integrity_check` vizsgálattal történik. A **Beállítások → Adatbázis karbantartás** menüben beállítható az automatikus megőrzés (`analytics_retention_days`, alapértelmezett `180` nap, `0` = korlátlan), illetve elvégezhető kézi tisztázás (`Purge`), tömörítés (`VACUUM`), épségellenőrzés és teljes nullázás.
+* **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 147 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
 * **Szelektív visszaállítás (checkboxokkal):** A **Konfig betöltése fájlból…** gomb megnyitja a visszaállítási varázslót (régebbi, csak órarendet tartalmazó JSON fájlokat is kezel!), ahol 7 külön pipával döntheted el, mit írj felül a futó rendszerben:
   1. *Paraméterek és küszöbértékek* (entitásfüggetlen — akkor is 100%-ban biztonságos, ha egy új szerveren minden entitásnév megváltozott!)
   2. *Aktív alrendszerek kapcsolói*
@@ -1295,4 +1297,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.2.3` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.3.0` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

@@ -66,7 +66,8 @@
     "devices": "Eszközök & Szobák",
     "help": "Működés és entitások",
     "settings": "Beállítások",
-    "learning": "Öntanuló"
+    "learning": "Öntanuló",
+    "analytics": "Elemzés"
   },
   "reasons": {
     "sensor_fault": "Egy kötelező hőmérséklet-érzékelő nem érhető el.",
@@ -407,9 +408,9 @@
     "doc_title": "📘 Teljes kézikönyvek letöltése (GitHub)",
     "doc_desc": "A teljes telepítési, működési és konfigurációs kézikönyv két különálló dokumentumban (magyar és angol nyelven) érhető el a GitHub repóban — innen egy kattintással letöltheted vagy megnyithatod őket.",
     "doc_hu_title": "🇭🇺 Magyar kézikönyv (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar leírás: mind a 146 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
+    "doc_hu_sub": "Teljes magyar leírás: mind a 147 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
     "doc_en_title": "🇬🇧 Angol kézikönyv (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English manual: all 146 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English manual: all 147 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Letöltés GitHubról (.md)",
     "doc_open_gh": "Megnyitás GitHubon ↗",
     "doc_downloading": "Letöltés GitHubról…",
@@ -648,7 +649,9 @@
     "source_fault_timeout_min": "Forrás- / keringéshiba figyelő idő (perc, 0 = kikapcsolva)",
     "source_min_dwell_min": "Minimális forrástartási idő váltás után (perc, anti-flap)",
     "buffer_volume_liters": "Puffertartály térfogata (liter)",
-    "pump_eco_idle_loss_kw": "Üresjárati keringetési veszteség becsléshez (kW, 0 = auto)"
+    "pump_eco_idle_loss_kw": "Üresjárati keringetési veszteség becsléshez (kW, 0 = auto)",
+    "analytics_retention_days": "Elemzési adatok megőrzési ideje (nap)",
+    "analytics_retention_days_help": "Ennyi napnál régebbi óránkénti elemzési rekordokat és eseményeket naponta automatikusan törli a helyi SQLite adatbázis. 0 = korlátlan megőrzés."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -768,8 +771,8 @@
   },
   "backup": {
     "card_title": "💾 Teljes konfiguráció mentése és visszaállítása",
-    "card_desc": "Mentsd el egyetlen JSON fájlba a teljes rendszert (aktív alrendszerek, entitások, mind a 122 paraméter, Téli/Nyári órarendek, sablonok, különleges napok, szobák, fűtőkörök és a tanult Pump Eco / kalibrációs értékek). Szerverhiba vagy költözés esetén szelektíven, entitás-átirányítással állítható vissza.",
-    "btn_export_full": "Teljes konfig mentése (JSON)",
+    "card_desc": "Mentsd el egyetlen hordozható ZIP csomagba a teljes rendszert (config.json mind a 147 paraméterrel, órarendekkel, szobákkal és tanult értékekkel + opcionálisan az online snapshotként kimentett SQLite elemzési adatbázis). Visszaállításkor a régi .json és az új .zip csomagok egyaránt támogatottak.",
+    "btn_export_full": "Csak konfig (JSON)",
     "btn_import_full": "Konfig betöltése fájlból…",
     "modal_title": "Konfiguráció visszaállítása fájlból",
     "meta_summary": "Fájl: {file} · Verzió: v{ver} · Mentés ideje: {date}",
@@ -825,7 +828,12 @@
     "field_circuit_ret": "Fűtőkör visszatérő ({name})",
     "field_legacy_auto": "Régi automatizáció",
     "field_circuit_flow": "Fűtőkör előremenő ({name})",
-    "field_iso_valve": "Egyedi leválasztó szelep ({name})"
+    "field_iso_valve": "Egyedi leválasztó szelep ({name})",
+    "btn_export_zip": "Teljes mentés (ZIP)",
+    "chk_include_analytics": "Elemzési adatbázis (analytics.db) csatolása a ZIP csomaghoz",
+    "opt_analytics_db": "Elemzési előzmények (helyi SQLite adatbázis)",
+    "opt_analytics_db_hint": "Visszatölti a ZIP-ben tárolt elemzési előzményeket ({size}, {hourly} óránkénti rekord, {events} esemény) épségellenőrzés után.",
+    "opt_analytics_db_none": "Ez a mentési fájl nem tartalmaz elemzési adatbázist (csak JSON konfiguráció)."
   },
   "scada": {
     "title": "Élő energia- és hidraulikai folyamatábra",
@@ -947,7 +955,65 @@
     "smart_thermal_title": "Öntanuló szobafizika — Optimal Start, Optimal Stop és Passzív napsütés",
     "smart_forecast_title": "PV- és időjárás-előrejelzés alapú energiamenedzsment (tisztán kWh-ra)",
     "smart_wc_title": "Időjárás-követő fűtési görbe (Weather Compensation — A2W / Gázkazán)",
-    "smart_presence_hint": "A szobánkénti jelenlét-érzékelőket az Eszközök & Szobák fülön tudod hozzárendelni és engedélyezni."
+    "smart_presence_hint": "A szobánkénti jelenlét-érzékelőket az Eszközök & Szobák fülön tudod hozzárendelni és engedélyezni.",
+    "cat_database": "Adatbázis karbantartás"
   },
-  "menu_aria": "Home Assistant oldalsáv megnyitása"
+  "menu_aria": "Home Assistant oldalsáv megnyitása",
+  "analytics": {
+    "title": "Rendszer-elemzés és történeti statisztikák",
+    "subtitle": "Saját, helyi SQLite adatbázisból (WAL mód, nulla HA Recorder-terhelés, elválasztva az élő vezérléstől).",
+    "range_24h": "24 óra",
+    "range_7d": "7 nap",
+    "range_30d": "30 nap",
+    "range_season": "Szezon (180 nap)",
+    "kpi_eco_title": "Pump Eco megtakarított hő",
+    "kpi_eco_sub": "{min} perc szivattyú-pihenő (~{deg} °C puffer)",
+    "kpi_pv_title": "Ingyenes PV-arány (elektromos)",
+    "kpi_pv_sub": "PV: {pv} kWh · Akku: {batt} kWh · Grid: {grid} kWh",
+    "kpi_dt_title": "Átlagos vizes ΔT (futó szivattyúnál)",
+    "kpi_dt_sub": "Hőcserélő esés: {hx} °C · Külső átlag: {out} °C",
+    "kpi_hours_title": "Aktív fűtési üzemidő",
+    "kpi_hours_sub": "Puffer: {fc} h · Klíma/A2W: {el} h · Eco szünet: {eco} h",
+    "chart_modes_title": "Üzemmódok és valós elektromos áramforrások megoszlása (óra)",
+    "chart_toggle_hint": "Kattints a jelmagyarázatra sorok ki/bekapcsolásához",
+    "chart_temps_title": "Hőmérséklet- és ΔT trendek (°C)",
+    "chart_temps_sub": "Csak aktív keringetés alatti ΔT és hőcserélő-esés átlagok",
+    "series_delta_t": "Osztó ΔT (előremenő − visszatérő)",
+    "series_hx_drop": "Hőcserélő esés (puffer − előremenő)",
+    "series_outdoor": "Külső hőmérséklet",
+    "eco_health_title": "72 órás Pump Eco adaptív modell diagnosztika",
+    "eco_samples": "{n} tanult felfűtési minta",
+    "eco_idle_loss": "Üresjárati veszteség-szorzó",
+    "eco_saved_today_total": "Mai / Összes Eco megtakarítás",
+    "events_title": "Forrásváltási és rendszer-események (SQLite)",
+    "events_empty": "A kiválasztott időszakban még nincs rögzített esemény.",
+    "empty_hint": "Még nem gyűlt össze elegendő óránkénti adat a kiválasztott időablakban (5 percenként íródik az adatbázisba)."
+  },
+  "db_maint": {
+    "card_title": "Helyi SQLite elemző adatbázis karbantartása",
+    "card_desc": "Különálló, WAL módú SQLite fájl a .storage mappában — nem terheli a Home Assistant Recordert és nem befolyásolja a fűtésvezérlést.",
+    "btn_refresh": "Állapot frissítése",
+    "stat_size": "Adatbázis mérete",
+    "stat_hourly_rows": "Óránkénti rekordok",
+    "stat_events_sub": "{n} tárolt esemény",
+    "stat_span": "Tárolt időszak",
+    "stat_health": "Épség és séma",
+    "integrity_ok": "Rendben (OK)",
+    "integrity_fail": "Hiba észlelve!",
+    "integrity_unchecked": "Még nem ellenőrizve",
+    "purge_label": "Ennél régebbi (nap) törlése:",
+    "btn_purge": "Tisztázás (Purge)",
+    "btn_vacuum": "Tömörítés (VACUUM)",
+    "btn_check": "Épségellenőrzés",
+    "btn_reset": "Teljes nullázás",
+    "retention_title": "Automatikus adatmegőrzés (Retention)",
+    "confirm_purge": "Biztosan törlöd a(z) {days} napnál régebbi elemzési adatokat és eseményeket?",
+    "confirm_reset": "Biztosan törlöd az ÖSSZES történeti elemzési adatot az SQLite adatbázisból? A fűtésbeállítások és a 72 órás ECO tanulás érintetlen marad.",
+    "toast_purged": "Tisztázás kész (>{days} nap): {hourly} óránkénti és {events} esemény törölve.",
+    "toast_vacuumed": "Tömörítés kész: {before} → {after}.",
+    "toast_integrity_ok": "SQLite épségellenőrzés sikeres (PRAGMA integrity_check = ok).",
+    "toast_integrity_fail": "SQLite integritási hiba: {msg}",
+    "toast_reset": "Az elemző adatbázis sikeresen lenullázva és tömörítve.",
+    "err_action": "Adatbázis műveleti hiba: {err}"
+  }
 }
