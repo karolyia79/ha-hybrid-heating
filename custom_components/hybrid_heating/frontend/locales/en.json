@@ -56,7 +56,8 @@
     "boost_start_cool": "Boost (−{delta} °C)",
     "room_boost_start": "🚀 Boost ({delta})",
     "room_boost_cancel": "🚀 Boost {delta} · {min}m ×",
-    "reset_pump_eco_learning": "Reset Eco learning"
+    "reset_pump_eco_learning": "Reset Eco learning",
+    "add_pgas": "Passive Gas Convector"
   },
   "tabs": {
     "live": "Live Status",
@@ -113,7 +114,9 @@
     "cooling_pv": "Direct PV Cooling",
     "cooling_battery": "Battery Cooling",
     "cooling_ac": "Split AC Cooling",
-    "cooling_a2w": "Central A2W Cooling"
+    "cooling_a2w": "Central A2W Cooling",
+    "direct_electric_heating": "Direct Electric Heating (SCOP 1)",
+    "gas_convector_heating": "Gas Convector Heating"
   },
   "days": {
     "mon": "Monday",
@@ -250,7 +253,28 @@
     "copy_device_placeholder": "Copy schedule to device...",
     "backup_title": "Schedule Backup",
     "backup_hint": "The file includes both seasonal schedules, custom templates, special days and device settings.",
-    "import_confirm": "Loading this file will replace the schedule currently being edited. Continue? After loading, use Save & Apply to commit it."
+    "import_confirm": "Loading this file will replace the schedule currently being edited. Continue? After loading, use Save & Apply to commit it.",
+    "subtab_master": "Master Schedule",
+    "subtab_devices": "Per-Device Schedules",
+    "master_applies_title": "Master Schedule (default for all devices)",
+    "master_applies_hint": "Entries set here automatically apply to every device that does not have its own Custom Schedule enabled.",
+    "badge_master": "Master",
+    "badge_custom": "Custom",
+    "badge_master_tip": "This device follows the Master Schedule.",
+    "badge_custom_tip": "This device uses its own custom schedule.",
+    "use_custom_schedule": "Use custom schedule",
+    "following_master_banner": "This device currently follows the Master Schedule. Check 'Use custom schedule' above to customize it independently.",
+    "btn_edit_master": "Edit Master Schedule",
+    "selected_fill": "Selected hours ({count}):",
+    "apply_selected": "Apply ({count} hrs)",
+    "sel_all": "Select all",
+    "sel_invert": "Invert",
+    "sel_clear": "Clear selection",
+    "multiselect_hint": "Tip: Click any hour header (☐ 06:00) to select arbitrary non-adjacent hours (Shift+Click for a range) and edit them together! Individual ON/OFF and temperature inputs remain directly editable.",
+    "multiselect_cell_tip": "Click to toggle selection / Shift+Click for range",
+    "copy_master_to_all": "Copy to all devices' custom schedules",
+    "copy_to_master": "Copy to Master Schedule",
+    "copy_from_master": "Copy from Master Schedule"
   },
   "special": {
     "add_title": "Add Special Day / Date Range",
@@ -371,7 +395,31 @@
     "room_frost_col": "Frost guard",
     "room_frost_en": "Active",
     "room_frost_placeholder": "global",
-    "room_frost_hint": "Per-room frost guard (leave blank to inherit global threshold; e.g. 5–6 °C for workshop). Requires 2 consecutive samples."
+    "room_frost_hint": "Per-room frost guard (leave blank to inherit global threshold; e.g. 5–6 °C for workshop). Requires 2 consecutive samples.",
+    "pgas_title": "🔥 Passive (Dumb) Gas Convectors",
+    "pgas_hint": "Manually controlled gas convectors. Assign a dedicated heat indicator sensor (surface thermometer or bimetallic/ESP binary switch) to prevent other heaters from double-heating the room. Can be added without a sensor, but will be excluded from calculations with a warning.",
+    "pgas_col_name": "Name",
+    "pgas_col_room": "Room",
+    "pgas_col_indicator": "Heat Indicator Sensor (temp / bimetallic)",
+    "pgas_col_threshold": "Heat Threshold",
+    "pgas_empty": "No passive gas convectors configured.",
+    "pgas_ind_none": "⚠ No sensor (excluded from math!)",
+    "pgas_no_ind_inline": "Missing heat indicator sensor — excluded from heating math!",
+    "pgas_binary_auto": "Binary (on/off)",
+    "health_pgas_no_indicator": "Passive gas convector \"{name}\" has no heat indicator sensor (surface thermometer or bimetallic/ESP switch) — excluded from heating calculations!",
+    "health_pgas_sensor_unavail": "Heat indicator sensor ({sensor}) for passive gas convector \"{name}\" is unavailable — currently excluded from calculations!",
+    "health_pgas_no_room": "Passive gas convector \"{name}\" is not assigned to a room.",
+    "health_switch_heater_no_sensor": "On-off relay heater \"{device}\" has no room temperature sensor assigned — cannot regulate room temperature!",
+    "power_watts_lbl": "Power",
+    "power_stages_ph": "Stages W (e.g. 500, 1000, 1500)",
+    "power_stages_hint": "For multi-stage heaters, enter comma-separated power stages in Watts (e.g. 500, 1000, 1500). Leave blank for single-stage on-off heaters.",
+    "power_stage_ent_none": "— Stage selector entity (optional) —",
+    "power_stage_ent_hint": "Optional select/number entity used to step power levels automatically based on PV surplus.",
+    "power_sensor_none": "— Live power sensor W (optional) —",
+    "power_sensor_hint": "Optional smart-plug watt meter for exact kWh analytics.",
+    "frost_only_lbl": "Frost protection only",
+    "frost_only_short": "Frost-only",
+    "frost_only_hint": "Excludes this heater from automatic schedule and PV dump-load: auto-runs only for frost protection, while still allowing manual start anytime from the Card/SCADA (e.g. bathroom quick heat-up)."
   },
   "help": {
     "title": "How the integration works",
@@ -408,9 +456,9 @@
     "doc_title": "📘 Download Complete User Manuals (GitHub)",
     "doc_desc": "The full installation, operation, and configuration manual is available on GitHub as two separate documents (English and Hungarian) — download or view either one directly below.",
     "doc_hu_title": "🇭🇺 Hungarian Manual (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 147 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
+    "doc_hu_sub": "Teljes magyar nyelvű kézikönyv: 153 paraméter, 4 rendszerpélda és 8 kész HA automatizáció.",
     "doc_en_title": "🇬🇧 English Manual (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English guide: all 147 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English guide: all 153 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Download from GitHub (.md)",
     "doc_open_gh": "Open on GitHub ↗",
     "doc_downloading": "Downloading from GitHub…",
@@ -455,7 +503,10 @@
     "room_boost_cancelled": "Room Boost cancelled",
     "pump_eco_updated": "Pump Eco Mode updated",
     "pump_eco_learning_reset": "Pump Eco pre-circulation learning reset",
-    "kids_control_updated": "Kids card parental permission updated"
+    "kids_control_updated": "Kids card parental permission updated",
+    "copied_master_all": "Master Schedule copied to all devices.",
+    "copied_to_master": "Device schedule copied to Master Schedule.",
+    "copied_from_master": "Master Schedule copied to this device (Custom schedule enabled)."
   },
   "settings": {
     "title": "System Settings (Live Configuration)",
@@ -651,7 +702,23 @@
     "buffer_volume_liters": "Buffer tank volume (liters)",
     "pump_eco_idle_loss_kw": "Idle circulation loss for savings estimate (kW, 0 = auto)",
     "analytics_retention_days": "Analytics data retention (days)",
-    "analytics_retention_days_help": "Automatically deletes hourly analytics records and source events older than this many days once per day. 0 = unlimited retention."
+    "analytics_retention_days_help": "Automatically deletes hourly analytics records and source events older than this many days once per day. 0 = unlimited retention.",
+    "has_direct_electric": "Direct Electric Heating (SCOP 1: convector, fan heater, IR panel, heating film)",
+    "has_gas_convector": "Gas Convector Heating (smart & monitored passive gas convectors)",
+    "direct_electric_entities": "Direct electric heaters (climate.* thermostat or switch.* on-off relay)",
+    "gas_convector_entities": "Smart gas convectors (climate.* thermostat or switch.* relay)",
+    "direct_electric_unit_watts": "SCOP 1 default unit wattage (W)",
+    "direct_electric_unit_watts_help": "Fallback nominal wattage if a direct electric heater has no per-device wattage configured on the Devices tab.",
+    "direct_electric_pv_dump": "Use SCOP 1 heaters on PV surplus (dump-load)",
+    "direct_electric_pv_dump_help": "When excess solar power remains above AC demand, activates direct electric heaters (selecting the highest fitting stage for multi-stage units).",
+    "direct_electric_allow_battery": "Allow SCOP 1 heaters on battery power",
+    "direct_electric_allow_battery_help": "Disabled by default to prevent low-efficiency (SCOP 1) resistive heaters from rapidly draining the battery when other heat sources exist.",
+    "direct_electric_min_switch_sec": "SCOP 1 relay min switch interval (sec)",
+    "direct_electric_min_switch_sec_help": "Anti-chatter delay between on/off relay transitions (default: 120s).",
+    "gas_convector_heat_threshold": "Passive gas convector default heat threshold (°C)",
+    "gas_convector_heat_threshold_help": "Surface/proximity thermometer temperature above which a manual gas convector is considered actively heating (2 °C off hysteresis).",
+    "gas_convector_min_switch_sec": "Smart gas convector relay min switch interval (sec)",
+    "gas_convector_min_switch_sec_help": "Anti-chatter delay for relay-switched smart gas convectors (default: 180s)."
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -771,7 +838,7 @@
   },
   "backup": {
     "card_title": "💾 Full Configuration Backup & Selective Restore",
-    "card_desc": "Export your entire system into a single portable ZIP package (config.json with all 147 parameters, schedules, rooms, and learned tuning + optional consistent SQLite analytics snapshot). Restore wizard supports both legacy .json files and new .zip archives.",
+    "card_desc": "Export your entire system into a single portable ZIP package (config.json with all 153 parameters, schedules, rooms, and learned tuning + optional consistent SQLite analytics snapshot). Restore wizard supports both legacy .json files and new .zip archives.",
     "btn_export_full": "Config Only (JSON)",
     "btn_import_full": "Restore Config from File…",
     "modal_title": "Restore Configuration from Backup File",
@@ -924,7 +991,24 @@
     "tl_electric_battery": "AC/A2W — Battery",
     "tl_electric_grid": "AC/A2W — Grid Power",
     "src_grid": "Grid",
-    "src_battery": "Battery"
+    "src_battery": "Battery",
+    "emitter_electric_convector": "Electric Convector",
+    "emitter_electric_convector_short": "E-Conv.",
+    "emitter_fan_heater": "Electric Fan Heater",
+    "emitter_fan_heater_short": "Fan Htr",
+    "emitter_infrared_panel": "Infrared Panel",
+    "emitter_infrared_panel_short": "IR Panel",
+    "emitter_heating_film": "Heating Film / Mat",
+    "emitter_heating_film_short": "Film",
+    "emitter_gas_convector": "Gas Convector",
+    "emitter_gas_convector_short": "GasConv",
+    "pgas_warn_short": "Passive gas convector missing indicator sensor (excluded from math) — click for details!",
+    "drawer_pgas_err_title": "Configuration Error — Passive Gas Convector Excluded from Math!",
+    "drawer_pgas_missing_msg": "No heat indicator sensor assigned (surface thermometer or bimetallic/ESP binary_sensor). Because heating state cannot be detected, this convector is excluded from all calculations.",
+    "drawer_pgas_unavail_msg": "Assigned heat indicator sensor ({sensor}) is currently unavailable — this convector is excluded from heating calculations.",
+    "drawer_pgas_fix_btn": "Fix in Devices & Rooms →",
+    "drawer_aux_heaters_title": "Direct Electric / Gas Convector Manual Control",
+    "drawer_aux_manual_rem": "Manual override active ({min} min left)"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",
@@ -1015,5 +1099,7 @@
     "toast_integrity_fail": "SQLite integrity failure: {msg}",
     "toast_reset": "Analytics database has been reset and compacted.",
     "err_action": "Database maintenance error: {err}"
-  }
+  },
+  "device_type_direct_electric": "Direct Electric (SCOP 1)",
+  "device_type_gas_convector": "Gas Convector"
 }

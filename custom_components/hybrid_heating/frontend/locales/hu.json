@@ -56,7 +56,8 @@
     "boost_start_cool": "Boost (−{delta} °C)",
     "room_boost_start": "🚀 Boost ({delta})",
     "room_boost_cancel": "🚀 Boost {delta} · {min}p ×",
-    "reset_pump_eco_learning": "Eco tanulás nullázása"
+    "reset_pump_eco_learning": "Eco tanulás nullázása",
+    "add_pgas": "Passzív gázkonvektor"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -113,7 +114,9 @@
     "cooling_pv": "Direkt PV ingyenhűtés",
     "cooling_battery": "Akkumulátoros hűtés",
     "cooling_ac": "Split klíma hűtés",
-    "cooling_a2w": "Központi A2W hűtés"
+    "cooling_a2w": "Központi A2W hűtés",
+    "direct_electric_heating": "Közvetlen elektromos fűtés (SCOP 1)",
+    "gas_convector_heating": "Gázkonvektoros fűtés"
   },
   "days": {
     "mon": "Hétfő",
@@ -250,7 +253,28 @@
     "copy_device_placeholder": "Eszköz másolása ide...",
     "backup_title": "Órarend biztonsági mentése",
     "backup_hint": "A fájl mindkét szezon órarendjét, az egyedi sablonokat, a különleges napokat és az eszközbeállításokat tartalmazza.",
-    "import_confirm": "A fájlból betöltött órarend lecseréli a jelenlegi szerkesztett adatokat. Folytatod? A betöltés után a Mentés és alkalmazás gombbal véglegesítheted."
+    "import_confirm": "A fájlból betöltött órarend lecseréli a jelenlegi szerkesztett adatokat. Folytatod? A betöltés után a Mentés és alkalmazás gombbal véglegesítheted.",
+    "subtab_master": "Fő órarend",
+    "subtab_devices": "Eszközönkénti órarendek",
+    "master_applies_title": "Fő órarend (alapértelmezett minden eszközre)",
+    "master_applies_hint": "Az itt rögzített időpontok automatikusan minden olyan eszközre érvényesek, amelynél nincs bepipálva a Saját órarend.",
+    "badge_master": "Fő",
+    "badge_custom": "Saját",
+    "badge_master_tip": "Ez az eszköz a Fő órarendet követi.",
+    "badge_custom_tip": "Ez az eszköz saját egyedi órarendet használ.",
+    "use_custom_schedule": "Saját órarend használata",
+    "following_master_banner": "Ez az eszköz jelenleg a Fő órarendet követi. Pipáld be a „Saját órarend használata” mezőt, ha ettől eltérő időzítést szeretnél neki.",
+    "btn_edit_master": "Fő órarend szerkesztése",
+    "selected_fill": "Kijelölt órák ({count} db):",
+    "apply_selected": "Alkalmaz ({count} órára)",
+    "sel_all": "Összes",
+    "sel_invert": "Megfordítás",
+    "sel_clear": "Kijelölés törlése",
+    "multiselect_hint": "Tipp: Kattints bármelyik óra fejlécére (☐ 06:00) tetszőleges, nem egymás utáni órák kijelöléséhez (Shift+kattintás = tartomány), majd írd át egyszerre őket! Az egyenkénti BE/KI és hőfok-bevitel továbbra is közvetlenül működik.",
+    "multiselect_cell_tip": "Kattints a kijelöléshez / Shift+kattintás tartományhoz",
+    "copy_master_to_all": "Másolás minden eszköz saját táblájába",
+    "copy_to_master": "Másolás a Fő órarendbe",
+    "copy_from_master": "Átvétel Fő órarendből"
   },
   "special": {
     "add_title": "Új különleges nap / időszak felvétele",
@@ -371,7 +395,31 @@
     "room_frost_col": "Fagyvédelem",
     "room_frost_en": "Aktív",
     "room_frost_placeholder": "globális",
-    "room_frost_hint": "Szobánkénti fagyvédelem (üresen a globális küszöböt örökli; pl. Műhelyhez 5–6 °C). Két egymást követő mérés kell a riasztáshoz."
+    "room_frost_hint": "Szobánkénti fagyvédelem (üresen a globális küszöböt örökli; pl. Műhelyhez 5–6 °C). Két egymást követő mérés kell a riasztáshoz.",
+    "pgas_title": "🔥 Passzív (buta) gázkonvektorok",
+    "pgas_hint": "Kézi tekerős, nem vezérelhető gázkonvektorok. Rendelj melléjük fűtésjelző szenzort (konvektor-hőmérő vagy bimetálos/ESP kapcsoló) — aktív lángnál nem fűt rájuk a többi forrás! Jelzőszenzor nélkül is felvehetők, de akkor kimaradnak a matekból és figyelmeztetést ad a rendszer.",
+    "pgas_col_name": "Megnevezés",
+    "pgas_col_room": "Szoba",
+    "pgas_col_indicator": "Fűtésjelző szenzor (hőmérő / bimetál)",
+    "pgas_col_threshold": "Fűtés küszöb",
+    "pgas_empty": "Nincs felvett passzív gázkonvektor.",
+    "pgas_ind_none": "⚠ Nincs szenzor (kimarad a matekból!)",
+    "pgas_no_ind_inline": "Jelzőszenzor hiányzik — kimarad a fűtés-számításból!",
+    "pgas_binary_auto": "Bináris (be/ki)",
+    "health_pgas_no_indicator": "A(z) „{name}” passzív gázkonvektorhoz nincs megadva fűtésjelző szenzor (felületi hőmérő vagy bimetálos/ESP kapcsoló) — a vezérlő kihagyja a matekból!",
+    "health_pgas_sensor_unavail": "A(z) „{name}” passzív gázkonvektor jelzőszenzora ({sensor}) nem elérhető — jelenleg kimarad a számításból!",
+    "health_pgas_no_room": "A(z) „{name}” passzív gázkonvektor nincs szobához rendelve.",
+    "health_switch_heater_no_sensor": "A(z) „{device}” on-off (relés) fűtőhöz nincs szobahőmérő rendelve — így nem tud termosztátként lekapcsolni!",
+    "power_watts_lbl": "Telj.",
+    "power_stages_ph": "Fokozatok W (pl. 500, 1000, 1500)",
+    "power_stages_hint": "Több fokozatú fűtőtestnél add meg vesszővel a fokozatokat Wattban (pl. 500, 1000, 1500). Fix on-off eszköznél hagyd üresen.",
+    "power_stage_ent_none": "— Fokozatváltó entitás (opcionális) —",
+    "power_stage_ent_hint": "Opcionális select/number entitás, amivel a rendszer PV-többlethez igazítva átkapcsolja a teljesítményfokozatot.",
+    "power_sensor_none": "— Valós wattmérő szenzor (opcionális) —",
+    "power_sensor_hint": "Opcionális fogyasztásmérő (W) az okoskonnektorról a pontos kWh-elszámoláshoz.",
+    "frost_only_lbl": "Csak fagyvédelem",
+    "frost_only_short": "Csak fagyv.",
+    "frost_only_hint": "Kizárja az automata órarendből és a PV-többlet használatból: csak fagyvédelemnél indul el automatikusan, de kártyáról/SCADA-ról kézzel bármikor bekapcsolható (pl. fürdőszoba gyors felfűtése)."
   },
   "help": {
     "title": "A rendszer működése",
@@ -408,9 +456,9 @@
     "doc_title": "📘 Teljes kézikönyvek letöltése (GitHub)",
     "doc_desc": "A teljes telepítési, működési és konfigurációs kézikönyv két különálló dokumentumban (magyar és angol nyelven) érhető el a GitHub repóban — innen egy kattintással letöltheted vagy megnyithatod őket.",
     "doc_hu_title": "🇭🇺 Magyar kézikönyv (DOCUMENTATION_HU.md)",
-    "doc_hu_sub": "Teljes magyar leírás: mind a 147 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
+    "doc_hu_sub": "Teljes magyar leírás: mind a 153 paraméter, 4 gyakorlati rendszerpélda és 8 kész HA riasztási automatizáció.",
     "doc_en_title": "🇬🇧 Angol kézikönyv (DOCUMENTATION_EN.md)",
-    "doc_en_sub": "Complete English manual: all 147 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
+    "doc_en_sub": "Complete English manual: all 153 parameters, 4 real-world system blueprints & 8 ready-to-use HA automations.",
     "doc_download_gh": "Letöltés GitHubról (.md)",
     "doc_open_gh": "Megnyitás GitHubon ↗",
     "doc_downloading": "Letöltés GitHubról…",
@@ -455,7 +503,10 @@
     "room_boost_cancelled": "Helyiség Boost leállítva",
     "pump_eco_updated": "Energiatakarékos szivattyú mód frissítve",
     "pump_eco_learning_reset": "Eco előforgatási tanulás nullázva",
-    "kids_control_updated": "Gyerek kártya szülői engedély frissítve"
+    "kids_control_updated": "Gyerek kártya szülői engedély frissítve",
+    "copied_master_all": "Fő órarend átmásolva minden eszköz saját táblájába.",
+    "copied_to_master": "Eszköz órarendje átmásolva a Fő órarendbe.",
+    "copied_from_master": "Fő órarend átmásolva erre az eszközre (Saját órarend bekapcsolva)."
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
@@ -651,7 +702,23 @@
     "buffer_volume_liters": "Puffertartály térfogata (liter)",
     "pump_eco_idle_loss_kw": "Üresjárati keringetési veszteség becsléshez (kW, 0 = auto)",
     "analytics_retention_days": "Elemzési adatok megőrzési ideje (nap)",
-    "analytics_retention_days_help": "Ennyi napnál régebbi óránkénti elemzési rekordokat és eseményeket naponta automatikusan törli a helyi SQLite adatbázis. 0 = korlátlan megőrzés."
+    "analytics_retention_days_help": "Ennyi napnál régebbi óránkénti elemzési rekordokat és eseményeket naponta automatikusan törli a helyi SQLite adatbázis. 0 = korlátlan megőrzés.",
+    "has_direct_electric": "Közvetlen elektromos fűtés (SCOP 1: konvektor, hőlégbefúvó, infrapanel, fűtőfilm)",
+    "has_gas_convector": "Gázkonvektoros fűtés (okos és passzív gázkonvektorok)",
+    "direct_electric_entities": "Közvetlen elektromos fűtőeszközök (climate.* termosztát vagy switch.* on-off relé)",
+    "gas_convector_entities": "Okos gázkonvektorok (climate.* termosztát vagy switch.* relé)",
+    "direct_electric_unit_watts": "SCOP 1 alapértelmezett teljesítmény (W)",
+    "direct_electric_unit_watts_help": "Akkor használt névleges teljesítmény, ha az eszköznek az Eszközök fülön nincs külön wattértéke megadva.",
+    "direct_electric_pv_dump": "SCOP 1 fűtők használata PV-többletnél (dump-load)",
+    "direct_electric_pv_dump_help": "Ha a napelem feleslege a klímák felett is megmarad, elindítja a közvetlen elektromos fűtőket (több fokozatnál a beleférő legmagasabb fokozaton).",
+    "direct_electric_allow_battery": "SCOP 1 fűtők engedélyezése akkumulátorról",
+    "direct_electric_allow_battery_help": "Alapértelmezetten KI, hogy a kis hatásfokú (SCOP 1) fűtőtestek ne merítsék le gyorsan az akkut, ha van más forrás is a szobában.",
+    "direct_electric_min_switch_sec": "SCOP 1 relé minimális kapcsolási idő (mp)",
+    "direct_electric_min_switch_sec_help": "On-off konnektorok/relék kattogás elleni védelme két kapcsolás között (alap: 120 mp).",
+    "gas_convector_heat_threshold": "Passzív gázkonvektor alapértelmezett fűtés-küszöb (°C)",
+    "gas_convector_heat_threshold_help": "Felületi/közeli hőmérő esetén ennyi °C felett tekinti aktívan fűtőnek a kézi gázkonvektort (2 °C leállási hiszterézissel).",
+    "gas_convector_min_switch_sec": "Okos gázkonvektor relé minimális kapcsolási idő (mp)",
+    "gas_convector_min_switch_sec_help": "Relés gázkonvektor-vezérlésnél két kapcsolás közötti védelmi idő (alap: 180 mp)."
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -771,7 +838,7 @@
   },
   "backup": {
     "card_title": "💾 Teljes konfiguráció mentése és visszaállítása",
-    "card_desc": "Mentsd el egyetlen hordozható ZIP csomagba a teljes rendszert (config.json mind a 147 paraméterrel, órarendekkel, szobákkal és tanult értékekkel + opcionálisan az online snapshotként kimentett SQLite elemzési adatbázis). Visszaállításkor a régi .json és az új .zip csomagok egyaránt támogatottak.",
+    "card_desc": "Mentsd el egyetlen hordozható ZIP csomagba a teljes rendszert (config.json mind a 153 paraméterrel, órarendekkel, szobákkal és tanult értékekkel + opcionálisan az online snapshotként kimentett SQLite elemzési adatbázis). Visszaállításkor a régi .json és az új .zip csomagok egyaránt támogatottak.",
     "btn_export_full": "Csak konfig (JSON)",
     "btn_import_full": "Konfig betöltése fájlból…",
     "modal_title": "Konfiguráció visszaállítása fájlból",
@@ -924,7 +991,24 @@
     "tl_electric_battery": "Klíma/A2W — Akkumulátorról",
     "tl_electric_grid": "Klíma/A2W — Hálózatról (Grid)",
     "src_grid": "Hálózat",
-    "src_battery": "Akku"
+    "src_battery": "Akku",
+    "emitter_electric_convector": "Elektromos konvektor",
+    "emitter_electric_convector_short": "E-Konv.",
+    "emitter_fan_heater": "Elektromos hőlégbefúvó",
+    "emitter_fan_heater_short": "Hőlégbef.",
+    "emitter_infrared_panel": "Infrapanel",
+    "emitter_infrared_panel_short": "Infra",
+    "emitter_heating_film": "Fűtőfilm / fűtőszőnyeg",
+    "emitter_heating_film_short": "Fűtőfilm",
+    "emitter_gas_convector": "Gázkonvektor",
+    "emitter_gas_convector_short": "Gázkonv.",
+    "pgas_warn_short": "Passzív gázkonvektor jelzőszenzor nélkül (kimarad a matekból) — kattints a részletekért!",
+    "drawer_pgas_err_title": "Konfigurációs hiba — Passzív gázkonvektor kimarad a számításból!",
+    "drawer_pgas_missing_msg": "Nincs megadva fűtésjelző szenzor (felületi hőmérő vagy bimetálos/ESP binary_sensor). Emiatt a vezérlő nem tudja, mikor fűt, és kihagyja a szobai matekból.",
+    "drawer_pgas_unavail_msg": "A megadott fűtésjelző szenzor ({sensor}) jelenleg nem elérhető (unavailable), ezért a konvektor kimarad a számításból.",
+    "drawer_pgas_fix_btn": "Javítás (Eszközök & Szobák) →",
+    "drawer_aux_heaters_title": "Közvetlen elektromos / Gázkonvektor kézi vezérlés",
+    "drawer_aux_manual_rem": "Kézi indítás aktív ({min} perc van hátra)"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",
@@ -1015,5 +1099,7 @@
     "toast_integrity_fail": "SQLite integritási hiba: {msg}",
     "toast_reset": "Az elemző adatbázis sikeresen lenullázva és tömörítve.",
     "err_action": "Adatbázis műveleti hiba: {err}"
-  }
+  },
+  "device_type_direct_electric": "Közvetlen elektromos (SCOP 1)",
+  "device_type_gas_convector": "Gázkonvektor"
 }

@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
-from .const import DOMAIN, STORAGE_VERSION
+from .const import DIRECT_ELECTRIC_EMITTER_TYPES, DOMAIN, GAS_CONVECTOR_EMITTER_TYPE, STORAGE_VERSION
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 NORMAL_SCHEDULE_OPTION = "__normal_schedule__"
@@ -36,11 +36,21 @@ def _nearest_monday_iso(ref: date | None = None) -> str:
 class ScheduleManager:
     """Manages 1-4 week rotation schedules, special days, templates, devices, rooms, and heating circuits."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str, fancoils: list[str], acs: list[str]):
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        fancoils: list[str],
+        acs: list[str],
+        direct_electrics: list[str] | None = None,
+        gas_convectors: list[str] | None = None,
+    ):
         self.hass = hass
         self.entry_id = entry_id
         self.fancoils = list(fancoils)
         self.acs = list(acs)
+        self.direct_electrics = list(direct_electrics or [])
+        self.gas_convectors = list(gas_convectors or [])
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_schedule_{entry_id}")
         self.data: dict[str, Any] = {}
         self.active_season = "winter"
@@ -48,6 +58,7 @@ class ScheduleManager:
         self.selected_template_id: str | None = None
         self.heating_circuits: list[dict[str, Any]] = []
         self.rooms: list[dict[str, Any]] = []
+        self.passive_gas_convectors: list[dict[str, Any]] = []
 
     async def async_load(self) -> dict[str, Any]:
         loaded = await self._store.async_load()
@@ -67,6 +78,9 @@ class ScheduleManager:
             )
             self.heating_circuits = self._normalize_circuits(loaded.get("heating_circuits", []))
             self.rooms = self._normalize_rooms(loaded.get("rooms", []))
+            self.passive_gas_convectors = self._normalize_passive_gas_convectors(
+                loaded.get("passive_gas_convectors", [])
+            )
         else:
             legacy_profile = self._normalize(loaded)
             self.profiles = {
@@ -76,6 +90,9 @@ class ScheduleManager:
             self.selected_template_id = None
             self.heating_circuits = self._normalize_circuits(loaded.get("heating_circuits", []))
             self.rooms = self._normalize_rooms(loaded.get("rooms", []))
+            self.passive_gas_convectors = self._normalize_passive_gas_convectors(
+                loaded.get("passive_gas_convectors", [])
+            )
         self._migrate_room_wall_thermostats_to_devices()
         self.data = self.profiles[self.active_season]
         if self._find_template(self.selected_template_id) is None:
@@ -92,6 +109,14 @@ class ScheduleManager:
                 self.heating_circuits = self._normalize_circuits(new_data.get("heating_circuits", []))
             if "rooms" in new_data:
                 self.rooms = self._normalize_rooms(new_data.get("rooms", []))
+            if "passive_gas_convectors" in new_data:
+                self.passive_gas_convectors = self._normalize_passive_gas_convectors(
+                    new_data.get("passive_gas_convectors", [])
+                )
+            elif "rooms" in new_data:
+                self.passive_gas_convectors = self._normalize_passive_gas_convectors(
+                    self.passive_gas_convectors
+                )
             incoming_profiles = new_data.get("profiles")
             if isinstance(incoming_profiles, dict):
                 for profile_season in ("winter", "summer"):
@@ -101,7 +126,7 @@ class ScheduleManager:
             active_profile = {
                 key: value
                 for key, value in new_data.items()
-                if key not in ("active_season", "profiles", "heating_circuits", "rooms", "selected_template_id")
+                if key not in ("active_season", "profiles", "heating_circuits", "rooms", "passive_gas_convectors", "selected_template_id")
             }
             if active_profile:
                 self.profiles[self.active_season] = self._normalize(active_profile)
@@ -119,6 +144,12 @@ class ScheduleManager:
                     "emitter_type",
                     "isolation_valve",
                     "isolation_valve_delay_sec",
+                    "power_watts",
+                    "power_stages",
+                    "power_stage_entity",
+                    "power_sensor",
+                    "frost_only",
+                    "use_custom_schedule",
                 )
                 for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
                     for s_name in ("winter", "summer"):
@@ -169,7 +200,7 @@ class ScheduleManager:
     def _normalize_rooms(self, raw_rooms: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_rooms, list):
             return []
-        valid_devices = set(self.fancoils) | set(self.acs)
+        valid_devices = set(self.fancoils) | set(self.acs) | set(self.direct_electrics) | set(self.gas_convectors)
         result: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         for idx, r in enumerate(raw_rooms):
@@ -222,6 +253,43 @@ class ScheduleManager:
                 "wall_thermostats": walls,
             })
         return result
+
+    def _normalize_passive_gas_convectors(self, raw_items: Any) -> list[dict[str, Any]]:
+        """Normalizes passive (dumb) gas convectors. Allows unmonitored entries (empty indicator_entity) so UI/health checker can flag them while coordinator excludes them from math."""
+        if not isinstance(raw_items, list):
+            return []
+        valid_room_ids = {r["id"] for r in self.rooms}
+        result: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for idx, item in enumerate(raw_items):
+            if not isinstance(item, dict):
+                continue
+            ind = str(item.get("indicator_entity") or "").strip()
+            if ind and not (ind.startswith("sensor.") or ind.startswith("binary_sensor.")):
+                ind = ""
+            rid = str(item.get("room_id") or "").strip()
+            if valid_room_ids and rid and rid not in valid_room_ids:
+                rid = ""
+            cid = str(item.get("id") or f"pgas_{idx + 1}").strip() or f"pgas_{idx + 1}"
+            if cid in seen_ids:
+                cid = f"{cid}_{idx + 1}"
+            seen_ids.add(cid)
+            try:
+                thr = round(max(25.0, min(90.0, float(item.get("heat_threshold_c", 38.0) or 38.0))), 1)
+            except (TypeError, ValueError):
+                thr = 38.0
+            result.append({
+                "id": cid,
+                "name": str(item.get("name") or f"Gázkonvektor {idx + 1}").strip() or f"Gázkonvektor {idx + 1}",
+                "room_id": rid,
+                "indicator_entity": ind,
+                "heat_threshold_c": thr,
+                "enabled": bool(item.get("enabled", True)),
+            })
+        return result
+
+    def get_passive_gas_convectors(self) -> list[dict[str, Any]]:
+        return copy.deepcopy(self.passive_gas_convectors)
 
     def get_circuits(self) -> list[dict[str, Any]]:
         return self.heating_circuits
@@ -387,6 +455,7 @@ class ScheduleManager:
             "selected_template_id": self.selected_template_id,
             "heating_circuits": self.heating_circuits,
             "rooms": self.rooms,
+            "passive_gas_convectors": self.passive_gas_convectors,
             "profiles": self.profiles,
         })
 
@@ -396,6 +465,7 @@ class ScheduleManager:
             "selected_template_id": self.selected_template_id,
             "heating_circuits": copy.deepcopy(self.heating_circuits),
             "rooms": copy.deepcopy(self.rooms),
+            "passive_gas_convectors": copy.deepcopy(self.passive_gas_convectors),
             "profiles": copy.deepcopy(self.profiles),
             **copy.deepcopy(self.data),
         }
@@ -416,9 +486,50 @@ class ScheduleManager:
         raw_devices = raw.get("devices", {}) if isinstance(raw.get("devices"), dict) else {}
         devices: dict[str, dict[str, Any]] = {}
 
-        all_entities = [(e, "fancoil", 22.0, 0) for e in self.fancoils] + [
-            (e, "ac", 19.5, idx + 1) for idx, e in enumerate(self.acs)
-        ]
+        def _norm_weeks_dict(raw_w: Any, def_t: float) -> dict[str, dict[str, list[dict[str, Any]]]]:
+            rw = raw_w if isinstance(raw_w, dict) else {}
+            out_w: dict[str, dict[str, list[dict[str, Any]]]] = {}
+            for w in range(1, 5):
+                wk = str(w)
+                w_data = rw.get(wk, {}) if isinstance(rw.get(wk), dict) else {}
+                week_norm: dict[str, list[dict[str, Any]]] = {}
+                for day in DAY_KEYS:
+                    hours = w_data.get(day)
+                    if isinstance(hours, list) and len(hours) == 24:
+                        norm_hours = []
+                        for h in hours:
+                            if isinstance(h, dict):
+                                is_on = bool(h.get("on", True))
+                                try:
+                                    t_val = float(h.get("temp", def_t))
+                                except (TypeError, ValueError):
+                                    t_val = def_t
+                                norm_hours.append({"on": is_on, "temp": round(t_val * 2) / 2})
+                            else:
+                                norm_hours.append({"on": True, "temp": def_t})
+                        week_norm[day] = norm_hours
+                    else:
+                        week_norm[day] = _default_day_hours(def_t, True)
+                out_w[wk] = week_norm
+            return out_w
+
+        had_master_weeks = isinstance(raw.get("master_weeks"), dict)
+        if had_master_weeks:
+            master_weeks = _norm_weeks_dict(raw.get("master_weeks"), 21.0)
+        else:
+            seed_weeks = None
+            for _d in raw_devices.values():
+                if isinstance(_d, dict) and isinstance(_d.get("weeks"), dict):
+                    seed_weeks = _d["weeks"]
+                    break
+            master_weeks = _norm_weeks_dict(seed_weeks, 21.0)
+
+        all_entities = (
+            [(e, "fancoil", 22.0, 0) for e in self.fancoils]
+            + [(e, "ac", 19.5, idx + 1) for idx, e in enumerate(self.acs)]
+            + [(e, "direct_electric", 20.5, idx + 1) for idx, e in enumerate(self.direct_electrics)]
+            + [(e, "gas_convector", 21.0, 0) for e in self.gas_convectors]
+        )
 
         for entity_id, dev_type, def_temp, def_prio in all_entities:
             existing = raw_devices.get(entity_id, {}) if isinstance(raw_devices.get(entity_id), dict) else {}
@@ -453,39 +564,90 @@ class ScheduleManager:
                 raw_offset = 0.0
             temp_offset = max(-5.0, min(5.0, round(raw_offset * 2) / 2))
 
-            if dev_type == "fancoil":
+            is_switch_ent = str(entity_id).startswith(("switch.", "input_boolean."))
+            if dev_type in ("fancoil", "direct_electric", "gas_convector"):
+                def_h_on = 0.3 if (is_switch_ent and dev_type in ("direct_electric", "gas_convector")) else 0.0
+                def_h_off = 0.2 if (is_switch_ent and dev_type in ("direct_electric", "gas_convector")) else 0.0
                 try:
-                    h_on = round(max(0.0, min(3.0, float(existing.get("hysteresis_on", 0.0) or 0.0))), 1)
+                    raw_hon = existing.get("hysteresis_on", def_h_on)
+                    h_on = round(max(0.0, min(3.0, float(def_h_on if raw_hon is None else raw_hon))), 1)
                 except (TypeError, ValueError):
-                    h_on = 0.0
+                    h_on = def_h_on
                 try:
-                    h_off = round(max(0.0, min(3.0, float(existing.get("hysteresis_off", 0.0) or 0.0))), 1)
+                    raw_hoff = existing.get("hysteresis_off", def_h_off)
+                    h_off = round(max(0.0, min(3.0, float(def_h_off if raw_hoff is None else raw_hoff))), 1)
                 except (TypeError, ValueError):
-                    h_off = 0.0
+                    h_off = def_h_off
             else:
-                # Inverter split ACs intentionally do not use bang-bang hysteresis
                 h_on = 0.0
                 h_off = 0.0
 
+            raw_em = str(existing.get("emitter_type") or "")
+            if dev_type == "fancoil":
+                norm_em = raw_em if raw_em in ("fancoil", "radiator", "underfloor", "ceiling") else "fancoil"
+            elif dev_type == "direct_electric":
+                norm_em = raw_em if raw_em in DIRECT_ELECTRIC_EMITTER_TYPES else "electric_convector"
+            elif dev_type == "gas_convector":
+                norm_em = GAS_CONVECTOR_EMITTER_TYPE
+            else:
+                norm_em = "ac"
+
+            norm_stages: list[int] = []
+            if dev_type == "direct_electric":
+                raw_stages = existing.get("power_stages", [])
+                if isinstance(raw_stages, str):
+                    parts = [p.strip() for p in raw_stages.replace(";", ",").replace("-", ",").split(",") if p.strip()]
+                elif isinstance(raw_stages, list):
+                    parts = raw_stages
+                else:
+                    parts = []
+                parsed_s: list[int] = []
+                for ps in parts:
+                    try:
+                        sv = int(round(float(ps)))
+                        if 50 <= sv <= 15000:
+                            parsed_s.append(sv)
+                    except (TypeError, ValueError):
+                        continue
+                norm_stages = sorted(set(parsed_s))
+                try:
+                    raw_pw = existing.get("power_watts", norm_stages[-1] if norm_stages else 1500)
+                    norm_pw = max(50, min(15000, int(round(float(raw_pw or 1500)))))
+                except (TypeError, ValueError):
+                    norm_pw = norm_stages[-1] if norm_stages else 1500
+                stage_ent = str(existing.get("power_stage_entity") or "").strip()
+                pwr_sensor = str(existing.get("power_sensor") or "").strip()
+            else:
+                norm_pw = 0
+                stage_ent = ""
+                pwr_sensor = ""
+
             devices[entity_id] = {
                 "type": dev_type,
-                "emitter_type": (
-                    str(existing.get("emitter_type"))
-                    if dev_type == "fancoil" and str(existing.get("emitter_type")) in ("fancoil", "radiator", "underfloor", "ceiling")
-                    else ("ac" if dev_type == "ac" else "fancoil")
-                ),
+                "emitter_type": norm_em,
                 "enabled": bool(existing.get("enabled", True)),
-                "priority": int(existing.get("priority", def_prio)) if dev_type == "ac" else 0,
+                "priority": int(existing.get("priority", def_prio)) if dev_type in ("ac", "direct_electric") else 0,
                 "temp_offset": temp_offset,
                 "hysteresis_on": h_on,
                 "hysteresis_off": h_off,
-                "can_cool": bool(existing.get("can_cool", dev_type == "ac")),
+                "can_cool": bool(existing.get("can_cool", dev_type == "ac")) if dev_type in ("ac", "fancoil") else False,
                 "can_trigger_pump": bool(existing.get("can_trigger_pump", True)) if dev_type == "fancoil" else False,
                 "room_temp_sensor": existing.get("room_temp_sensor") or "",
                 "window_sensors": self._normalize_window_sensors(existing),
                 "mirror_thermostats": self._normalize_mirror_thermostats(existing),
                 "isolation_valve": str(existing.get("isolation_valve") or "").strip() if dev_type == "fancoil" else "",
                 "isolation_valve_delay_sec": max(0, min(300, int(existing.get("isolation_valve_delay_sec", 10) if existing.get("isolation_valve_delay_sec") is not None else 10))) if dev_type == "fancoil" else 0,
+                "power_watts": norm_pw,
+                "power_stages": norm_stages,
+                "power_stage_entity": stage_ent,
+                "power_sensor": pwr_sensor,
+                "frost_only": bool(existing.get("frost_only", False)) if dev_type == "direct_electric" else False,
+                "use_custom_schedule": bool(
+                    existing.get(
+                        "use_custom_schedule",
+                        bool((not had_master_weeks) and (entity_id in raw_devices)),
+                    )
+                ),
                 "weeks": weeks,
             }
 
@@ -565,13 +727,14 @@ class ScheduleManager:
         return {
             "cycle_weeks": cycle_weeks,
             "cycle_start_monday": cycle_start,
+            "master_weeks": master_weeks,
             "devices": devices,
             "templates": templates,
             "special_days": special_days,
         }
 
     def _normalize_mirror_thermostats(self, device: dict[str, Any]) -> list[str]:
-        valid_controlled = set(self.fancoils) | set(self.acs)
+        valid_controlled = set(self.fancoils) | set(self.acs) | set(self.direct_electrics) | set(self.gas_convectors)
         raw = device.get("mirror_thermostats")
         if isinstance(raw, list):
             return list(dict.fromkeys(
@@ -664,24 +827,48 @@ class ScheduleManager:
         return matched[0]
 
     def get_device_config(self, entity_id: str) -> dict[str, Any]:
+        if entity_id in self.acs:
+            fb_type = "ac"
+        elif entity_id in self.direct_electrics:
+            fb_type = "direct_electric"
+        elif entity_id in self.gas_convectors:
+            fb_type = "gas_convector"
+        else:
+            fb_type = "fancoil"
         return self.data.get("devices", {}).get(entity_id, {
-            "type": "ac" if entity_id in self.acs else "fancoil",
+            "type": fb_type,
+            "emitter_type": (
+                "electric_convector" if fb_type == "direct_electric"
+                else (GAS_CONVECTOR_EMITTER_TYPE if fb_type == "gas_convector" else fb_type)
+            ),
             "enabled": True,
             "priority": 1,
             "temp_offset": 0.0,
             "hysteresis_on": 0.0,
             "hysteresis_off": 0.0,
-            "can_cool": entity_id in self.acs,
-            "can_trigger_pump": entity_id not in self.acs,
+            "can_cool": fb_type == "ac",
+            "can_trigger_pump": fb_type == "fancoil",
             "room_temp_sensor": "",
             "window_sensors": [],
             "mirror_thermostats": [],
+            "power_watts": 1500 if fb_type == "direct_electric" else 0,
+            "power_stages": [],
+            "power_stage_entity": "",
+            "power_sensor": "",
+            "frost_only": False,
+            "use_custom_schedule": False,
         })
 
     def get_ordered_acs(self) -> list[str]:
         return sorted(
             self.acs,
             key=lambda e: (self.get_device_config(e).get("priority", 99), self.acs.index(e)),
+        )
+
+    def get_ordered_direct_electrics(self) -> list[str]:
+        return sorted(
+            self.direct_electrics,
+            key=lambda e: (self.get_device_config(e).get("priority", 99), self.direct_electrics.index(e)),
         )
 
     def resolve_device_slot(self, entity_id: str, now_local: datetime) -> dict[str, Any]:
@@ -740,33 +927,47 @@ class ScheduleManager:
                         "cycle_week": week_num,
                         "cycle_day": day_key,
                     }
+            use_custom = bool(dev.get("use_custom_schedule", False))
+            weeks_src = (
+                dev["weeks"]
+                if (use_custom or not isinstance(self.data.get("master_weeks"), dict))
+                else self.data["master_weeks"]
+            )
             if sp_type == "use_cycle_day":
                 w_str = str(special.get("cycle_week", 1))
                 d_key = special.get("cycle_day", "sun")
-                cell = dev["weeks"][w_str][d_key][hour]
+                cell = weeks_src[w_str][d_key][hour]
                 return {
                     "enabled": enabled,
                     "on": enabled and bool(cell["on"]),
                     "temp": float(cell["temp"]),
-                    "slot_key": f"spday:{special['id']}:{w_str}:{d_key}:{hour}:{cell['on']}:{cell['temp']}",
+                    "slot_key": f"spday:{special['id']}:{'c' if use_custom else 'm'}:{w_str}:{d_key}:{hour}:{cell['on']}:{cell['temp']}",
                     "source": "special_cycle",
                     "is_vacation": False,
                     "special_name": sp_name,
                     "cycle_week": int(w_str),
                     "cycle_day": d_key,
+                    "uses_master": not use_custom,
                 }
 
-        cell = dev["weeks"][str(week_num)][day_key][hour]
+        use_custom = bool(dev.get("use_custom_schedule", False))
+        weeks_src = (
+            dev["weeks"]
+            if (use_custom or not isinstance(self.data.get("master_weeks"), dict))
+            else self.data["master_weeks"]
+        )
+        cell = weeks_src[str(week_num)][day_key][hour]
         return {
             "enabled": enabled,
             "on": enabled and bool(cell["on"]),
             "temp": float(cell["temp"]),
-            "slot_key": f"cyc:{week_num}:{day_key}:{hour}:{cell['on']}:{cell['temp']}",
-            "source": "cycle",
+            "slot_key": f"cyc:{'c' if use_custom else 'm'}:{week_num}:{day_key}:{hour}:{cell['on']}:{cell['temp']}",
+            "source": "cycle" if use_custom else "master_cycle",
             "is_vacation": False,
             "special_name": None,
             "cycle_week": week_num,
             "cycle_day": day_key,
+            "uses_master": not use_custom,
         }
 
 

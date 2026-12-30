@@ -417,7 +417,7 @@ class HybridHeatingAnalyticsDB:
                 elif effective_tag == "electric_grid":
                     b["sec_grid"] += elapsed
                     b["kwh_grid"] += max(0.0, float(active_elec_watts)) * elapsed / 3_600_000.0
-                elif effective_tag == "gas_heating":
+                elif effective_tag in ("gas_heating", "gas_convector_heating"):
                     b["sec_gas"] += elapsed
                 else:
                     b["sec_other"] += elapsed

@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.3.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -87,9 +87,13 @@ class HybridHeatingPanel extends HTMLElement {
 
     // Persistent transient UI form states (prevents any control from ever snapping back to defaults!)
     const todayIso = new Date().toISOString().slice(0, 10);
+    this._schedSubTab = "master";
+    this._selectedHours = new Set();
+    this._lastClickedHour = null;
     this._qState = { from: 6, to: 22, on: "1", temp: "" };
     this._tplQState = { from: 6, to: 22, on: "1", temp: "" };
     this._copyTargetDev = "";
+    this._copyMasterTarget = "__all__";
     this._newTplName = "";
     this._spDraft = {
       name: "",
@@ -148,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.3.0";
+    return this._data?.version || this._panel?.config?.version || "2.4.0";
   }
 
   _hasActiveInputFocus() {
@@ -774,8 +778,10 @@ class HybridHeatingPanel extends HTMLElement {
     }
 
     // 3) Room completeness checks
+    const pgasList = sched.passive_gas_convectors || [];
     for (const rm of rooms) {
-      if (!(rm.devices || []).length) {
+      const hasRoomPgas = pgasList.some((pg) => pg.enabled !== false && pg.room_id === rm.id);
+      if (!(rm.devices || []).length && !hasRoomPgas) {
         warnings.push({
           level: "warn",
           text: this.t("devices.health_room_no_devices", { room: rm.name || rm.id }),
@@ -798,6 +804,13 @@ class HybridHeatingPanel extends HTMLElement {
         warnings.push({
           level: "warn",
           text: this.t("devices.health_fc_no_sensor", { device: this._devName(did) }), fixTab: "devices",
+        });
+      }
+      const isSwHeater = (d.type === "direct_electric" || d.type === "gas_convector") && (did.startsWith("switch.") || did.startsWith("input_boolean."));
+      if (isSwHeater && !hasRoomSensor) {
+        warnings.push({
+          level: "warn",
+          text: this.t("devices.health_switch_heater_no_sensor", { device: this._devName(did) }), fixTab: "devices",
         });
       }
       const isGeneric = Boolean(liveDevs[did]?.is_generic_thermostat);
@@ -825,6 +838,34 @@ class HybridHeatingPanel extends HTMLElement {
             text: this.t("devices.health_mixed_cool_unisolated", { circuit: circ.name || circ.id, device: this._devName(did) }),
           });
         }
+      }
+    }
+    // 6) Passive (dumb) gas convector indicator-sensor checks
+    const livePgasMap = {};
+    (this._data?.status?.passive_gas_convectors || []).forEach((pg) => { livePgasMap[pg.id] = pg; });
+    for (const pg of (sched.passive_gas_convectors || [])) {
+      if (pg.enabled === false) continue;
+      const pgName = pg.name || pg.id;
+      const ind = String(pg.indicator_entity || "").trim();
+      if (!ind) {
+        warnings.push({
+          level: "warn",
+          fixTab: "devices",
+          text: this.t("devices.health_pgas_no_indicator", { name: pgName }),
+        });
+      } else if (livePgasMap[pg.id] && !livePgasMap[pg.id].available) {
+        warnings.push({
+          level: "warn",
+          fixTab: "devices",
+          text: this.t("devices.health_pgas_sensor_unavail", { name: pgName, sensor: ind }),
+        });
+      }
+      if (!pg.room_id) {
+        warnings.push({
+          level: "warn",
+          fixTab: "devices",
+          text: this.t("devices.health_pgas_no_room", { name: pgName }),
+        });
       }
     }
     return warnings;
@@ -1130,6 +1171,16 @@ class HybridHeatingPanel extends HTMLElement {
         .db-stat-box { background: rgba(148,163,184,0.07); border: 1px solid var(--divider-color, #334155); border-radius: 10px; padding: 10px 12px; }
         .db-stat-box .k { font-size: 11px; opacity: .72; }
         .db-stat-box .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+        .sched-subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+        .sched-subtab { padding: 8px 14px; border-radius: 9px; font-weight: 700; font-size: 13px; cursor: pointer; border: 1px solid var(--divider-color, #334155); background: rgba(148,163,184,0.08); color: inherit; }
+        .sched-subtab.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
+        .master-dev-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .master-dev-chip { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(74,222,128,0.45); background: rgba(74,222,128,0.12); color: #86efac; }
+        .master-dev-chip.custom { border-color: rgba(148,163,184,0.35); background: rgba(148,163,184,0.1); color: #94a3b8; }
+        .hour-cell { transition: border-color .12s, box-shadow .12s, background .12s; }
+        .hour-cell.selectable .hour-hdr { cursor: pointer; user-select: none; }
+        .hour-cell.selected { border-color: #38bdf8 !important; box-shadow: 0 0 0 2px rgba(56,189,248,0.45); background: rgba(56,189,248,0.14) !important; }
+        .hour-cell.readonly-master { opacity: .62; }
 
         .drawer-bg {
           position: fixed; inset: 0; z-index: 140; background: rgba(0,0,0,0.48);
@@ -2019,6 +2070,8 @@ class HybridHeatingPanel extends HTMLElement {
       a2w_heating: "#fb7185",
       a2w_pv_buffer_heating: "#eab308",
       gas_heating: "#ef4444",
+      gas_convector_heating: "#fb7185",
+      direct_electric_heating: "#f59e0b",
       bivalent_comfort_heating: "#60a5fa",
       min_temp_fallback_heating: "#818cf8",
       away_eco_heating: "#94a3b8",
@@ -2111,12 +2164,13 @@ class HybridHeatingPanel extends HTMLElement {
 
   _renderScadaEmitterBadge(d, bx, by, bw, bh, isCoolGlobal, forceHeat = false) {
     const et = d.emitter_type || (d.type === "ac" ? "ac" : "fancoil");
-    const isHeat = Boolean(d.active_heating || (forceHeat && d.type === "fancoil" && !d.active_cooling));
-    const isCool = Boolean(d.active_cooling);
+    const isWarn = Boolean(d.unmonitored || d.missing_indicator);
+    const isHeat = Boolean(!isWarn && (d.active_heating || (forceHeat && d.type === "fancoil" && !d.active_cooling)));
+    const isCool = Boolean(!isWarn && d.active_cooling);
     const on = isHeat || isCool;
-    const col = isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#64748b");
-    const bg = isCool ? "rgba(56,189,248,0.14)" : (isHeat ? "rgba(249,115,22,0.16)" : "rgba(30,41,59,0.85)");
-    const stroke = isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#334155");
+    const col = isWarn ? "#f59e0b" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#64748b"));
+    const bg = isWarn ? "rgba(245,158,11,0.18)" : (isCool ? "rgba(56,189,248,0.14)" : (isHeat ? "rgba(249,115,22,0.16)" : "rgba(30,41,59,0.85)"));
+    const stroke = isWarn ? "#ef4444" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#334155"));
     const hasValve = Boolean(d.isolation_valve);
     const ix = bx + Math.round((bw - 30) / 2);
     const iy = by + 4;
@@ -2175,6 +2229,57 @@ class HybridHeatingPanel extends HTMLElement {
             <path d="M ${ix + 21} ${iy + 17} L ${ix + 21} ${iy + 21}"/>
           </g>
         ` : ""}`;
+    } else if (et === "electric_convector") {
+      lbl = this.t("scada.emitter_electric_convector_short");
+      art = `
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.2" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 8} ${iy + 4} Q ${ix + 10} ${iy + 2} ${ix + 8} ${iy}"/>
+            <path d="M ${ix + 15} ${iy + 4} Q ${ix + 17} ${iy + 2} ${ix + 15} ${iy}"/>
+            <path d="M ${ix + 22} ${iy + 4} Q ${ix + 24} ${iy + 2} ${ix + 22} ${iy}"/>
+          </g>
+        ` : ""}
+        <rect x="${ix + 2}" y="${iy + 6}" width="26" height="14" rx="2.5" fill="#1e293b" stroke="${col}" stroke-width="1.4"/>
+        <path d="M ${ix + 16} ${iy + 8} L ${ix + 12} ${iy + 13} H ${ix + 15} L ${ix + 13} ${iy + 18} L ${ix + 19} ${iy + 12} H ${ix + 16} Z" fill="${on ? "#facc15" : "#64748b"}"/>`;
+    } else if (et === "fan_heater") {
+      lbl = this.t("scada.emitter_fan_heater_short");
+      art = `
+        <rect x="${ix + 3}" y="${iy + 4}" width="24" height="17" rx="3.5" fill="#1e293b" stroke="${col}" stroke-width="1.4"/>
+        <circle cx="${ix + 12}" cy="${iy + 12.5}" r="5.5" fill="none" stroke="${col}" stroke-width="1.2"/>
+        <circle cx="${ix + 12}" cy="${iy + 12.5}" r="1.6" fill="${col}"/>
+        <line x1="${ix + 20}" y1="${iy + 8}" x2="${ix + 24}" y2="${iy + 8}" stroke="${on ? "#facc15" : "#475569"}" stroke-width="1.3"/>
+        <line x1="${ix + 20}" y1="${iy + 12.5}" x2="${ix + 24}" y2="${iy + 12.5}" stroke="${on ? col : "#475569"}" stroke-width="1.3"/>
+        <line x1="${ix + 20}" y1="${iy + 17}" x2="${ix + 24}" y2="${iy + 17}" stroke="${on ? col : "#475569"}" stroke-width="1.3"/>`;
+    } else if (et === "infrared_panel") {
+      lbl = this.t("scada.emitter_infrared_panel_short");
+      art = `
+        <rect x="${ix + 2}" y="${iy + 3}" width="26" height="12" rx="2" fill="${on ? "rgba(239,68,68,0.28)" : "#1e293b"}" stroke="${on ? "#ef4444" : col}" stroke-width="1.4"/>
+        <line x1="${ix + 6}" y1="${iy + 9}" x2="${ix + 24}" y2="${iy + 9}" stroke="${on ? "#fb923c" : "#475569"}" stroke-width="1.3"/>
+        ${on ? `
+          <g class="scada-wave" stroke="#ef4444" stroke-width="1.2" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 8} ${iy + 16} L ${ix + 6} ${iy + 21}"/>
+            <path d="M ${ix + 15} ${iy + 16} L ${ix + 15} ${iy + 22}"/>
+            <path d="M ${ix + 22} ${iy + 16} L ${ix + 24} ${iy + 21}"/>
+          </g>
+        ` : ""}`;
+    } else if (et === "heating_film") {
+      lbl = this.t("scada.emitter_heating_film_short");
+      art = `
+        <rect x="${ix + 2}" y="${iy + 7}" width="26" height="13" rx="2" fill="#1e293b" stroke="${col}" stroke-width="1.3"/>
+        ${[0, 1, 2, 3].map((k) => `<line x1="${ix + 6 + k * 6}" y1="${iy + 9.5}" x2="${ix + 6 + k * 6}" y2="${iy + 17.5}" stroke="${on ? "#facc15" : "#475569"}" stroke-width="2"/>`).join("")}
+        ${on ? `
+          <g class="scada-wave" stroke="${col}" stroke-width="1.1" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 9} ${iy + 5} L ${ix + 9} ${iy + 1}"/>
+            <path d="M ${ix + 15} ${iy + 5} L ${ix + 15} ${iy + 1}"/>
+            <path d="M ${ix + 21} ${iy + 5} L ${ix + 21} ${iy + 1}"/>
+          </g>
+        ` : ""}`;
+    } else if (et === "gas_convector") {
+      lbl = isWarn ? `⚠ ${this.t("scada.emitter_gas_convector_short")}` : this.t("scada.emitter_gas_convector_short");
+      art = `
+        <rect x="${ix + 2}" y="${iy + 4}" width="26" height="17" rx="2.5" fill="#1e293b" stroke="${col}" stroke-width="1.4" ${isWarn ? 'stroke-dasharray="3,2"' : ""}/>
+        <path d="M ${ix + 15} ${iy + 7} C ${ix + 19} ${iy + 11}, ${ix + 19} ${iy + 16}, ${ix + 15} ${iy + 18} C ${ix + 11} ${iy + 16}, ${ix + 11} ${iy + 11}, ${ix + 15} ${iy + 7} Z" fill="${isWarn ? "#f59e0b" : (on ? "#f97316" : "#475569")}"/>
+        ${on ? `<path d="M ${ix + 15} ${iy + 11} C ${ix + 17} ${iy + 13}, ${ix + 17} ${iy + 16}, ${ix + 15} ${iy + 17} C ${ix + 13} ${iy + 16}, ${ix + 13} ${iy + 13}, ${ix + 15} ${iy + 11} Z" fill="#38bdf8"/>` : ""}`;
     } else {
       // Fancoil unit: cabinet with top louver discharge, front intake grille & spinning micro-fan/air waves
       lbl = this.t("scada.emitter_fancoil");
@@ -2195,7 +2300,7 @@ class HybridHeatingPanel extends HTMLElement {
 
     return `
       <g>
-        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="${isWarn ? 1.6 : 1.1}" ${isWarn ? 'stroke-dasharray="4,2"' : ""}/>
         ${art}
         <text x="${bx + bw / 2}" y="${by + bh - 3}" text-anchor="middle" fill="${on ? "#f8fafc" : "#94a3b8"}" font-size="8.8" font-weight="700">${esc(lbl)}</text>
       </g>`;
@@ -2220,6 +2325,8 @@ class HybridHeatingPanel extends HTMLElement {
     const hasST = Boolean(subs.has_solar_thermal);
     const hasA2W = Boolean(subs.has_a2w_heatpump);
     const hasGas = Boolean(subs.has_gas_boiler);
+    const hasDirectElectric = Boolean(subs.has_direct_electric);
+    const hasGasConvector = Boolean(subs.has_gas_convector);
     const hasHydronic = Boolean(hasBuffer || hasFancoils || hasA2W || hasGas);
 
     const roomsList = Object.values(s.rooms || {});
@@ -2255,7 +2362,7 @@ class HybridHeatingPanel extends HTMLElement {
     const showManifold = hasHydronic && circuits.length > 0;
     const rightCount = Math.max(1, roomNodes.length);
     const leftCount = Math.max(1, leftNodes.length);
-    const midMinH = (hasPv || hasBatt || hasAcs ? 115 : 0) + (hasHydronic ? 125 : 0) + (showManifold ? 105 : 0) + 50;
+    const midMinH = (hasPv || hasBatt || hasAcs || hasDirectElectric ? 115 : 0) + (hasHydronic ? 125 : 0) + (showManifold ? 105 : 0) + 50;
     const svgH = Math.max(410, midMinH, Math.max(leftCount * 130, rightCount * 116) + 56);
     const svgW = 1080;
 
@@ -2273,7 +2380,7 @@ class HybridHeatingPanel extends HTMLElement {
 
     const midX = 392;
     const midW = 226;
-    if (hasPv || hasBatt || hasAcs) {
+    if (hasPv || hasBatt || hasAcs || hasDirectElectric) {
       const elY = hasHydronic ? 28 : Math.round((svgH - 88) / 2);
       pos.elec_hub = { x: midX, y: elY, w: midW, h: 88, cx: midX + midW / 2, cy: elY + 44 };
     }
@@ -2325,30 +2432,59 @@ class HybridHeatingPanel extends HTMLElement {
     const hydronicColor = isCool ? "#38bdf8" : (s.buffer_overheat ? "#ef4444" : "#f97316");
     const hydronicActive = Boolean(s.pump_running || s.fancoil_active || s.a2w?.active || s.gas?.active);
     const pvActive = Number(s.pv_watts || 0) >= 100;
-    const acElectricActive = Object.values(devsMap).some((d) => d.type === "ac" && (d.active_heating || d.active_cooling));
-    const acPowerColor = s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : (isCool ? "#0ea5e9" : "#818cf8"));
+    const elecSrc = s.electric_power_source?.active ? s.electric_power_source.source : null;
+    const elecBackup = s.electric_power_source?.backup || null;
+    const battSupplying = Boolean(
+      hasBatt && (
+        s.battery_heating_active
+        || elecSrc === "electric_battery"
+        || (elecSrc === "electric_pv_partial" && elecBackup === "battery")
+      )
+    );
+    const acElectricActive = Boolean(
+      Object.values(devsMap).some((d) => d.type === "ac" && (d.active_heating || d.active_cooling))
+      || s.electric_power_source?.active
+    );
+    const acPowerColor = elecSrc === "electric_pv_free"
+      ? "#facc15"
+      : (elecSrc === "electric_pv_partial"
+          ? "#a3e635"
+          : (battSupplying
+              ? "#38bdf8"
+              : (elecSrc === "electric_grid"
+                  ? "#f43f5e"
+                  : (s.pure_pv_active ? "#facc15" : (isCool ? "#0ea5e9" : "#818cf8")))));
 
     if (pos.solar_elec && pos.elec_hub) {
       const x1 = pos.solar_elec.x + pos.solar_elec.w;
       const y1 = pos.solar_elec.cy;
       const x2 = pos.elec_hub.x;
       const y2 = pos.elec_hub.cy;
-      const pCol = s.pure_pv_active ? "#facc15" : (s.battery_heating_active ? "#38bdf8" : "#4ade80");
+      const pCol = (elecSrc === "electric_pv_free" || s.pure_pv_active)
+        ? "#facc15"
+        : (elecSrc === "electric_pv_partial"
+            ? "#a3e635"
+            : (battSupplying ? "#38bdf8" : "#4ade80"));
       addPipe(
         bezier(x1, y1, x2, y2),
         pCol,
-        pvActive || s.battery_heating_active,
+        pvActive || battSupplying,
         false,
         this.t("scada.pipe_pv_flow"),
         [
           ["PV", `${Math.round(s.pv_watts || 0)} W`],
+          hasBatt ? [this.t("scada.node_battery"), `${Math.round(s.soc || 0)}%${battSupplying ? ` (${this.t("scada.state_running")})` : ""}`] : null,
           [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
           [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
           [this.t("scada.tt_pv_stage"), `${s.pure_pv_stage ?? 0}`],
         ]
       );
-      if (pvActive) {
+      if (pvActive && battSupplying) {
+        addPipePill((x1 + x2) / 2, (y1 + y2) / 2, `☀ ${Math.round(s.pv_watts || 0)}W + 🔋`, "#a3e635");
+      } else if (pvActive) {
         addPipePill((x1 + x2) / 2, (y1 + y2) / 2, `☀ ${Math.round(s.pv_watts || 0)}W`, "#facc15");
+      } else if (battSupplying) {
+        addPipePill((x1 + x2) / 2, (y1 + y2) / 2, `🔋 ${Math.round(s.soc || 0)}%`, "#38bdf8");
       }
     }
     if (pos.solar_thermal) {
@@ -2462,7 +2598,7 @@ class HybridHeatingPanel extends HTMLElement {
       const rDevIds = rp.rm.devices || [];
       const rDevs = rDevIds.map((id) => devsMap[id]).filter(Boolean);
       const hasRoomHydro = rDevs.some((d) => d.type === "fancoil");
-      const hasRoomAc = rDevs.some((d) => d.type === "ac");
+      const hasRoomAc = rDevs.some((d) => d.type === "ac" || d.type === "direct_electric");
       const hydroOn = rDevs.some((d) => d.type === "fancoil" && (d.active_heating || d.active_cooling));
       const hasUnvalvedHydro = rDevIds.some((id) => {
         const d = devsMap[id];
@@ -2472,7 +2608,7 @@ class HybridHeatingPanel extends HTMLElement {
         return !devCirc || devCirc.enabled !== false;
       });
       const passiveFlow = Boolean(hydronicActive && !isCool && (hasUnvalvedHydro || rp.rm.passive_warming));
-      const acOn = rDevs.some((d) => d.type === "ac" && (d.active_heating || d.active_cooling));
+      const acOn = rDevs.some((d) => (d.type === "ac" || d.type === "direct_electric") && (d.active_heating || d.active_cooling));
 
       if (hydroSourceNode && (hasRoomHydro || (!hasRoomAc && hasHydronic))) {
         addPipe(
@@ -2495,7 +2631,7 @@ class HybridHeatingPanel extends HTMLElement {
           false,
           `${this.t("scada.pipe_ac_power")} → ${rp.rm.name}`,
           [
-            ["Forrás", this._scadaLabelForTag(s.mode)],
+            ["Forrás", this._scadaLabelForTag(elecSrc || s.mode)],
             ["Cél", rp.rm.effective_target != null ? `${rp.rm.effective_target} °C` : "—"],
           ]
         );
@@ -2508,15 +2644,22 @@ class HybridHeatingPanel extends HTMLElement {
     if (pos.solar_elec) {
       const p = pos.solar_elec;
       const soc = Math.max(0, Math.min(100, Number(s.soc || 0)));
-      const battLocked = hasBatt && !s.battery_can_discharge;
+      const battLocked = hasBatt && !s.battery_can_discharge && !battSupplying;
       const segs = Math.round(soc / 20);
-      const pvBorder = s.pure_pv_active ? "#facc15" : (battLocked ? "#f59e0b" : "#334155");
+      const pvBorder = (s.pure_pv_active || elecSrc === "electric_pv_free")
+        ? "#facc15"
+        : (elecSrc === "electric_pv_partial"
+            ? "#a3e635"
+            : (battSupplying ? "#38bdf8" : (battLocked ? "#f59e0b" : "#334155")));
+      const battStateTxt = battSupplying
+        ? this.t("scada.state_running")
+        : (battLocked ? this.t("scada.state_locked") : this.t("scada.state_ready"));
       const tt = ttAttr(`${this.t("scada.node_pv")} & ${this.t("scada.node_battery")}`, [
         ["PV", `${Math.round(s.pv_watts || 0)} W`],
         [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
         [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
         ["PV előrejelzés", smart.pv_forecast_watts != null ? `${Math.round(smart.pv_forecast_watts)} W` : "—"],
-        hasBatt ? ["Akku SOC", `${soc.toFixed(0)}% (${battLocked ? this.t("scada.state_locked") : this.t("scada.state_ready")})`] : null,
+        hasBatt ? ["Akku SOC", `${soc.toFixed(0)}% (${battStateTxt})`] : null,
         hasBatt ? [this.t("scada.tt_soc_band"), `${s.soc_stop_percent ?? 21}% → ${s.soc_start_percent ?? 35}%`] : null,
       ]);
       nodes.push(`
@@ -2718,11 +2861,11 @@ class HybridHeatingPanel extends HTMLElement {
           <rect x="${p.x + 15}" y="${p.y + 16}" width="38" height="56" rx="5" fill="#1e293b" stroke="${acElectricActive ? acPowerColor : "#94a3b8"}" stroke-width="1.6"/>
           <rect x="${p.x + 21}" y="${p.y + 23}" width="26" height="16" rx="2.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1"/>
           <path d="M ${p.x + 25} ${p.y + 31} Q ${p.x + 29} ${p.y + 26} ${p.x + 34} ${p.y + 31} T ${p.x + 43} ${p.y + 31}" fill="none" stroke="#38bdf8" stroke-width="1.4"/>
-          <path d="M ${p.x + 36} ${p.y + 45} L ${p.x + 29} ${p.y + 56} H ${p.x + 34} L ${p.x + 31} ${p.y + 65} L ${p.x + 40} ${p.y + 53} H ${p.x + 35} Z" fill="${pvActive ? "#facc15" : "#94a3b8"}"/>
-          <circle cx="${p.x + 22}" cy="${p.y + 63}" r="2.2" fill="${pvActive || acElectricActive ? "#4ade80" : "#475569"}"/>
+          <path d="M ${p.x + 36} ${p.y + 45} L ${p.x + 29} ${p.y + 56} H ${p.x + 34} L ${p.x + 31} ${p.y + 65} L ${p.x + 40} ${p.y + 53} H ${p.x + 35} Z" fill="${pvActive ? "#facc15" : (battSupplying ? "#38bdf8" : (elecSrc === "electric_grid" ? "#f43f5e" : "#94a3b8"))}"/>
+          <circle cx="${p.x + 22}" cy="${p.y + 63}" r="2.2" fill="${pvActive || acElectricActive || battSupplying ? "#4ade80" : "#475569"}"/>
           <text x="${p.x + 64}" y="${p.y + 28}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_inverter"))}</text>
           <text x="${p.x + 64}" y="${p.y + 52}" fill="#f8fafc" font-size="18" font-weight="800">${Math.round(s.load_watts || 0)} W</text>
-          <text x="${p.x + 64}" y="${p.y + 72}" fill="${s.pure_pv_active ? "#facc15" : "#94a3b8"}" font-size="11" font-weight="600">${s.pure_pv_active ? `☀ PV #${s.pure_pv_stage}` : `${s.pv_coverage_pct ?? 0}% PV`}</text>
+          <text x="${p.x + 64}" y="${p.y + 72}" fill="${s.pure_pv_active || elecSrc === "electric_pv_free" ? "#facc15" : (elecSrc === "electric_pv_partial" ? "#a3e635" : (battSupplying ? "#38bdf8" : (elecSrc === "electric_grid" ? "#f43f5e" : "#94a3b8")))}" font-size="11" font-weight="600">${s.pure_pv_active ? `☀ PV #${s.pure_pv_stage}` : (elecSrc === "electric_pv_partial" ? `☀ ${s.pv_coverage_pct ?? 0}% PV` : (battSupplying ? `🔋 ${esc(this.t("scada.src_battery"))} ${Math.round(s.soc || 0)}%` : (elecSrc === "electric_grid" ? `⚡ ${esc(this.t("scada.src_grid"))}` : `${s.pv_coverage_pct ?? 0}% PV`)))}</text>
         </g>`);
     }
 
@@ -2833,17 +2976,28 @@ class HybridHeatingPanel extends HTMLElement {
       const isPassiveWarm = Boolean(rm.passive_warming && hydronicActive && !isCool);
       const isActiveHeat = Boolean(rm.active_heating || isPassiveWarm);
       const isActiveCool = Boolean(rm.active_cooling);
+      const roomPgas = Array.isArray(rm.passive_gas_convectors) ? rm.passive_gas_convectors : [];
+      const hasPgasWarn = Boolean(rm.passive_gas_warning || roomPgas.some((pg) => pg.unmonitored || pg.missing_indicator));
       const winPaused = rDevs.some((d) => d.window_paused);
-      const borderCol = winPaused
-        ? "#64748b"
-        : (rm.boost_active ? "#fb923c" : (isActiveCool ? "#38bdf8" : (isActiveHeat ? "#f97316" : "#334155")));
+      const borderCol = hasPgasWarn
+        ? "#f59e0b"
+        : (winPaused
+            ? "#64748b"
+            : (rm.boost_active ? "#fb923c" : (isActiveCool ? "#38bdf8" : (isActiveHeat ? "#f97316" : "#334155"))));
       const smBadges = this._scadaRoomSmartBadges(rm);
 
-      // Lay out individual vector emitter badges on the right half of the room card!
       const badgeW = 54;
       const badgeH = 38;
       const badgeGap = 6;
-      const shownDevs = rDevs.slice(0, 3);
+      const pgasBadges = roomPgas.map((pg) => ({
+        type: "gas_convector",
+        emitter_type: "gas_convector",
+        active_heating: Boolean(pg.active_heating && !pg.unmonitored),
+        active_cooling: false,
+        unmonitored: Boolean(pg.unmonitored || pg.missing_indicator),
+        missing_indicator: Boolean(pg.missing_indicator),
+      }));
+      const shownDevs = [...rDevs, ...pgasBadges].slice(0, 3);
       let emitterSvg = "";
       if (shownDevs.length) {
         const totalW = shownDevs.length * badgeW + (shownDevs.length - 1) * badgeGap;
@@ -2871,12 +3025,13 @@ class HybridHeatingPanel extends HTMLElement {
         sm.heat_rate ? [this.t("scada.tt_room_rates"), `+${sm.heat_rate} / -${sm.cool_rate} °C/h`] : null,
         smBadges.length ? ["Okos spórolás", smBadges.join(" · ")] : null,
         winPaused ? ["Ablak", "Nyitva (szünet)"] : null,
+        hasPgasWarn ? ["⚠ Figyelmeztetés", this.t("scada.pgas_warn_short")] : null,
       ]);
 
       nodes.push(`
         <g class="scada-node" data-scada-open="room:${esc(rm.id)}" ${tt}>
-          <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}"/>
-          <text x="${rp.x + 14}" y="${rp.y + 23}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
+          <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(hasPgasWarn || isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}" ${hasPgasWarn ? 'stroke-dasharray="6,3"' : ""}/>
+          <text x="${rp.x + 14}" y="${rp.y + 23}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${hasPgasWarn ? " ⚠️" : ""}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
           ${smBadges.length ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#4ade80" font-size="10" font-weight="700">${esc(smBadges[0])}</text>` : ""}
           <text x="${rp.x + 14}" y="${rp.y + 56}" fill="#f8fafc" font-size="21" font-weight="800">${rm.room_temp != null ? `${f1(rm.room_temp)}°C` : "—"}</text>
           <text x="${rp.x + 14}" y="${rp.y + 76}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="12.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}${rm.room_humidity != null ? `  💧${Math.round(rm.room_humidity)}%` : ""}</text>
@@ -2920,7 +3075,27 @@ class HybridHeatingPanel extends HTMLElement {
       const curT = Number(rm.effective_target ?? 21.0);
       const sm = rm.smart || {};
       const smBadges = this._scadaRoomSmartBadges(rm);
+      const roomPgas = Array.isArray(rm.passive_gas_convectors) ? rm.passive_gas_convectors : [];
+      const badPgas = roomPgas.filter((pg) => pg.unmonitored || pg.missing_indicator);
+      const okPgas = roomPgas.filter((pg) => !pg.unmonitored && !pg.missing_indicator);
+      const pgasWarnBox = badPgas.length ? `
+        <div class="card card-err" style="margin:0;padding:12px 14px;border:1px solid #ef4444;background:rgba(239,68,68,0.12)">
+          <div style="font-weight:800;font-size:13.5px;color:#fca5a5;margin-bottom:6px">⚠️ ${esc(this.t("scada.drawer_pgas_err_title"))}</div>
+          <ul style="margin:0 0 10px 0;padding-left:18px;font-size:12.5px;line-height:1.45">
+            ${badPgas.map((pg) => `<li><strong>${esc(pg.name)}</strong>: ${esc(pg.missing_indicator ? this.t("scada.drawer_pgas_missing_msg") : this.t("scada.drawer_pgas_unavail_msg", { sensor: pg.indicator_entity }))}</li>`).join("")}
+          </ul>
+          <button type="button" class="btn btn-warn btn-sm" id="btn-drawer-open-devices">🔧 ${esc(this.t("scada.drawer_pgas_fix_btn"))}</button>
+        </div>` : "";
+      const pgasOkBox = okPgas.length ? `
+        <div class="stat" style="font-size:12.5px;line-height:1.5">
+          <strong>🔥 ${esc(this.t("devices.pgas_title"))}</strong><br>
+          ${okPgas.map((pg) => {
+            const valTxt = pg.indicator_type === "binary" ? (pg.active_heating ? this.t("on") : this.t("off")) : (pg.indicator_value != null ? `${pg.indicator_value} °C` : "—");
+            return `<div>${esc(pg.name)}: <strong>${esc(pg.active_heating ? this.t("scada.state_running") : this.t("scada.state_idle"))}</strong> (${esc(valTxt)})</div>`;
+          }).join("")}
+        </div>` : "";
       body = `
+        ${pgasWarnBox}
         <div class="stat">
           <div style="font-size:12px;opacity:.75">${esc(this.t("scada.drawer_room_target"))}</div>
           <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
@@ -2939,7 +3114,48 @@ class HybridHeatingPanel extends HTMLElement {
           <strong>${esc(this.t("scada.drawer_room_smart_info"))}</strong><br>
           ${esc(this.t("scada.tt_room_rates"))}: <strong>+${sm.heat_rate ?? 1.2} / -${sm.cool_rate ?? 0.4} °C/h</strong> (${sm.heat_samples ?? 0}/${sm.cool_samples ?? 0})<br>
           ${smBadges.length ? `<strong>${esc(smBadges.join(" · "))}</strong>` : ""}
-        </div>`;
+        </div>
+        ${pgasOkBox}
+        ${(() => {
+          const auxRoomDevs = (rm.devices || [])
+            .map((eid) => ({ entity_id: eid, ...(s.devices?.[eid] || {}) }))
+            .filter((d) => d.type === "direct_electric" || d.type === "gas_convector");
+          if (!auxRoomDevs.length) return "";
+          return `
+            <div class="stat" style="font-size:12.5px;display:flex;flex-direction:column;gap:8px">
+              <strong>⚡ ${esc(this.t("scada.drawer_aux_heaters_title"))}</strong>
+              ${auxRoomDevs.map((d) => {
+                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat");
+                const stages = Array.isArray(d.power_stages) ? d.power_stages : [];
+                const activeStg = d.manual_override_stage_watts || d.active_stage_watts || (stages.length ? stages[stages.length - 1] : d.power_watts);
+                return `
+                  <div style="padding:8px;border-radius:8px;border:1px solid var(--divider-color,#334155);background:rgba(148,163,184,0.06)">
+                    <div class="row" style="justify-content:space-between;align-items:center;gap:6px">
+                      <div>
+                        <strong>${esc(d.friendly_name || d.entity_id)}</strong>
+                        ${d.frost_only ? `<span class="badge badge-muted" style="margin-left:4px;font-size:10px">❄ ${esc(this.t("devices.frost_only_short"))}</span>` : ""}
+                      </div>
+                      <button type="button" class="btn btn-sm ${isOn ? "btn-warn" : "btn-ok"}" data-drawer-aux-toggle="${esc(d.entity_id)}" data-drawer-aux-on="${isOn ? "1" : "0"}">
+                        ⏻ ${esc(isOn ? this.t("off") : this.t("on"))}
+                      </button>
+                    </div>
+                    ${stages.length > 1 ? `
+                      <div class="row" style="gap:4px;margin-top:6px;flex-wrap:wrap">
+                        ${stages.map((w) => `
+                          <button type="button" class="pill ${isOn && Number(activeStg) === Number(w) ? "active" : ""}" style="padding:3px 8px;font-size:11px" data-drawer-aux-stage="${esc(d.entity_id)}" data-drawer-aux-w="${w}">${w} W</button>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+                    ${d.manual_override_active ? `
+                      <div class="row" style="justify-content:space-between;align-items:center;margin-top:6px;font-size:11px;opacity:.85">
+                        <span>✋ ${esc(this.t("scada.drawer_aux_manual_rem", { min: d.manual_override_remaining_min || 0 }))}</span>
+                        <button type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px" data-drawer-aux-clr="${esc(d.entity_id)}">✕</button>
+                      </div>
+                    ` : ""}
+                  </div>`;
+              }).join("")}
+            </div>`;
+        })()}`;
     } else if (target === "buffer") {
       title = `🪵 ${this.t("scada.node_buffer")}`;
       openCat = "sources";
@@ -3407,6 +3623,34 @@ class HybridHeatingPanel extends HTMLElement {
     `;
   }
 
+  _ensureMasterWeeks(sched) {
+    if (!sched) return null;
+    if (!sched.master_weeks || typeof sched.master_weeks !== "object") {
+      const firstDev = Object.values(sched.devices || {})[0];
+      if (firstDev && firstDev.weeks) {
+        sched.master_weeks = JSON.parse(JSON.stringify(firstDev.weeks));
+      } else {
+        const mw = {};
+        for (let w = 1; w <= 4; w++) {
+          mw[String(w)] = {};
+          DAY_KEYS.forEach((dk) => {
+            mw[String(w)][dk] = Array.from({ length: 24 }, () => ({ on: true, temp: 21.0 }));
+          });
+        }
+        sched.master_weeks = mw;
+      }
+    }
+    return sched.master_weeks;
+  }
+
+  _activeScheduleWeeksRef() {
+    if (!this._schedule) return null;
+    if (this._schedSubTab === "master") {
+      return this._ensureMasterWeeks(this._schedule);
+    }
+    return this._schedule.devices?.[this._selectedDevice]?.weeks || null;
+  }
+
   _renderSchedule(sched) {
     const devIds = Object.keys(sched.devices || {});
     const backupControls = `
@@ -3421,12 +3665,26 @@ class HybridHeatingPanel extends HTMLElement {
       </div>
     `;
     if (!devIds.length) return `${backupControls}<div class="card">${esc(this.t("schedule.no_devices"))}</div>`;
-    const devId = this._selectedDevice || devIds[0];
+
+    const masterWeeks = this._ensureMasterWeeks(sched);
+    const devId = (this._selectedDevice && sched.devices[this._selectedDevice]) ? this._selectedDevice : devIds[0];
+    this._selectedDevice = devId;
     const dev = sched.devices[devId];
     const cw = sched.cycle_weeks || 1;
     if (parseInt(this._selectedWeek, 10) > cw) this._selectedWeek = "1";
-    const hours = dev.weeks[this._selectedWeek][this._selectedDay];
-    const qTempVal = this._qState.temp !== "" ? this._qState.temp : (dev.type === "ac" ? "20" : "22");
+
+    const isMasterTab = this._schedSubTab !== "devices";
+    const devUsesCustom = Boolean(dev.use_custom_schedule);
+    const isReadonlyMasterView = (!isMasterTab) && (!devUsesCustom);
+    const hours = (isMasterTab || isReadonlyMasterView)
+      ? masterWeeks[this._selectedWeek][this._selectedDay]
+      : dev.weeks[this._selectedWeek][this._selectedDay];
+
+    const masterFollowers = devIds.filter((eid) => !sched.devices[eid].use_custom_schedule);
+    const customDevices = devIds.filter((eid) => Boolean(sched.devices[eid].use_custom_schedule));
+    const selCount = this._selectedHours.size;
+    const qTempVal = this._qState.temp !== "" ? this._qState.temp : (isMasterTab ? "21" : (dev.type === "ac" ? "20" : "22"));
+    const devIcon = (d) => d.type === "ac" ? "❄" : (d.type === "direct_electric" ? "⚡" : "🔥");
 
     return `
       ${backupControls}
@@ -3451,22 +3709,61 @@ class HybridHeatingPanel extends HTMLElement {
       </div>
 
       <div class="card">
-        <div class="row" style="justify-content:space-between; margin-bottom:10px">
-          <div class="row">
-            ${devIds.map((eid) => {
-              const d = sched.devices[eid];
-              return `<button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">
-                ${d.type === "ac" ? "❄" : "🔥"} ${esc(this._devName(eid))} ${d.enabled ? "" : `(${esc(this.t("off"))})`}
-              </button>`;
-            }).join("")}
-          </div>
-          <label class="inline-check">
-            <input type="checkbox" id="chk-dev-enabled" ${dev.enabled ? "checked" : ""}>
-            <strong>${esc(this.t("schedule.device_enabled"))}</strong>
-          </label>
+        <div class="sched-subtabs">
+          <button type="button" class="sched-subtab ${isMasterTab ? "active" : ""}" data-sched-subtab="master">
+            📋 ${esc(this.t("schedule.subtab_master"))} (${masterFollowers.length}/${devIds.length})
+          </button>
+          <button type="button" class="sched-subtab ${!isMasterTab ? "active" : ""}" data-sched-subtab="devices">
+            🎛 ${esc(this.t("schedule.subtab_devices"))} (${customDevices.length})
+          </button>
         </div>
 
-        <div class="row" style="margin-bottom:10px">
+        ${isMasterTab ? `
+          <div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25)">
+            <div style="font-size:12.5px;margin-bottom:6px"><strong>${esc(this.t("schedule.master_applies_title"))}</strong> — ${esc(this.t("schedule.master_applies_hint"))}</div>
+            <div class="master-dev-chips">
+              ${devIds.map((eid) => {
+                const d = sched.devices[eid];
+                const isCust = Boolean(d.use_custom_schedule);
+                return `<span class="master-dev-chip ${isCust ? "custom" : ""}" title="${esc(isCust ? this.t("schedule.badge_custom_tip") : this.t("schedule.badge_master_tip"))}">
+                  ${devIcon(d)} ${esc(this._devName(eid))} · <strong>${esc(isCust ? this.t("schedule.badge_custom") : this.t("schedule.badge_master"))}</strong>
+                </span>`;
+              }).join("")}
+            </div>
+          </div>
+        ` : `
+          <div class="row" style="justify-content:space-between; margin-bottom:10px; flex-wrap:wrap; gap:8px">
+            <div class="row" style="flex-wrap:wrap;gap:6px">
+              ${devIds.map((eid) => {
+                const d = sched.devices[eid];
+                const isCust = Boolean(d.use_custom_schedule);
+                return `<button class="pill ${eid === devId ? "active" : ""}" data-sel-dev="${esc(eid)}">
+                  ${devIcon(d)} ${esc(this._devName(eid))}
+                  <span style="opacity:.75;font-size:10.5px;margin-left:3px">[${esc(isCust ? this.t("schedule.badge_custom") : this.t("schedule.badge_master"))}]</span>
+                  ${d.enabled ? "" : ` (${esc(this.t("off"))})`}
+                </button>`;
+              }).join("")}
+            </div>
+            <div class="row" style="gap:14px;flex-wrap:wrap">
+              <label class="inline-check">
+                <input type="checkbox" id="chk-dev-use-custom" ${devUsesCustom ? "checked" : ""}>
+                <strong>${esc(this.t("schedule.use_custom_schedule"))}</strong>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="chk-dev-enabled" ${dev.enabled ? "checked" : ""}>
+                <strong>${esc(this.t("schedule.device_enabled"))}</strong>
+              </label>
+            </div>
+          </div>
+          ${!devUsesCustom ? `
+            <div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:rgba(74,222,128,0.10);border:1px solid rgba(74,222,128,0.35);font-size:12.5px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <span>📋 ${esc(this.t("schedule.following_master_banner"))}</span>
+              <button type="button" class="btn btn-sm" id="btn-jump-master">${esc(this.t("schedule.btn_edit_master"))} →</button>
+            </div>
+          ` : ""}
+        `}
+
+        <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
           ${Array.from({ length: cw }, (_, i) => String(i + 1)).map((w) =>
             `<button class="pill ${this._selectedWeek === w ? "active" : ""}" data-sel-week="${w}">${esc(this.t("schedule.week_tab", { w }))}</button>`
           ).join("")}
@@ -3476,35 +3773,59 @@ class HybridHeatingPanel extends HTMLElement {
           ).join("")}
         </div>
 
-        <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:10px">
-          <strong style="font-size:12px">${esc(this.t("schedule.quick_fill"))}</strong>
-          <select id="q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.from ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
-          <span>–</span>
-          <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.to ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
-          <select id="q-on"><option value="1" ${this._qState.on === "1" ? "selected" : ""}>${esc(this.t("on"))}</option><option value="0" ${this._qState.on === "0" ? "selected" : ""}>${esc(this.t("off"))}</option></select>
-          <input type="number" id="q-temp" step="0.5" value="${esc(qTempVal)}" style="width:80px">
-          <button class="btn btn-primary btn-sm" id="btn-quick-fill">${esc(this.t("buttons.apply"))}</button>
-          <span style="opacity:.4">|</span>
-          <button class="btn btn-sm" id="btn-copy-weekdays">${esc(this.t("buttons.copy_weekdays"))}</button>
-          <button class="btn btn-sm" id="btn-copy-alldays">${esc(this.t("buttons.copy_alldays"))}</button>
-          ${cw > 1 ? `<button class="btn btn-sm" id="btn-copy-allweeks">${esc(this.t("buttons.copy_allweeks"))}</button>` : ""}
-          <select id="sel-copy-target-dev">
-            <option value="">${esc(this.t("schedule.copy_device_placeholder"))}</option>
-            ${devIds.filter((e) => e !== devId).map((e) => `<option value="${esc(e)}" ${this._copyTargetDev === e ? "selected" : ""}>${esc(this._devName(e))}</option>`).join("")}
-          </select>
-          <button class="btn btn-sm" id="btn-copy-dev">${esc(this.t("buttons.copy"))}</button>
-        </div>
+        ${!isReadonlyMasterView ? `
+          <div class="row" style="padding:10px; border-radius:8px; background:rgba(128,128,128,0.08); margin-bottom:8px; flex-wrap:wrap; gap:6px">
+            <strong style="font-size:12px">${esc(selCount > 0 ? this.t("schedule.selected_fill", { count: selCount }) : this.t("schedule.quick_fill"))}</strong>
+            ${selCount === 0 ? `
+              <select id="q-from">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.from ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>
+              <span>–</span>
+              <select id="q-to">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === this._qState.to ? "selected" : ""}>${String(h).padStart(2, "0")}:59</option>`).join("")}</select>
+            ` : ""}
+            <select id="q-on"><option value="1" ${this._qState.on === "1" ? "selected" : ""}>${esc(this.t("on"))}</option><option value="0" ${this._qState.on === "0" ? "selected" : ""}>${esc(this.t("off"))}</option></select>
+            <input type="number" id="q-temp" step="0.5" value="${esc(qTempVal)}" style="width:78px">
+            <button class="btn btn-primary btn-sm" id="btn-quick-fill">${esc(selCount > 0 ? this.t("schedule.apply_selected", { count: selCount }) : this.t("buttons.apply"))}</button>
+            <span style="opacity:.4">|</span>
+            <button type="button" class="btn btn-sm" id="btn-sel-all-hours">${esc(this.t("schedule.sel_all"))}</button>
+            <button type="button" class="btn btn-sm" id="btn-sel-inv-hours">${esc(this.t("schedule.sel_invert"))}</button>
+            ${selCount > 0 ? `<button type="button" class="btn btn-sm" id="btn-sel-clr-hours">${esc(this.t("schedule.sel_clear"))} (${selCount})</button>` : ""}
+          </div>
+
+          <div class="row" style="padding:8px 10px; border-radius:8px; background:rgba(128,128,128,0.06); margin-bottom:10px; flex-wrap:wrap; gap:6px">
+            <button class="btn btn-sm" id="btn-copy-weekdays">${esc(this.t("buttons.copy_weekdays"))}</button>
+            <button class="btn btn-sm" id="btn-copy-alldays">${esc(this.t("buttons.copy_alldays"))}</button>
+            ${cw > 1 ? `<button class="btn btn-sm" id="btn-copy-allweeks">${esc(this.t("buttons.copy_allweeks"))}</button>` : ""}
+            <span style="opacity:.4">|</span>
+            ${isMasterTab ? `
+              <select id="sel-copy-master-target">
+                <option value="__all__" ${this._copyMasterTarget === "__all__" ? "selected" : ""}>${esc(this.t("schedule.copy_master_to_all"))}</option>
+                ${devIds.map((e) => `<option value="${esc(e)}" ${this._copyMasterTarget === e ? "selected" : ""}>→ ${esc(this._devName(e))}</option>`).join("")}
+              </select>
+              <button class="btn btn-sm" id="btn-copy-master-to-dev">${esc(this.t("buttons.copy"))}</button>
+            ` : `
+              <select id="sel-copy-target-dev">
+                <option value="">${esc(this.t("schedule.copy_device_placeholder"))}</option>
+                <option value="__master__" ${this._copyTargetDev === "__master__" ? "selected" : ""}>📋 ${esc(this.t("schedule.copy_to_master"))}</option>
+                ${devIds.filter((e) => e !== devId).map((e) => `<option value="${esc(e)}" ${this._copyTargetDev === e ? "selected" : ""}>→ ${esc(this._devName(e))}</option>`).join("")}
+              </select>
+              <button class="btn btn-sm" id="btn-copy-dev">${esc(this.t("buttons.copy"))}</button>
+              <button class="btn btn-sm" id="btn-copy-from-master">📋 ${esc(this.t("schedule.copy_from_master"))}</button>
+            `}
+          </div>
+          <div style="font-size:11.5px;opacity:.72;margin-bottom:8px">💡 ${esc(this.t("schedule.multiselect_hint"))}</div>
+        ` : ""}
 
         <div class="hour-grid">
-          ${hours.map((cell, h) => `
-            <div class="hour-cell ${cell.on ? "" : "off"}">
-              <div class="hour-hdr">
-                <span>${String(h).padStart(2, "0")}:00</span>
-                <button class="btn btn-sm ${cell.on ? "btn-ok" : ""}" data-toggle-hour="${h}">${esc(cell.on ? this.t("on") : this.t("off"))}</button>
+          ${hours.map((cell, h) => {
+            const isSel = (!isReadonlyMasterView) && this._selectedHours.has(h);
+            return `
+            <div class="hour-cell ${cell.on ? "" : "off"} ${isReadonlyMasterView ? "readonly-master" : "selectable"} ${isSel ? "selected" : ""}" data-hour-box="${h}">
+              <div class="hour-hdr" data-select-hour="${h}" title="${esc(isReadonlyMasterView ? "" : this.t("schedule.multiselect_cell_tip"))}">
+                <span>${!isReadonlyMasterView ? (isSel ? "☑ " : "☐ ") : ""}${String(h).padStart(2, "0")}:00</span>
+                <button class="btn btn-sm ${cell.on ? "btn-ok" : ""}" data-toggle-hour="${h}" ${isReadonlyMasterView ? "disabled" : ""}>${esc(cell.on ? this.t("on") : this.t("off"))}</button>
               </div>
-              <input type="number" step="0.5" data-temp-hour="${h}" value="${cell.temp}" ${cell.on ? "" : "disabled"}>
-            </div>
-          `).join("")}
+              <input type="number" step="0.5" data-temp-hour="${h}" value="${cell.temp}" ${(cell.on && !isReadonlyMasterView) ? "" : "disabled"}>
+            </div>`;
+          }).join("")}
         </div>
       </div>
     `;
@@ -3828,6 +4149,11 @@ class HybridHeatingPanel extends HTMLElement {
     const humSensors = this._data?.available_humidity_sensors || [];
     const winSensors = this._data?.available_window_sensors || [];
     const ctrlEntities = this._data?.available_circuit_control_entities || [];
+    const powerSensors = this._data?.available_power_sensors || [];
+    const stageEntities = this._data?.available_stage_entities || [];
+    const gasIndEntities = this._data?.available_gas_indicator_entities || [];
+    const pgasList = sched.passive_gas_convectors || [];
+    const hasGasConvSub = Boolean(this._data?.status?.subsystems?.has_gas_convector || this._configDraft?.has_gas_convector);
     const wallCandidates = (this._data?.available_climate_entities || []).filter((cl) => !allDevIds.includes(cl.entity_id));
     const warnings = this._collectConfigWarnings(sched);
     const hasErr = warnings.some((w) => w.level === "error");
@@ -4077,6 +4403,18 @@ class HybridHeatingPanel extends HTMLElement {
                 <td>
                   ${d.type === "ac"
                     ? esc(this.t("device_type_ac"))
+                    : d.type === "gas_convector"
+                    ? `<div><strong>🔥 ${esc(this.t("device_type_gas_convector"))}</strong><br><small style="opacity:.7">${esc(eid.startsWith("switch.") || eid.startsWith("input_boolean.") ? "On/Off relé" : "Termosztát")}</small></div>`
+                    : d.type === "direct_electric"
+                    ? `<div style="display:flex;flex-direction:column;gap:4px;min-width:170px">
+                        <select data-dev-emitter-type="${esc(eid)}" style="font-size:12px;padding:4px 6px">
+                          <option value="electric_convector" ${(d.emitter_type || "electric_convector") === "electric_convector" ? "selected" : ""}>⚡ ${esc(this.t("scada.emitter_electric_convector"))}</option>
+                          <option value="fan_heater" ${d.emitter_type === "fan_heater" ? "selected" : ""}>💨 ${esc(this.t("scada.emitter_fan_heater"))}</option>
+                          <option value="infrared_panel" ${d.emitter_type === "infrared_panel" ? "selected" : ""}>🔆 ${esc(this.t("scada.emitter_infrared_panel"))}</option>
+                          <option value="heating_film" ${d.emitter_type === "heating_film" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_heating_film"))}</option>
+                        </select>
+                        <small style="opacity:.72">SCOP 1 · ${esc(eid.startsWith("switch.") || eid.startsWith("input_boolean.") ? "On/Off relé" : "Termosztát")}</small>
+                      </div>`
                     : `<select data-dev-emitter-type="${esc(eid)}" title="${esc(this.t("devices.col_emitter_type"))}" style="font-size:12px;padding:4px 6px">
                         <option value="fancoil" ${(d.emitter_type || "fancoil") === "fancoil" ? "selected" : ""}>🌀 ${esc(this.t("scada.emitter_fancoil"))}</option>
                         <option value="radiator" ${d.emitter_type === "radiator" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_radiator"))}</option>
@@ -4086,7 +4424,7 @@ class HybridHeatingPanel extends HTMLElement {
                 </td>
                 <td><input type="checkbox" data-dev-en="${esc(eid)}" ${d.enabled ? "checked" : ""}></td>
                 <td>
-                  ${d.type === "ac"
+                  ${(d.type === "ac" || d.type === "direct_electric")
                     ? `<input type="number" min="1" max="10" style="width:65px" data-dev-prio="${esc(eid)}" value="${d.priority || 1}">`
                     : "—"}
                 </td>
@@ -4121,6 +4459,27 @@ class HybridHeatingPanel extends HTMLElement {
                             <input type="number" min="0" max="300" step="5" style="width:66px;padding:3px 5px" data-dev-iso-delay="${esc(eid)}" value="${d.isolation_valve_delay_sec ?? 10}">
                           </div>
                         ` : ""}
+                      </div>`
+                    : d.type === "direct_electric"
+                    ? `<div style="display:flex;flex-direction:column;gap:4px;min-width:210px;font-size:11.5px">
+                        <div class="row" style="gap:4px;align-items:center">
+                          <span style="opacity:.8">${esc(this.t("devices.power_watts_lbl"))}:</span>
+                          <input type="number" min="50" max="15000" step="50" style="width:74px;padding:3px 5px" data-dev-power-w="${esc(eid)}" value="${d.power_watts || 1500}">
+                          <span>W</span>
+                        </div>
+                        <input type="text" style="width:100%;padding:3px 6px;font-size:11.5px" placeholder="${esc(this.t("devices.power_stages_ph"))}" title="${esc(this.t("devices.power_stages_hint"))}" data-dev-power-stages="${esc(eid)}" value="${esc((d.power_stages || []).join(", "))}">
+                        <select data-dev-stage-ent="${esc(eid)}" style="max-width:220px;font-size:11.5px" title="${esc(this.t("devices.power_stage_ent_hint"))}">
+                          <option value="">${esc(this.t("devices.power_stage_ent_none"))}</option>
+                          ${stageEntities.map((e) => `<option value="${esc(e.entity_id)}" ${d.power_stage_entity === e.entity_id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}
+                        </select>
+                        <select data-dev-power-sensor="${esc(eid)}" style="max-width:220px;font-size:11.5px" title="${esc(this.t("devices.power_sensor_hint"))}">
+                          <option value="">${esc(this.t("devices.power_sensor_none"))}</option>
+                          ${powerSensors.map((e) => `<option value="${esc(e.entity_id)}" ${d.power_sensor === e.entity_id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}
+                        </select>
+                        <label class="inline-check" style="margin-top:2px;font-size:11.5px" title="${esc(this.t("devices.frost_only_hint"))}">
+                          <input type="checkbox" data-dev-frost-only="${esc(eid)}" ${d.frost_only ? "checked" : ""}>
+                          <span>❄ ${esc(this.t("devices.frost_only_lbl"))}</span>
+                        </label>
                       </div>`
                     : "—"}
                 </td>
@@ -4219,6 +4578,58 @@ class HybridHeatingPanel extends HTMLElement {
       </div>
     `;
 
+    const pgasBody = `
+      <p style="font-size:12.5px; opacity:.82; margin-top:0">${esc(this.t("devices.pgas_hint"))}</p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>${esc(this.t("devices.pgas_col_name"))}</th>
+              <th>${esc(this.t("devices.pgas_col_room"))}</th>
+              <th>${esc(this.t("devices.pgas_col_indicator"))}</th>
+              <th>${esc(this.t("devices.pgas_col_threshold"))}</th>
+              <th>${esc(this.t("devices.col_enabled"))}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pgasList.length === 0 ? `<tr><td colspan="6">${esc(this.t("devices.pgas_empty"))}</td></tr>` : ""}
+            ${pgasList.map((pg, idx) => {
+              const noInd = !String(pg.indicator_entity || "").trim();
+              const isBin = String(pg.indicator_entity || "").startsWith("binary_sensor.");
+              return `
+              <tr style="${noInd ? "background:rgba(245,158,11,0.12)" : ""}">
+                <td><input type="text" data-pgas-name="${idx}" value="${esc(pg.name || "")}" style="min-width:130px"></td>
+                <td>
+                  <select data-pgas-room="${idx}" style="max-width:190px">
+                    <option value="">${esc(this.t("none_selected"))}</option>
+                    ${rooms.map((rm) => `<option value="${esc(rm.id)}" ${pg.room_id === rm.id ? "selected" : ""}>${esc(rm.name)}</option>`).join("")}
+                  </select>
+                </td>
+                <td>
+                  <select data-pgas-ind="${idx}" style="max-width:240px;${noInd ? "border-color:#ef4444" : ""}">
+                    <option value="">${esc(this.t("devices.pgas_ind_none"))}</option>
+                    ${gasIndEntities.map((s) => `<option value="${esc(s.entity_id)}" ${pg.indicator_entity === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
+                  </select>
+                  ${noInd ? `<div style="font-size:11px;color:#fbbf24;margin-top:3px">⚠️ ${esc(this.t("devices.pgas_no_ind_inline"))}</div>` : ""}
+                </td>
+                <td>
+                  ${isBin
+                    ? `<span style="font-size:11.5px;opacity:.7">${esc(this.t("devices.pgas_binary_auto"))}</span>`
+                    : `<div class="row" style="gap:4px;align-items:center">
+                        <input type="number" min="25" max="90" step="1" style="width:66px" data-pgas-thr="${idx}" value="${pg.heat_threshold_c ?? 38}">
+                        <span>°C</span>
+                      </div>`}
+                </td>
+                <td style="text-align:center"><input type="checkbox" data-pgas-en="${idx}" ${pg.enabled !== false ? "checked" : ""}></td>
+                <td><button type="button" class="btn btn-danger btn-sm" data-del-pgas="${idx}">${esc(this.t("buttons.delete"))}</button></td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
     return `
       ${this._renderModeBar()}
       ${healthBanner}
@@ -4231,6 +4642,11 @@ class HybridHeatingPanel extends HTMLElement {
         defaultOpen: true,
         badge: String(allDevIds.length),
       })}
+      ${(hasGasConvSub || pgasList.length > 0) ? this._renderCollapsibleCard("dev_pgas", this.t("devices.pgas_title"), pgasBody, {
+        defaultOpen: true,
+        badge: String(pgasList.length),
+        rightHtml: `<button type="button" class="btn btn-primary btn-sm" id="btn-add-pgas">+ ${esc(this.t("buttons.add_pgas"))}</button>`,
+      }) : ""}
       ${(adv || circuits.length > 0) ? this._renderCollapsibleCard("dev_circuits", this.t("devices.circuits_title"), circuitsBody, {
         defaultOpen: circuits.length > 0,
         badge: String(circuits.length),
@@ -4300,6 +4716,7 @@ class HybridHeatingPanel extends HTMLElement {
     const climateEntities = this._data?.available_climate_entities || [];
     const presenceEntities = this._data?.available_presence_entities || [];
     const automations = this._data?.available_automations || [];
+    const heaterEntities = this._data?.available_heater_entities || [...climateEntities, ...switchEntities];
     const status = this._data?.status || {};
     const presets = this._data?.system_presets || {};
     const isHu = (this._lang || "en").startsWith("hu");
@@ -4312,6 +4729,8 @@ class HybridHeatingPanel extends HTMLElement {
     const hasSolarThermal = Boolean(c.has_solar_thermal);
     const hasA2W = Boolean(c.has_a2w_heatpump);
     const hasGas = Boolean(c.has_gas_boiler);
+    const hasDirectElectric = Boolean(c.has_direct_electric);
+    const hasGasConvector = Boolean(c.has_gas_convector);
     const heatSourceCount = [hasBuffer, hasA2W, hasAcs, hasGas].filter(Boolean).length;
 
     const q = String(this._settingsSearch || "").trim().toLowerCase();
@@ -4414,7 +4833,7 @@ class HybridHeatingPanel extends HTMLElement {
 
     const catDefs = [
       { id: "setup", icon: "🧩", title: this.t("settings_v2.cat_setup"), visible: true },
-      { id: "sources", icon: "🔥", title: this.t("settings_v2.cat_sources"), visible: hasBuffer || hasFancoils || hasSolarThermal || hasA2W || hasGas },
+      { id: "sources", icon: "🔥", title: this.t("settings_v2.cat_sources"), visible: hasBuffer || hasFancoils || hasSolarThermal || hasA2W || hasGas || hasDirectElectric || hasGasConvector },
       { id: "solar", icon: "☀️", title: this.t("settings_v2.cat_solar"), visible: hasPv || hasBattery },
       { id: "comfort", icon: "🏠", title: this.t("settings_v2.cat_comfort"), visible: true },
       { id: "smart", icon: "🧠", title: this.t("settings_v2.cat_smart"), visible: true },
@@ -4437,6 +4856,8 @@ class HybridHeatingPanel extends HTMLElement {
           fBool("has_solar_thermal", false, false, true),
           fBool("has_a2w_heatpump", false, false, true),
           fBool("has_gas_boiler", false, false, true),
+          fBool("has_direct_electric", false, false, true),
+          fBool("has_gas_convector", false, false, true),
         ];
         const entItems = [
           hasBuffer ? fSel("buffer_temp_sensor", this._renderSelectOptionList(tempSensors, c.buffer_temp_sensor, this.t("none"))) : null,
@@ -4472,6 +4893,8 @@ class HybridHeatingPanel extends HTMLElement {
         const multiHtml = [
           hasFancoils ? multiCheckBox("fancoil_climates", climateEntities) : null,
           hasAcs ? multiCheckBox("ac_climates", climateEntities) : null,
+          hasDirectElectric ? multiCheckBox("direct_electric_entities", heaterEntities) : null,
+          hasGasConvector ? multiCheckBox("gas_convector_entities", heaterEntities) : null,
         ].filter(Boolean).map((x) => x.html).join("");
 
         const presetHtml = (!q && !modOnly) ? `
@@ -4532,6 +4955,12 @@ class HybridHeatingPanel extends HTMLElement {
           hasA2W && hasPv ? fNum("a2w_pv_boost_delta", 5.0, 0, 15, 0.5) : null,
           hasGas ? fNum("gas_buffer_min_temp", 45.0, 30, 70, 0.5) : null,
           hasGas ? fNum("gas_buffer_max_temp", 55.0, 35, 80, 0.5) : null,
+          hasDirectElectric ? fNum("direct_electric_unit_watts", 1500, 100, 15000, 50) : null,
+          hasDirectElectric && hasPv ? fBool("direct_electric_pv_dump", true) : null,
+          hasDirectElectric && hasBattery ? fBool("direct_electric_allow_battery", false) : null,
+          hasDirectElectric ? fNum("direct_electric_min_switch_sec", 120, 0, 600, 10, true) : null,
+          hasGasConvector ? fNum("gas_convector_heat_threshold", 38.0, 25, 90, 1.0) : null,
+          hasGasConvector ? fNum("gas_convector_min_switch_sec", 180, 0, 900, 15, true) : null,
         ];
         const body = renderGroup("sources", items);
         return body ? `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">🔥 ${esc(this.t("settings_v2.cat_sources"))}</h3><button type="button" class="btn btn-sm" data-reset-cat="sources">${esc(this.t("settings_v2.reset_cat_defaults"))}</button></div>${body}</div>` : "";
@@ -5272,7 +5701,7 @@ class HybridHeatingPanel extends HTMLElement {
         const cat = btn.dataset.resetCat;
         const defs = this._data?.config_defaults || {};
         const catKeys = {
-          sources: ["buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","buffer_volume_liters","pump_eco_idle_loss_kw","pump_cold_start_margin","source_fault_timeout_min","source_min_dwell_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
+          sources: ["direct_electric_unit_watts","direct_electric_pv_dump","direct_electric_allow_battery","direct_electric_min_switch_sec","gas_convector_heat_threshold","gas_convector_min_switch_sec","buffer_min_temp","buffer_max_safety_temp","return_min_temp","pump_auto_shutoff","pump_eco_enabled","pump_eco_mode","pump_eco_preheat_min","pump_eco_min_run_min","pump_eco_min_off_min","pump_eco_overrun_min","buffer_volume_liters","pump_eco_idle_loss_kw","pump_cold_start_margin","source_fault_timeout_min","source_min_dwell_min","pump_antiseize_enabled","heating_priority_mild","heating_priority_cold","solar_thermal_start_delta","solar_thermal_stop_delta","solar_thermal_max_temp","a2w_bivalent_temp","a2w_buffer_target_temp","a2w_pv_boost_delta","gas_buffer_min_temp","gas_buffer_max_temp"],
           solar: ["pv_coverage_percent","ac_unit_watts","soc_start_percent","soc_stop_percent","solar_pauses_fancoil","buffer_priority_over_battery","pv_allow_partial_staging","pv_wait_battery_recharge","solar_pause_min_outdoor_enabled","solar_pause_min_outdoor_temp","pv_start_delay_sec","pv_stop_delay_sec"],
           comfort: ["frost_protection_temp","summer_outdoor_cutoff","manual_override_minutes","boost_minutes","boost_delta_temp","boost_cool_delta_temp","boost_dual_source","kids_control_enabled","kids_min_temp","kids_max_temp","kids_pin_unlock_min","outdoor_bivalent_temp","indoor_min_temp","dynamic_ac_calibration","dynamic_ac_calib_mode","dynamic_ac_calib_interval_min","night_fan_enabled","night_fan_start_hour","night_fan_end_hour","night_fan_mode","day_fan_mode","ac_stagger_sec","ac_min_run_minutes","ac_min_off_minutes","away_start_hour","away_buffer_delta_t","ac_away_target_temp","away_only_below_bivalent","fire_reminder_enabled","fire_reminder_buffer_temp","fire_reminder_start_hour","fire_reminder_end_hour","fire_reminder_mute_during_solar","fire_reminder_on_dying_fire","window_open_delay_sec","window_close_delay_sec","startup_grace_sec","clear_overrides_on_restart","manual_override_min_temp","manual_override_max_temp","auto_summer_cooling","cooling_outdoor_start_temp","a2w_cooling_enabled","a2w_cool_min_flow_temp","a2w_dew_point_margin"],
           smart: ["optimal_start_enabled","optimal_start_max_lead_min","optimal_stop_enabled","optimal_stop_max_lead_min","passive_solar_gain_guard","forecast_solar_wait_enabled","forecast_solar_wait_watts","forecast_solar_wait_delta","forecast_preheat_enabled","forecast_preheat_cold_temp","forecast_preheat_delta","weather_comp_enabled","wc_outdoor_high","wc_flow_low","wc_outdoor_low","wc_flow_high","wc_room_feedback_gain"],
@@ -5413,6 +5842,157 @@ class HybridHeatingPanel extends HTMLElement {
         if (this._schedule?.devices?.[eid]) {
           this._schedule.devices[eid].emitter_type = e.target.value;
           this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-power-w]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const eid = inp.dataset.devPowerW;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].power_watts = Math.max(50, Math.min(15000, parseInt(e.target.value, 10) || 1500));
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-power-stages]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const eid = inp.dataset.devPowerStages;
+        if (this._schedule?.devices?.[eid]) {
+          const vals = String(e.target.value || "")
+            .split(/[,;\-\s]+/)
+            .map((x) => parseInt(x.trim(), 10))
+            .filter((n) => Number.isFinite(n) && n >= 50 && n <= 15000);
+          const uniq = [...new Set(vals)].sort((a, b) => a - b);
+          this._schedule.devices[eid].power_stages = uniq;
+          if (uniq.length) this._schedule.devices[eid].power_watts = uniq[uniq.length - 1];
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-stage-ent]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const eid = sel.dataset.devStageEnt;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].power_stage_entity = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-power-sensor]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const eid = sel.dataset.devPowerSensor;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].power_sensor = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-dev-frost-only]").forEach((cb) =>
+      cb.addEventListener("change", (e) => {
+        const eid = cb.dataset.devFrostOnly;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].frost_only = e.target.checked;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-drawer-aux-toggle]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const eid = btn.dataset.drawerAuxToggle;
+        const isOn = btn.dataset.drawerAuxOn === "1";
+        this._runAction("set_device_override", { entity_id: eid, hvac_mode: isOn ? "off" : "heat" });
+      })
+    );
+    r.querySelectorAll("[data-drawer-aux-stage]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const eid = btn.dataset.drawerAuxStage;
+        const w = parseInt(btn.dataset.drawerAuxW, 10);
+        if (!eid || !Number.isFinite(w)) return;
+        this._runAction("set_device_override", { entity_id: eid, hvac_mode: "heat", stage_watts: w });
+      })
+    );
+    r.querySelectorAll("[data-drawer-aux-clr]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this._runAction("clear_manual_override", { entity_id: btn.dataset.drawerAuxClr });
+      })
+    );
+    on("#btn-drawer-open-devices", "click", () => {
+      this._scadaDrawer = null;
+      this._tab = "devices";
+      this._render();
+    });
+    on("#btn-add-pgas", "click", () => {
+      if (!this._schedule) return;
+      if (!Array.isArray(this._schedule.passive_gas_convectors)) this._schedule.passive_gas_convectors = [];
+      const n = this._schedule.passive_gas_convectors.length + 1;
+      const firstRoomId = this._schedule.rooms?.[0]?.id || "";
+      this._schedule.passive_gas_convectors.push({
+        id: `pgas_${Date.now()}_${n}`,
+        name: `${this.t("device_type_gas_convector")} ${n}`,
+        room_id: firstRoomId,
+        indicator_entity: "",
+        heat_threshold_c: Number(this._data?.config?.gas_convector_heat_threshold ?? 38),
+        enabled: true,
+      });
+      this._markDirty();
+      this._render();
+    });
+    r.querySelectorAll("[data-pgas-name]").forEach((inp) =>
+      inp.addEventListener("input", (e) => {
+        const idx = parseInt(inp.dataset.pgasName, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].name = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-pgas-room]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.pgasRoom, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].room_id = e.target.value;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-pgas-ind]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.pgasInd, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].indicator_entity = e.target.value;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-pgas-thr]").forEach((inp) =>
+      inp.addEventListener("change", (e) => {
+        const idx = parseInt(inp.dataset.pgasThr, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].heat_threshold_c = Math.max(25, Math.min(90, parseFloat(e.target.value) || 38));
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-pgas-en]").forEach((cb) =>
+      cb.addEventListener("change", (e) => {
+        const idx = parseInt(cb.dataset.pgasEn, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].enabled = e.target.checked;
+          this._markDirty();
+          this._render();
+        }
+      })
+    );
+    r.querySelectorAll("[data-del-pgas]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.delPgas, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors.splice(idx, 1);
+          this._markDirty();
+          this._render();
         }
       })
     );
@@ -5582,6 +6162,8 @@ class HybridHeatingPanel extends HTMLElement {
     r.querySelectorAll("[data-sel-dev]").forEach((b) =>
       b.addEventListener("click", () => {
         this._selectedDevice = b.dataset.selDev;
+        this._selectedHours.clear();
+        this._lastClickedHour = null;
         this._qState.temp = "";
         this._tplQState.temp = "";
         this._render();
@@ -5690,72 +6272,189 @@ class HybridHeatingPanel extends HTMLElement {
       this._markDirty(); this._render();
     });
 
+    r.querySelectorAll("[data-sched-subtab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._schedSubTab = b.dataset.schedSubtab || "master";
+        this._selectedHours.clear();
+        this._lastClickedHour = null;
+        this._qState.temp = "";
+        this._render();
+      })
+    );
+    on("#btn-jump-master", "click", () => {
+      this._schedSubTab = "master";
+      this._selectedHours.clear();
+      this._lastClickedHour = null;
+      this._render();
+    });
+    on("#chk-dev-use-custom", "change", (e) => {
+      const d = this._schedule?.devices?.[this._selectedDevice];
+      if (!d) return;
+      d.use_custom_schedule = e.target.checked;
+      this._selectedHours.clear();
+      this._lastClickedHour = null;
+      this._markDirty();
+      this._render();
+    });
     on("#q-from", "change", (e) => { this._qState.from = parseInt(e.target.value, 10); });
     on("#q-to", "change", (e) => { this._qState.to = parseInt(e.target.value, 10); });
     on("#q-on", "change", (e) => { this._qState.on = e.target.value; });
     on("#q-temp", "input", (e) => { this._qState.temp = e.target.value; });
     on("#sel-copy-target-dev", "change", (e) => { this._copyTargetDev = e.target.value; });
+    on("#sel-copy-master-target", "change", (e) => { this._copyMasterTarget = e.target.value; });
+
+    r.querySelectorAll("[data-select-hour]").forEach((hdr) =>
+      hdr.addEventListener("click", (e) => {
+        if (e.target.closest("button") || e.target.closest("input")) return;
+        if (this._schedSubTab === "devices" && !this._schedule?.devices?.[this._selectedDevice]?.use_custom_schedule) return;
+        const h = parseInt(hdr.dataset.selectHour, 10);
+        if (Number.isNaN(h)) return;
+        if (e.shiftKey && this._lastClickedHour !== null) {
+          const lo = Math.min(this._lastClickedHour, h);
+          const hi = Math.max(this._lastClickedHour, h);
+          for (let i = lo; i <= hi; i++) this._selectedHours.add(i);
+        } else {
+          if (this._selectedHours.has(h)) this._selectedHours.delete(h);
+          else this._selectedHours.add(h);
+        }
+        this._lastClickedHour = h;
+        this._render();
+      })
+    );
+    on("#btn-sel-all-hours", "click", () => {
+      for (let h = 0; h < 24; h++) this._selectedHours.add(h);
+      this._render();
+    });
+    on("#btn-sel-clr-hours", "click", () => {
+      this._selectedHours.clear();
+      this._lastClickedHour = null;
+      this._render();
+    });
+    on("#btn-sel-inv-hours", "click", () => {
+      for (let h = 0; h < 24; h++) {
+        if (this._selectedHours.has(h)) this._selectedHours.delete(h);
+        else this._selectedHours.add(h);
+      }
+      this._render();
+    });
 
     r.querySelectorAll("[data-toggle-hour]").forEach((b) =>
-      b.addEventListener("click", () => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const weeks = this._activeScheduleWeeksRef();
+        if (!weeks) return;
         const h = parseInt(b.dataset.toggleHour, 10);
-        const cell = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay][h];
+        const cell = weeks[this._selectedWeek][this._selectedDay][h];
         cell.on = !cell.on;
         this._markDirty(); this._render();
       })
     );
     r.querySelectorAll("[data-temp-hour]").forEach((inp) =>
       inp.addEventListener("input", (e) => {
+        const weeks = this._activeScheduleWeeksRef();
+        if (!weeks) return;
         const h = parseInt(inp.dataset.tempHour, 10);
         const val = parseFloat(e.target.value);
         if (!Number.isNaN(val)) {
-          this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay][h].temp = val;
+          weeks[this._selectedWeek][this._selectedDay][h].temp = val;
           this._markDirty();
         }
       })
     );
 
     on("#btn-quick-fill", "click", () => {
-      const from = parseInt(r.querySelector("#q-from").value, 10);
-      const to = parseInt(r.querySelector("#q-to").value, 10);
+      const weeks = this._activeScheduleWeeksRef();
+      if (!weeks) return;
       const isOn = r.querySelector("#q-on").value === "1";
       const temp = parseFloat(r.querySelector("#q-temp").value);
-      const hrs = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek][this._selectedDay];
-      for (let h = Math.min(from, to); h <= Math.max(from, to); h++) {
-        hrs[h].on = isOn;
-        if (!Number.isNaN(temp)) hrs[h].temp = temp;
+      const hrs = weeks[this._selectedWeek][this._selectedDay];
+      if (this._selectedHours.size > 0) {
+        this._selectedHours.forEach((h) => {
+          hrs[h].on = isOn;
+          if (!Number.isNaN(temp)) hrs[h].temp = temp;
+        });
+      } else {
+        const from = parseInt(r.querySelector("#q-from").value, 10);
+        const to = parseInt(r.querySelector("#q-to").value, 10);
+        for (let h = Math.min(from, to); h <= Math.max(from, to); h++) {
+          hrs[h].on = isOn;
+          if (!Number.isNaN(temp)) hrs[h].temp = temp;
+        }
       }
       this._markDirty(); this._render();
     });
 
     on("#btn-copy-weekdays", "click", () => {
-      const wk = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek];
+      const weeks = this._activeScheduleWeeksRef();
+      if (!weeks) return;
+      const wk = weeks[this._selectedWeek];
       const src = wk[this._selectedDay];
       ["mon", "tue", "wed", "thu", "fri"].forEach((d) => { wk[d] = JSON.parse(JSON.stringify(src)); });
       this._markDirty(); this._showToast(this.t("toasts.copied_weekdays"));
     });
 
     on("#btn-copy-alldays", "click", () => {
-      const wk = this._schedule.devices[this._selectedDevice].weeks[this._selectedWeek];
+      const weeks = this._activeScheduleWeeksRef();
+      if (!weeks) return;
+      const wk = weeks[this._selectedWeek];
       const src = wk[this._selectedDay];
       DAY_KEYS.forEach((d) => { wk[d] = JSON.parse(JSON.stringify(src)); });
       this._markDirty(); this._showToast(this.t("toasts.copied_alldays"));
     });
 
     on("#btn-copy-allweeks", "click", () => {
-      const weeks = this._schedule.devices[this._selectedDevice].weeks;
+      const weeks = this._activeScheduleWeeksRef();
+      if (!weeks) return;
       const src = weeks[this._selectedWeek];
       for (let w = 1; w <= 4; w++) weeks[String(w)] = JSON.parse(JSON.stringify(src));
       this._markDirty(); this._showToast(this.t("toasts.copied_allweeks"));
     });
 
+    on("#btn-copy-master-to-dev", "click", () => {
+      const target = r.querySelector("#sel-copy-master-target")?.value || "__all__";
+      const mw = this._ensureMasterWeeks(this._schedule);
+      if (!mw) return;
+      if (target === "__all__") {
+        Object.values(this._schedule.devices || {}).forEach((d) => {
+          d.weeks = JSON.parse(JSON.stringify(mw));
+        });
+        this._markDirty();
+        this._showToast(this.t("toasts.copied_master_all"));
+      } else if (this._schedule.devices?.[target]) {
+        this._schedule.devices[target].weeks = JSON.parse(JSON.stringify(mw));
+        this._schedule.devices[target].use_custom_schedule = true;
+        this._markDirty();
+        this._showToast(this.t("toasts.copied_device"));
+      }
+      this._render();
+    });
+
+    on("#btn-copy-from-master", "click", () => {
+      const mw = this._ensureMasterWeeks(this._schedule);
+      const d = this._schedule?.devices?.[this._selectedDevice];
+      if (!mw || !d) return;
+      d.weeks = JSON.parse(JSON.stringify(mw));
+      d.use_custom_schedule = true;
+      this._markDirty();
+      this._showToast(this.t("toasts.copied_from_master"));
+      this._render();
+    });
+
     on("#btn-copy-dev", "click", () => {
       const target = r.querySelector("#sel-copy-target-dev")?.value;
       if (!target) return;
-      this._schedule.devices[target].weeks = JSON.parse(
-        JSON.stringify(this._schedule.devices[this._selectedDevice].weeks)
-      );
-      this._markDirty(); this._showToast(this.t("toasts.copied_device"));
+      const srcWeeks = this._schedule.devices[this._selectedDevice].weeks;
+      if (target === "__master__") {
+        this._schedule.master_weeks = JSON.parse(JSON.stringify(srcWeeks));
+        this._markDirty();
+        this._showToast(this.t("toasts.copied_to_master"));
+      } else if (this._schedule.devices?.[target]) {
+        this._schedule.devices[target].weeks = JSON.parse(JSON.stringify(srcWeeks));
+        this._schedule.devices[target].use_custom_schedule = true;
+        this._markDirty();
+        this._showToast(this.t("toasts.copied_device"));
+      }
+      this._render();
     });
 
     // Special days bindings (persist draft state on every edit!)

@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -16,6 +16,8 @@ CONF_HAS_BATTERY = "has_battery"
 CONF_HAS_SOLAR_THERMAL = "has_solar_thermal"
 CONF_HAS_A2W = "has_a2w_heatpump"
 CONF_HAS_GAS = "has_gas_boiler"
+CONF_HAS_DIRECT_ELECTRIC = "has_direct_electric"
+CONF_HAS_GAS_CONVECTOR = "has_gas_convector"
 
 # Hydraulic coupling modes (per heat source)
 COUPLING_MAIN_BUFFER = "main_buffer"
@@ -55,6 +57,8 @@ CONF_OUTDOOR_TEMP = "outdoor_temp_sensor"
 CONF_PUMP_SWITCH = "pump_switch"
 CONF_FANCOILS = "fancoil_climates"
 CONF_ACS = "ac_climates"
+CONF_DIRECT_ELECTRICS = "direct_electric_entities"
+CONF_GAS_CONVECTORS = "gas_convector_entities"
 CONF_PV_POWER = "pv_power_sensor"
 CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
@@ -151,6 +155,12 @@ CONF_PUMP_ECO_OVERRUN_MIN = "pump_eco_overrun_min"
 CONF_BUFFER_VOLUME_LITERS = "buffer_volume_liters"
 CONF_PUMP_ECO_IDLE_LOSS_KW = "pump_eco_idle_loss_kw"
 CONF_ANALYTICS_RETENTION_DAYS = "analytics_retention_days"
+CONF_DIRECT_ELECTRIC_UNIT_WATTS = "direct_electric_unit_watts"
+CONF_DIRECT_ELECTRIC_ALLOW_BATTERY = "direct_electric_allow_battery"
+CONF_DIRECT_ELECTRIC_PV_DUMP = "direct_electric_pv_dump"
+CONF_DIRECT_ELECTRIC_MIN_SWITCH_SEC = "direct_electric_min_switch_sec"
+CONF_GAS_CONVECTOR_HEAT_THRESHOLD = "gas_convector_heat_threshold"
+CONF_GAS_CONVECTOR_MIN_SWITCH_SEC = "gas_convector_min_switch_sec"
 CONF_KIDS_CONTROL_ENABLED = "kids_control_enabled"
 CONF_KIDS_MIN_TEMP = "kids_min_temp"
 CONF_KIDS_MAX_TEMP = "kids_max_temp"
@@ -209,6 +219,12 @@ DEFAULT_PUMP_ECO_OVERRUN_MIN = 2
 DEFAULT_BUFFER_VOLUME_LITERS = 500
 DEFAULT_PUMP_ECO_IDLE_LOSS_KW = 0.0
 DEFAULT_ANALYTICS_RETENTION_DAYS = 180
+DEFAULT_DIRECT_ELECTRIC_UNIT_WATTS = 1500.0
+DEFAULT_DIRECT_ELECTRIC_ALLOW_BATTERY = False
+DEFAULT_DIRECT_ELECTRIC_PV_DUMP = True
+DEFAULT_DIRECT_ELECTRIC_MIN_SWITCH_SEC = 120
+DEFAULT_GAS_CONVECTOR_HEAT_THRESHOLD = 38.0
+DEFAULT_GAS_CONVECTOR_MIN_SWITCH_SEC = 180
 DEFAULT_KIDS_CONTROL_ENABLED = False
 DEFAULT_KIDS_MIN_TEMP = 19.5
 DEFAULT_KIDS_MAX_TEMP = 23.0
@@ -299,6 +315,8 @@ MODE_FANCOIL = "fancoil_heating"
 MODE_A2W_HEATING = "a2w_heating"
 MODE_A2W_PV_BUFFER = "a2w_pv_buffer_heating"
 MODE_GAS_HEATING = "gas_heating"
+MODE_DIRECT_ELECTRIC = "direct_electric_heating"
+MODE_GAS_CONVECTOR = "gas_convector_heating"
 MODE_AWAY_ECO = "away_eco_heating"
 MODE_BIVALENT_COMFORT = "bivalent_comfort_heating"
 MODE_MIN_TEMP_FALLBACK = "min_temp_fallback_heating"
@@ -365,6 +383,8 @@ def infer_subsystems(cfg: dict) -> dict[str, bool]:
         CONF_HAS_SOLAR_THERMAL: bool(cfg.get(CONF_HAS_SOLAR_THERMAL, bool(cfg.get(CONF_SOLAR_THERMAL_FLOW)))),
         CONF_HAS_A2W: bool(cfg.get(CONF_HAS_A2W, bool(cfg.get(CONF_A2W_CLIMATE) or cfg.get(CONF_A2W_SWITCH)))),
         CONF_HAS_GAS: bool(cfg.get(CONF_HAS_GAS, bool(cfg.get(CONF_GAS_CLIMATE) or cfg.get(CONF_GAS_SWITCH)))),
+        CONF_HAS_DIRECT_ELECTRIC: bool(cfg.get(CONF_HAS_DIRECT_ELECTRIC, bool(cfg.get(CONF_DIRECT_ELECTRICS)))),
+        CONF_HAS_GAS_CONVECTOR: bool(cfg.get(CONF_HAS_GAS_CONVECTOR, bool(cfg.get(CONF_GAS_CONVECTORS)))),
     }
 
 
@@ -412,6 +432,8 @@ DEFAULT_WC_FLOW_HIGH = 48.0
 DEFAULT_WC_ROOM_FEEDBACK_GAIN = 1.0
 
 EMITTER_TYPES = ["fancoil", "radiator", "underfloor", "ceiling"]
+DIRECT_ELECTRIC_EMITTER_TYPES = ["electric_convector", "fan_heater", "infrared_panel", "heating_film"]
+GAS_CONVECTOR_EMITTER_TYPE = "gas_convector"
 
 
 # v2.0.2 Cold-Start Pipe Priming, Flow/Circuit Sensors, Per-Valve Delays & Universal Source Watchdog
@@ -556,6 +578,42 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.0",
+            "title_hu": "Közvetlen elektromos (SCOP 1) & Gázkonvektoros (okos + passzív figyelmeztetéses) fűtés + SCADA akku javítás",
+            "title_en": "Direct Electric (SCOP 1) & Gas Convector (Smart + Monitored Passive) Heating + SCADA Battery Fix",
+            "changes_hu": [
+                "Új Közvetlen elektromos fűtés (SCOP 1) alrendszer: elektromos konvektor, hőlégbefúvó, infrapanel és fűtőfilm saját SCADA ikonokkal; támogatja mind a termosztátos (climate.*), mind az egyszerű on-off (switch.*) eszközöket beépített hiszterézissel és relévédelemmel.",
+                "Eszközönkénti teljesítmény és több fokozat kezelése (pl. 500 W on-off infrapanel vagy 500 / 1000 / 1500 W több fokozatú fűtőtest opcionális select/number fokozatváltóval és valós teljesítménymérővel) — PV-többletnél automatikus fokozatválasztással, alapértelmezett akkumulátor-védelemmel és 4 színű áramforrás-követéssel.",
+                "Új Gázkonvektoros fűtés alrendszer: okos gázkonvektorok (climate.* vagy switch.*) teljes órarendes vezérléssel, valamint passzív (buta) gázkonvektorok felvétele — jelzőszenzor (felületi hőmérő vagy bimetálos/ESP binary_sensor) nélkül is felvehető, de kimarad a fűtésmatekból, figyelmeztetést dob a konfig-ellenőrző, a SCADA ábrán szaggatott sárga/piros figyelmeztető színnel (⚠) jelenik meg, és rákattintva részletes hibaüzenetet + javító gombot ad a konfigurációs fiókban.",
+                "SCOP 1 „Csak fagyvédelem” mód (frost_only) + switch.* relés fokozatváltó + kézi vezérlők a Lovelace kártyán és a SCADA szobafiókban: egykattintásos BE/KI gomb, termosztát és teljesítményfokozat-választó (pl. fürdőszoba gyors felfűtése manuális visszaszámlálóval).",
+                "Új 2 al-füles Órarend rendszer: Fő órarend (alapból mindenre érvényes, jelvényekkel mutatva mely eszközök követik) + Eszközönkénti órarendek (Saját órarend pipa), oda-vissza másolás (Fő ↔ Eszköz ↔ Összes), valamint kattintásos, nem egymás utáni többórás kijelölés (Shift+kattintás tartománnyal) az egyenkénti szerkesztés megtartásával.",
+                "Tartalmazza a v2.3.1-es SCADA akkumulátor powerline és lakat (🔒) javítást is, teljes összhangban a 4 színű 24 órás idővonallal és az SQLite Elemzés füllel."
+            ],
+            "changes_en": [
+                "New Direct Electric Heating (SCOP 1) subsystem: electric convector, fan heater, infrared panel, and heating film with dedicated SCADA vector icons; supports both thermostatic (climate.*) and simple on-off (switch.*) relays with built-in hysteresis and anti-chatter relay protection.",
+                "Per-device wattage & multi-stage power support (e.g. 500 W on-off infrared panel or 500 / 1000 / 1500 W multi-stage heater with optional select/number stage entity and live power sensor) — automatic PV surplus dump-load staging, battery-drain protection enabled by default, and full 4-color power-source breakdown.",
+                "New Gas Convector Heating subsystem: smart gas convectors (climate.* or switch.*) with full scheduled control, plus passive (dumb) gas convectors — allowed to be added even without an indicator sensor, but strictly excluded from heating calculations, flagged in the Config Health Checker, highlighted in warning amber/red (⚠) on the SCADA diagram, and showing a detailed error alert + quick-fix button when clicked.",
+                "SCOP 1 'Frost protection only' mode (frost_only) + switch.* relay stage selector + manual controls on the Lovelace Card & SCADA room drawer: one-click ON/OFF button, thermostat setpoint, and power stage selector (e.g. bathroom quick heat-up with override timer).",
+                "New 2-subtab Schedule UI: Master Schedule (applies to all devices by default with follower badges) + Per-Device Schedules ('Use custom schedule' checkbox), bidirectional copying (Master ↔ Device ↔ All), plus non-contiguous multi-hour click selection (with Shift+Click ranges) while keeping individual cell editing.",
+                "Includes the v2.3.1 SCADA battery powerline & padlock (🔒) fix, fully unified with the 4-color 24h timeline and SQLite Analytics tab."
+            ]
+        },
+        {
+            "version": "2.3.1",
+            "title_hu": "SCADA folyamatábra szinkronizálása a valós elektromos áramforrással (akku merítés & lakat javítás)",
+            "title_en": "SCADA Flow Diagram Synced with Real Electric Power Source (Battery Discharge & Padlock Fix)",
+            "changes_hu": [
+                "Napelem/Akkumulátor → Inverter powerline animáció valós akkumulátoros táplálásnál is: amikor kényszerített/bivalens klímázás közben az akku aktívan táplálja az invertert (akár a hiszterézis-retesz alatt, soc_stop felett), a vezeték élő világoskék animációt és akku-% címkét kap.",
+                "Felesleges akku-lakat (🔒) elrejtése aktív merítés közben: ha az akkumulátor épp táplálja a klímát/hőszivattyút, eltűnik a narancs lakat, és a kártya kerete, az akku-ikon és a töltöttségi felirat világoskékre vált; a lakat csak valós reteszelt (nem tápláló) állapotban jelenik meg.",
+                "Teljes 4 színű összhang a SCADA ábra és a 24 órás idővonal között: az inverter kerete, a villám ikon, az állapotfelirat és az Inverter → Klímák ágak színe is pontosan követi a 100% PV (sárga), részleges PV (lime), akkumulátor (világoskék) és hálózati/Grid (piros-magenta) bontást."
+            ],
+            "changes_en": [
+                "Solar/Battery → Inverter powerline animation during fallback battery discharge: whenever the battery is actively supplying AC/A2W load (even while voluntary battery heating is locked below soc_start), the powerline animates in sky blue with a live battery % badge.",
+                "Hide misleading battery padlock (🔒) during active discharge: while the battery is actively supplying heating load, the padlock disappears and the node border, battery icon, and SOC readout turn sky blue; the padlock only displays when truly locked and idle.",
+                "Full 4-color parity between SCADA diagram and 24h timeline: inverter border, lightning icon, status label, and Inverter → AC branches now match 100% Free PV (yellow), Partial PV (lime), Battery (sky blue), and Grid Power (rose/magenta)."
+            ]
+        },
         {
             "version": "2.3.0",
             "title_hu": "9. Elemzés fül + Helyi SQLite adatbázis + Adatbázis karbantartás & Egységes ZIP mentés",

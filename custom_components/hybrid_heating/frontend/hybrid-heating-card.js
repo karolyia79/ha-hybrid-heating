@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.3.0) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.0) */
 
 (() => {
-  const CARD_VERSION = "2.3.0";
+  const CARD_VERSION = "2.4.0";
 
   const I18N = {
     hu: {
@@ -40,6 +40,10 @@
       gas: "Gázkazán",
       rooms_title: "Helyiségek",
       standalone_title: "További hőleadók",
+      aux_heaters_title: "Elektromos & Gázkonvektor gyorsvezérlő",
+      btn_turn_on: "BE",
+      btn_turn_off: "KI",
+      frost_only_badge: "Csak fagyvédelem",
       standby: "Készenlét",
       off: "Ki",
       manual_short: "Kézi",
@@ -61,6 +65,8 @@
         a2w_pv_buffer: "Hőszivattyú PV-töltés",
         a2w_pv_buffer_heating: "Hőszivattyú PV-töltés",
         gas_heating: "Gázkazán fűtés",
+      gas_convector_heating: "Gázkonvektoros fűtés",
+      direct_electric_heating: "Közvetlen elektromos (SCOP 1)",
         cooling_pv: "Napelemes hűtés",
         cooling_battery: "Akkus hűtés",
         cooling_ac: "Klímás hűtés",
@@ -161,6 +167,7 @@
         show_rooms: "Helyiségek élő hőfok-vezérlése",
         show_sliders: "Hőmérséklet-csúszka megjelenítése a gombok alatt",
         show_standalone: "Szobához nem rendelt önálló eszközök",
+        show_aux_heaters: "Közvetlen elektromos & gázkonvektor kézi kapcsolók / fokozatok",
         show_panel_link: "„Teljes vezérlő” ugrógomb a fejlécben",
         card_mode: "Kártya megjelenítési mód",
         card_mode_pro: "Pro (teljes vezérlő)",
@@ -176,6 +183,7 @@
         sec_telemetry: "Telemetria csempék",
         sec_rooms: "Helyiségek",
         sec_standalone: "További hőleadók",
+        sec_aux_heaters: "Elektromos & Gázkonvektor vezérlők",
       },
       family: {
         ok: "Pont jó",
@@ -253,6 +261,10 @@
       gas: "Gas Boiler",
       rooms_title: "Rooms",
       standalone_title: "Other Emitters",
+      aux_heaters_title: "Electric & Gas Convector Quick Control",
+      btn_turn_on: "ON",
+      btn_turn_off: "OFF",
+      frost_only_badge: "Frost-only",
       standby: "Standby",
       off: "Off",
       manual_short: "Manual",
@@ -274,6 +286,8 @@
         a2w_pv_buffer: "A2W PV Buffer Charge",
         a2w_pv_buffer_heating: "A2W PV Buffer Charge",
         gas_heating: "Gas Boiler Heating",
+        gas_convector_heating: "Gas Convector Heating",
+        direct_electric_heating: "Direct Electric (SCOP 1)",
         cooling_pv: "Solar PV Cooling",
         cooling_battery: "Battery Cooling",
         cooling_ac: "AC Cooling",
@@ -374,6 +388,7 @@
         show_rooms: "Show interactive room cards",
         show_sliders: "Show temperature slider under buttons",
         show_standalone: "Show unassigned standalone emitters",
+        show_aux_heaters: "Direct electric & gas convector manual switches / stages",
         show_panel_link: "Show \"Full Panel\" button in header",
         card_mode: "Card display mode",
         card_mode_pro: "Pro (full engineering view)",
@@ -389,6 +404,7 @@
         sec_telemetry: "Telemetry tiles",
         sec_rooms: "Rooms",
         sec_standalone: "Standalone emitters",
+        sec_aux_heaters: "Electric & Gas Convector Controls",
       },
       family: {
         ok: "Just right",
@@ -457,7 +473,7 @@
     return Math.min(maxV, Math.max(minV, snapped));
   }
 
-  const DEFAULT_SECTION_ORDER = ["controls", "schedule", "eco_pump", "telemetry", "rooms", "standalone"];
+  const DEFAULT_SECTION_ORDER = ["controls", "schedule", "eco_pump", "telemetry", "rooms", "aux_heaters", "standalone"];
   const CARD_MODES = ["pro", "family", "kids"];
 
   function normalizeSectionOrder(raw) {
@@ -530,7 +546,10 @@
       case "a2w_heating":
         return { accent: "#0288d1", bg: "rgba(2, 136, 209, 0.16)", icon: "♨" };
       case "gas_heating":
+      case "gas_convector_heating":
         return { accent: "#d84315", bg: "rgba(216, 67, 21, 0.16)", icon: "🔥" };
+      case "direct_electric_heating":
+        return { accent: "#f59e0b", bg: "rgba(245, 158, 11, 0.16)", icon: "⚡" };
       case "cooling_ac":
       case "cooling_a2w":
         return { accent: "#00acc1", bg: "rgba(0, 172, 193, 0.18)", icon: "❄" };
@@ -1082,7 +1101,10 @@
       const devicesObj = st.devices || {};
       const roomDevIds = new Set(rooms.flatMap((r) => r.devices || []));
       const standaloneDevs = Object.entries(devicesObj)
-        .filter(([eid, d]) => d.enabled && !roomDevIds.has(eid))
+        .filter(([eid, d]) => d.enabled && !roomDevIds.has(eid) && d.type !== "direct_electric" && d.type !== "gas_convector")
+        .map(([eid, d]) => ({ entity_id: eid, ...d }));
+      const auxHeaters = Object.entries(devicesObj)
+        .filter(([, d]) => d.enabled && (d.type === "direct_electric" || d.type === "gas_convector"))
         .map(([eid, d]) => ({ entity_id: eid, ...d }));
 
       const alerts = [];
@@ -1861,6 +1883,60 @@
               }).join("")}
             </div>
           ` : "",
+        aux_heaters: cfg.show_aux_heaters !== false && auxHeaters.length ? `
+            <div class="sec-title" style="margin-top:12px">⚡ ${esc(this._t("aux_heaters_title"))}</div>
+            <div class="standalone-list">
+              ${auxHeaters.map((d) => {
+                const key = `device:${d.entity_id}`;
+                const tgt = this._pendingTargets[key] !== undefined
+                  ? this._pendingTargets[key]
+                  : (d.manual_override_temp ?? d.target_temp ?? d.schedule_temp ?? 21.0);
+                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat");
+                const stateCls = isOn ? "heating" : "";
+                const em = d.emitter_type || "";
+                const icon = d.type === "gas_convector" ? "🔥" : (em === "infrared_panel" ? "🔆" : (em === "fan_heater" ? "💨" : "⚡"));
+                const stages = Array.isArray(d.power_stages) ? d.power_stages : [];
+                const activeStg = d.manual_override_stage_watts || d.active_stage_watts || (stages.length ? stages[stages.length - 1] : d.power_watts);
+                const hasThermostat = Boolean(!d.is_switch_controlled || (d.room_temp !== null && d.room_temp !== undefined));
+                return `
+                  <div class="standalone-row ${stateCls}">
+                    <div class="standalone-head">
+                      <div style="min-width:0">
+                        <div class="standalone-name">
+                          ${icon} ${esc(d.friendly_name || d.entity_id)}
+                          ${d.room_name ? `<span style="font-size:11px;font-weight:500;opacity:.7"> · ${esc(d.room_name)}</span>` : ""}
+                        </div>
+                        <div class="standalone-sub">
+                          ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
+                          ${isOn ? esc(this._t("heating")) : esc(this._t("standby"))}
+                          ${d.type === "direct_electric" && (d.live_power_watts || d.power_watts) ? ` · ${Math.round(isOn ? (d.live_power_watts || activeStg || d.power_watts) : d.power_watts)} W` : ""}
+                          ${d.frost_only ? ` · ❄ ${esc(this._t("frost_only_badge"))}` : ""}
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        ${d.manual_override_active ? `
+                          <button type="button" class="ov-chip" data-clr-dev-ov="${esc(d.entity_id)}">
+                            ${esc(this._t("manual_short"))} · ${d.manual_override_remaining_min || 0}${esc(this._t("min_short"))} ×
+                          </button>
+                        ` : ""}
+                        <button type="button" class="aux-pwr-btn ${isOn ? "on" : ""}" data-aux-toggle="${esc(d.entity_id)}" data-aux-on="${isOn ? "1" : "0"}">
+                          ⏻ ${esc(isOn ? this._t("btn_turn_on") : this._t("btn_turn_off"))}
+                        </button>
+                      </div>
+                    </div>
+                    ${stages.length > 1 ? `
+                      <div class="aux-stages-row">
+                        ${stages.map((w) => `
+                          <button type="button" class="aux-stg-btn ${isOn && Number(activeStg) === Number(w) ? "active" : ""}" data-aux-stage-dev="${esc(d.entity_id)}" data-aux-stage-w="${w}">${w} W</button>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+                    ${hasThermostat ? renderTempControl("device", d.entity_id, tgt, stateCls) : ""}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          ` : "",
         standalone: cfg.show_standalone !== false && standaloneDevs.length ? `
             <div class="sec-title" style="margin-top:12px">${esc(this._t("standalone_title"))}</div>
             <div class="standalone-list">
@@ -2263,6 +2339,19 @@
           .standalone-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
           .standalone-name { font-size: 13px; font-weight: 700; }
           .standalone-sub { font-size: 11px; color: var(--secondary-text-color, #999); }
+          .aux-pwr-btn {
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.35));
+            background: rgba(128,128,128,0.14); color: var(--primary-text-color, #eee);
+            border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+          }
+          .aux-pwr-btn.on { background: #ef6c00; border-color: #fb923c; color: #fff; }
+          .aux-stages-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+          .aux-stg-btn {
+            border: 1px solid var(--divider-color, rgba(128,128,128,0.35));
+            background: rgba(128,128,128,0.10); color: var(--primary-text-color, #ddd);
+            border-radius: 7px; padding: 3px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+          }
+          .aux-stg-btn.active { background: #f59e0b; border-color: #fbbf24; color: #111; }
         </style>
 
         <ha-card>
@@ -2387,6 +2476,28 @@
           }
           delete this._pendingTargets[key];
           this._callAction("clear_room_override", { room_id: rid });
+        })
+      );
+      r.querySelectorAll("[data-aux-toggle]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const eid = btn.dataset.auxToggle;
+          const currentlyOn = btn.dataset.auxOn === "1";
+          this._callAction("set_device_override", {
+            entity_id: eid,
+            hvac_mode: currentlyOn ? "off" : "heat",
+          });
+        })
+      );
+      r.querySelectorAll("[data-aux-stage-dev]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const eid = btn.dataset.auxStageDev;
+          const w = parseInt(btn.dataset.auxStageW, 10);
+          if (!eid || !Number.isFinite(w)) return;
+          this._callAction("set_device_override", {
+            entity_id: eid,
+            hvac_mode: "heat",
+            stage_watts: w,
+          });
         })
       );
       r.querySelectorAll("[data-clr-dev-ov]").forEach((btn) =>
@@ -2660,6 +2771,7 @@
             ["show_telemetry", true],
             ["show_rooms", true],
             ["show_sliders", true],
+            ["show_aux_heaters", true],
             ["show_standalone", true],
             ["show_panel_link", true],
           ]

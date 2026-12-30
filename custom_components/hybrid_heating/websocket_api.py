@@ -51,6 +51,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
     power_sensors, pv_forecast_sensors, battery_sensors, switch_entities = [], [], [], []
     circuit_control_entities, climate_entities = [], []
     presence_entities, window_sensors, automations = [], [], []
+    heater_entities, stage_entities, gas_indicator_entities = [], [], []
 
     for st in hass.states.async_all():
         dc = st.attributes.get("device_class")
@@ -61,6 +62,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
             if dc == "temperature":
                 temp_sensors.append(item)
                 outdoor_entities.append(item)
+                gas_indicator_entities.append(item)
             elif dc == "humidity":
                 humidity_sensors.append(item)
             elif dc == "power":
@@ -75,21 +77,29 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
         elif st.domain == "climate":
             climate_entities.append(item)
             circuit_control_entities.append(item)
+            heater_entities.append(item)
         elif st.domain == "automation":
             automations.append(item)
         elif st.domain in ("switch", "input_boolean"):
             switch_entities.append(item)
             circuit_control_entities.append(item)
+            heater_entities.append(item)
+            stage_entities.append(item)
             if st.domain == "input_boolean":
                 presence_entities.append(item)
+        elif st.domain in ("select", "input_select"):
+            stage_entities.append(item)
         elif st.domain in ("valve", "cover", "number", "input_number"):
             circuit_control_entities.append(item)
+            if st.domain in ("number", "input_number"):
+                stage_entities.append(item)
             if st.domain == "valve":
                 switch_entities.append(item)
         elif st.domain in ("zone", "person"):
             presence_entities.append(item)
         elif st.domain == "binary_sensor":
             presence_entities.append(item)
+            gas_indicator_entities.append(item)
             if dc in ("window", "door", "opening", None):
                 window_sensors.append(item)
 
@@ -97,6 +107,7 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
         temp_sensors, humidity_sensors, outdoor_entities, power_sensors, pv_forecast_sensors, battery_sensors,
         switch_entities, circuit_control_entities, climate_entities,
         presence_entities, window_sensors, automations,
+        heater_entities, stage_entities, gas_indicator_entities,
     ):
         lst.sort(key=lambda x: x["name"].lower())
 
@@ -113,6 +124,9 @@ def _collect_entity_pickers(hass: HomeAssistant) -> dict[str, list[dict[str, str
         "available_presence_entities": presence_entities,
         "available_window_sensors": window_sensors,
         "available_automations": automations,
+        "available_heater_entities": heater_entities,
+        "available_stage_entities": stage_entities,
+        "available_gas_indicator_entities": gas_indicator_entities,
     }
 
 
@@ -131,6 +145,12 @@ def _build_config_defaults() -> dict:
         CONF_BUFFER_VOLUME_LITERS: DEFAULT_BUFFER_VOLUME_LITERS,
         CONF_PUMP_ECO_IDLE_LOSS_KW: DEFAULT_PUMP_ECO_IDLE_LOSS_KW,
         CONF_ANALYTICS_RETENTION_DAYS: DEFAULT_ANALYTICS_RETENTION_DAYS,
+        CONF_DIRECT_ELECTRIC_UNIT_WATTS: DEFAULT_DIRECT_ELECTRIC_UNIT_WATTS,
+        CONF_DIRECT_ELECTRIC_ALLOW_BATTERY: DEFAULT_DIRECT_ELECTRIC_ALLOW_BATTERY,
+        CONF_DIRECT_ELECTRIC_PV_DUMP: DEFAULT_DIRECT_ELECTRIC_PV_DUMP,
+        CONF_DIRECT_ELECTRIC_MIN_SWITCH_SEC: DEFAULT_DIRECT_ELECTRIC_MIN_SWITCH_SEC,
+        CONF_GAS_CONVECTOR_HEAT_THRESHOLD: DEFAULT_GAS_CONVECTOR_HEAT_THRESHOLD,
+        CONF_GAS_CONVECTOR_MIN_SWITCH_SEC: DEFAULT_GAS_CONVECTOR_MIN_SWITCH_SEC,
         CONF_PUMP_COLD_START_MARGIN: DEFAULT_PUMP_COLD_START_MARGIN,
         CONF_SOURCE_FAULT_TIMEOUT_MIN: DEFAULT_SOURCE_FAULT_TIMEOUT_MIN,
         CONF_SOURCE_MIN_DWELL_MIN: DEFAULT_SOURCE_MIN_DWELL_MIN,
@@ -318,7 +338,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
 
     bool_keys = [
         CONF_HAS_BUFFER, CONF_HAS_FANCOILS, CONF_HAS_ACS, CONF_HAS_PV, CONF_HAS_BATTERY,
-        CONF_HAS_SOLAR_THERMAL, CONF_HAS_A2W, CONF_HAS_GAS,
+        CONF_HAS_SOLAR_THERMAL, CONF_HAS_A2W, CONF_HAS_GAS, CONF_HAS_DIRECT_ELECTRIC, CONF_HAS_GAS_CONVECTOR,
+        CONF_DIRECT_ELECTRIC_ALLOW_BATTERY, CONF_DIRECT_ELECTRIC_PV_DUMP,
         CONF_PUMP_AUTO_SHUTOFF, CONF_PUMP_ECO_ENABLED, CONF_KIDS_CONTROL_ENABLED, CONF_SOLAR_PAUSES_FANCOIL, CONF_BUFFER_PRIORITY_OVER_BATTERY, CONF_PV_ALLOW_PARTIAL_STAGING, CONF_PV_WAIT_BATTERY_RECHARGE, CONF_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED,
         CONF_AWAY_ONLY_BELOW_BIVALENT, CONF_PUMP_ANTISEIZE, CONF_ENABLE_DIAGNOSTICS,
         CONF_RESTORE_LEGACY_ON_PAUSE, CONF_DRY_RUN, CONF_DYNAMIC_AC_CALIBRATION,
@@ -360,7 +381,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
     if CONF_PUMP_ECO_MODE in raw and raw[CONF_PUMP_ECO_MODE] in PUMP_ECO_MODES:
         out[CONF_PUMP_ECO_MODE] = raw[CONF_PUMP_ECO_MODE]
 
-    for k in (CONF_FANCOILS, CONF_ACS, CONF_LEGACY_AUTOMATIONS):
+    for k in (CONF_FANCOILS, CONF_ACS, CONF_DIRECT_ELECTRICS, CONF_GAS_CONVECTORS, CONF_LEGACY_AUTOMATIONS):
         if k in raw:
             val = raw[k]
             out[k] = list(dict.fromkeys(str(x) for x in val if x)) if isinstance(val, list) else []
@@ -409,6 +430,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_WC_ROOM_FEEDBACK_GAIN: (0.0, 4.0),
         CONF_PUMP_COLD_START_MARGIN: (0.0, 10.0),
         CONF_PUMP_ECO_IDLE_LOSS_KW: (0.0, 15.0),
+        CONF_DIRECT_ELECTRIC_UNIT_WATTS: (100.0, 15000.0),
+        CONF_GAS_CONVECTOR_HEAT_THRESHOLD: (25.0, 90.0),
     }
     for k, (lo, hi) in float_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -448,6 +471,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_SOURCE_FAULT_TIMEOUT_MIN: (0, 45),
         CONF_SOURCE_MIN_DWELL_MIN: (0, 60),
         CONF_ANALYTICS_RETENTION_DAYS: (0, 3650),
+        CONF_DIRECT_ELECTRIC_MIN_SWITCH_SEC: (0, 600),
+        CONF_GAS_CONVECTOR_MIN_SWITCH_SEC: (0, 900),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -526,6 +551,8 @@ BACKUP_SUBSYSTEM_KEYS = frozenset({
     CONF_HAS_SOLAR_THERMAL,
     CONF_HAS_A2W,
     CONF_HAS_GAS,
+    CONF_HAS_DIRECT_ELECTRIC,
+    CONF_HAS_GAS_CONVECTOR,
 })
 
 BACKUP_SINGLE_ENTITY_KEYS = frozenset({
@@ -561,6 +588,8 @@ BACKUP_SINGLE_ENTITY_KEYS = frozenset({
 BACKUP_LIST_ENTITY_KEYS = frozenset({
     CONF_FANCOILS,
     CONF_ACS,
+    CONF_DIRECT_ELECTRICS,
+    CONF_GAS_CONVECTORS,
     CONF_LEGACY_AUTOMATIONS,
 })
 
@@ -578,6 +607,12 @@ DEVICE_SETTING_KEYS = (
     "window_sensors",
     "mirror_thermostats",
     "emitter_type",
+    "power_watts",
+    "power_stages",
+    "power_stage_entity",
+    "power_sensor",
+    "frost_only",
+    "use_custom_schedule",
     "isolation_valve",
     "isolation_valve_delay_sec",
 )
@@ -901,6 +936,8 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
                         c_prof["cycle_weeks"] = b_prof["cycle_weeks"]
                     if "cycle_start_monday" in b_prof:
                         c_prof["cycle_start_monday"] = b_prof["cycle_start_monday"]
+                    if isinstance(b_prof.get("master_weeks"), dict):
+                        c_prof["master_weeks"] = copy.deepcopy(b_prof["master_weeks"])
                     if isinstance(b_prof.get("special_days"), list):
                         c_prof["special_days"] = copy.deepcopy(b_prof["special_days"])
                     # Remap templates per device
@@ -979,6 +1016,16 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
                     remapped_rooms.append(nrm)
                 merged_sched["rooms"] = remapped_rooms
 
+            if isinstance(backup_sched.get("passive_gas_convectors"), list):
+                new_pg = []
+                for pg in backup_sched["passive_gas_convectors"]:
+                    if not isinstance(pg, dict):
+                        continue
+                    pg_copy = copy.deepcopy(pg)
+                    if pg_copy.get("indicator_entity"):
+                        pg_copy["indicator_entity"] = _resolve_aux_entity(pg_copy["indicator_entity"], "") or ""
+                    new_pg.append(pg_copy)
+                merged_sched["passive_gas_convectors"] = new_pg
             if isinstance(backup_sched.get("heating_circuits"), list):
                 remapped_circuits = []
                 for circ in backup_sched["heating_circuits"]:
@@ -1085,6 +1132,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     vol.Optional("max_temp"): vol.Coerce(float),
     vol.Optional("merge_only_sampled"): bool,
     vol.Optional("preset_id"): str,
+    vol.Optional("stage_watts"): vol.Coerce(int),
     vol.Required("action"): vol.In([
         "toggle_automation",
         "set_control_mode",
@@ -1203,6 +1251,7 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             mode=mode_str,
             temp=float(temp_val) if (temp_val is not None and mode_str != "off") else None,
             source="dashboard_card",
+            stage_watts=int(msg["stage_watts"]) if msg.get("stage_watts") is not None else None,
         )
         await coord._async_persist_runtime()
     elif act == "start_boost":

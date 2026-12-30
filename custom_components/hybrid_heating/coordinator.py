@@ -65,6 +65,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             entry_id,
             list(config.get(CONF_FANCOILS, [])) if subs[CONF_HAS_FANCOILS] else [],
             list(config.get(CONF_ACS, [])) if subs[CONF_HAS_ACS] else [],
+            list(config.get(CONF_DIRECT_ELECTRICS, [])) if subs[CONF_HAS_DIRECT_ELECTRIC] else [],
+            list(config.get(CONF_GAS_CONVECTORS, [])) if subs[CONF_HAS_GAS_CONVECTOR] else [],
         )
         self.learner = ScheduleLearner(hass, entry_id)
         self._state_store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_runtime_{entry_id}")
@@ -228,6 +230,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._valve_wakeup_at: float = 0.0
         self._circuit_pump_meta: dict[str, dict[str, Any]] = {}
         self._room_temp_samples: dict[str, list[tuple[float, float]]] = {}
+        self._relay_last_switch_mono: dict[str, float] = {}
+        self._direct_elec_active_stage: dict[str, int] = {}
+        self._passive_gas_active_state: dict[str, bool] = {}
         self.analytics = HybridHeatingAnalyticsDB(
             hass,
             entry_id,
@@ -1628,18 +1633,22 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         mode: str,
         temp: float | None,
         source: str = "dashboard_card",
+        stage_watts: int | None = None,
     ) -> None:
         """Sets a device-level manual override for configured manual_override_minutes."""
         mins = max(1, int(self.cfg.get(CONF_MANUAL_OVERRIDE_MIN, DEFAULT_MANUAL_OVERRIDE_MIN) or DEFAULT_MANUAL_OVERRIDE_MIN))
         now_ts = time.time()
         clamped_temp = min(30.0, max(16.0, round(float(temp) * 2) / 2)) if temp is not None else None
-        self._manual_overrides[entity_id] = {
+        ov_entry: dict[str, Any] = {
             "until": now_ts + (mins * 60.0),
             "mode": mode,
             "temp": clamped_temp,
             "set_at": now_ts,
             "source": source,
         }
+        if stage_watts is not None and int(stage_watts) >= 50:
+            ov_entry["stage_watts"] = int(stage_watts)
+        self._manual_overrides[entity_id] = ov_entry
         self._last_applied_key.pop(entity_id, None)
         self._log_decision("device_override_set", {
             "entity": entity_id,
@@ -2302,7 +2311,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         Inverter split ACs intentionally bypass hysteresis (always returns True).
         Returns True if emitter should run, False if room target is satisfied within the hysteresis band.
         """
-        if dev_id not in self.schedule.fancoils:
+        if (
+            dev_id not in self.schedule.fancoils
+            and dev_id not in self.schedule.direct_electrics
+            and dev_id not in self.schedule.gas_convectors
+        ):
             if commit:
                 self._hysteresis_satisfied[dev_id] = False
             return True
@@ -2310,6 +2323,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         dev_cfg = self.schedule.get_device_config(dev_id)
         h_on = float(dev_cfg.get("hysteresis_on", 0.0) or 0.0)
         h_off = float(dev_cfg.get("hysteresis_off", 0.0) or 0.0)
+        if h_on <= 0.0 and h_off <= 0.0 and self._is_switch_controlled(dev_id):
+            h_on = 0.2
+            h_off = 0.2
         if (h_on <= 0.0 and h_off <= 0.0) or room_temp is None or target_temp is None:
             if commit:
                 self._hysteresis_satisfied[dev_id] = False
@@ -2966,6 +2982,199 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 return False
             return True
         return True
+
+    def _is_switch_controlled(self, entity_id: str) -> bool:
+        return str(entity_id).startswith(("switch.", "input_boolean."))
+
+    def _get_direct_electric_stages(self, entity_id: str) -> list[int]:
+        dcfg = self.schedule.get_device_config(entity_id)
+        stages = [int(x) for x in (dcfg.get("power_stages") or []) if int(x) >= 50]
+        if stages:
+            return sorted(set(stages))
+        pw = int(dcfg.get("power_watts") or 0)
+        if pw >= 50:
+            return [pw]
+        return [int(round(float(self.cfg.get(CONF_DIRECT_ELECTRIC_UNIT_WATTS, DEFAULT_DIRECT_ELECTRIC_UNIT_WATTS) or 1500.0)))]
+
+    def _get_direct_electric_live_watts(self, entity_id: str, is_active: bool) -> float:
+        dcfg = self.schedule.get_device_config(entity_id)
+        ps = str(dcfg.get("power_sensor") or "").strip()
+        if ps:
+            val = self._get_float(ps)
+            if val is not None and val >= 0.0:
+                return float(val)
+        if not is_active:
+            return 0.0
+        active_stage = self._direct_elec_active_stage.get(entity_id)
+        if active_stage and active_stage >= 50:
+            return float(active_stage)
+        stages = self._get_direct_electric_stages(entity_id)
+        return float(stages[-1])
+
+    async def _apply_power_stage_entity(self, entity_id: str, target_watts: int, stages: list[int]) -> None:
+        """Sets an optional select/input_select/number entity to match the chosen power stage."""
+        dcfg = self.schedule.get_device_config(entity_id)
+        stage_ent = str(dcfg.get("power_stage_entity") or "").strip()
+        if not stage_ent or not stages:
+            return
+        st = self.hass.states.get(stage_ent)
+        if st is None or st.state in ("unknown", "unavailable"):
+            return
+        domain = stage_ent.split(".", 1)[0]
+        if domain in ("switch", "input_boolean"):
+            want_high = bool(len(stages) >= 2 and int(target_watts) > int(stages[0]))
+            await self._set_switch(stage_ent, want_high)
+            return
+        if domain in ("number", "input_number"):
+            cur_v = self._get_float(stage_ent)
+            mn = float(st.attributes.get("min", 0) or 0)
+            mx = float(st.attributes.get("max", 15000) or 15000)
+            if mx <= max(10.0, float(len(stages) + 1)):
+                idx = stages.index(target_watts) + 1 if target_watts in stages else len(stages)
+                desired = max(mn, min(mx, float(idx)))
+            else:
+                desired = max(mn, min(mx, float(target_watts)))
+            if cur_v is None or abs(cur_v - desired) >= 0.5:
+                if self.dry_run:
+                    self._dry_run_actions.append(f"stage {stage_ent} -> {desired}")
+                else:
+                    await self.hass.services.async_call(
+                        domain, "set_value", {"entity_id": stage_ent, "value": desired}
+                    )
+        elif domain in ("select", "input_select"):
+            options = [str(o) for o in (st.attributes.get("options") or [])]
+            if not options:
+                return
+            chosen = None
+            w_str = str(int(target_watts))
+            for opt in options:
+                if w_str in opt:
+                    chosen = opt
+                    break
+            if chosen is None and target_watts in stages:
+                non_off = [o for o in options if o.lower() not in ("off", "ki", "0", "none", "standby")]
+                pool = non_off if len(non_off) >= len(stages) else options
+                s_idx = min(len(pool) - 1, stages.index(target_watts))
+                chosen = pool[s_idx]
+            if chosen and str(st.state) != chosen:
+                if self.dry_run:
+                    self._dry_run_actions.append(f"stage {stage_ent} -> {chosen}")
+                else:
+                    await self.hass.services.async_call(
+                        domain, "select_option", {"entity_id": stage_ent, "option": chosen}
+                    )
+
+    async def _apply_switch_or_climate_heater(
+        self,
+        entity_id: str,
+        want_on: bool,
+        target_temp: float | None,
+        cmd_key: str,
+        *,
+        now_mono: float,
+        min_switch_sec: float,
+        force: bool = False,
+    ) -> bool:
+        """Controls either a climate.* heater or a simple switch.* relay heater with anti-chatter."""
+        if not self._is_switch_controlled(entity_id):
+            await self._apply_climate(
+                entity_id,
+                "heat" if want_on else "off",
+                self._to_device_setpoint(entity_id, target_temp) if (want_on and target_temp is not None) else None,
+                cmd_key,
+                force=force,
+                respect_cooling=False,
+            )
+            return want_on
+
+        st = self.hass.states.get(entity_id)
+        if st is None or st.state in ("unknown", "unavailable"):
+            return False
+        is_on = st.state == "on"
+        if want_on == is_on:
+            return is_on
+        last_sw = self._relay_last_switch_mono.get(entity_id, 0.0)
+        if (not force) and min_switch_sec > 0 and (now_mono - last_sw) < min_switch_sec:
+            return is_on
+        await self._set_switch(entity_id, want_on)
+        self._relay_last_switch_mono[entity_id] = now_mono
+        return want_on
+
+    def _eval_passive_gas_convectors(self, has_gas_convector: bool, frost_temp: float) -> tuple[list[dict[str, Any]], set[str]]:
+        """Evaluates passive (dumb) gas convectors.
+        Entries WITHOUT a valid indicator sensor (or unavailable sensor) are kept in live_list
+        with unmonitored=True so SCADA/drawer can highlight the error, while STRICTLY excluded
+        from active_rooms and all heating calculations!
+        """
+        if not has_gas_convector:
+            return [], set()
+        items = self.schedule.get_passive_gas_convectors()
+        live_list: list[dict[str, Any]] = []
+        active_rooms: set[str] = set()
+        global_thr = float(self.cfg.get(CONF_GAS_CONVECTOR_HEAT_THRESHOLD, DEFAULT_GAS_CONVECTOR_HEAT_THRESHOLD) or 38.0)
+
+        for item in items:
+            if not item.get("enabled", True):
+                continue
+            cid = item["id"]
+            rid = item.get("room_id") or ""
+            ind = str(item.get("indicator_entity") or "").strip()
+            thr = float(item.get("heat_threshold_c") or global_thr)
+            missing_indicator = not (ind and (ind.startswith("sensor.") or ind.startswith("binary_sensor.")))
+
+            if missing_indicator:
+                self._passive_gas_active_state[cid] = False
+                live_list.append({
+                    "id": cid,
+                    "name": item.get("name") or cid,
+                    "room_id": rid,
+                    "indicator_entity": "",
+                    "indicator_type": "none",
+                    "indicator_value": None,
+                    "heat_threshold_c": thr,
+                    "available": False,
+                    "missing_indicator": True,
+                    "unmonitored": True,
+                    "active_heating": False,
+                })
+                continue
+
+            st = self.hass.states.get(ind)
+            available = st is not None and st.state not in ("unknown", "unavailable")
+            prev_active = bool(self._passive_gas_active_state.get(cid, False))
+            active = False
+            ind_val: Any = None
+            ind_type = "binary" if ind.startswith("binary_sensor.") else "temp"
+
+            if available and st is not None:
+                if ind_type == "binary":
+                    active = st.state == "on"
+                    ind_val = st.state
+                else:
+                    val = self._get_float(ind)
+                    ind_val = round(val, 1) if val is not None else None
+                    if val is not None:
+                        if prev_active:
+                            active = val >= (thr - 2.0)
+                        else:
+                            active = val >= thr
+            self._passive_gas_active_state[cid] = active
+            if active and rid:
+                active_rooms.add(rid)
+            live_list.append({
+                "id": cid,
+                "name": item.get("name") or cid,
+                "room_id": rid,
+                "indicator_entity": ind,
+                "indicator_type": ind_type,
+                "indicator_value": ind_val,
+                "heat_threshold_c": thr,
+                "available": available,
+                "missing_indicator": False,
+                "unmonitored": not available,
+                "active_heating": active,
+            })
+        return live_list, active_rooms
 
     def _compute_pv_stage_capacity(
         self,
@@ -3918,10 +4127,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         has_solar_thermal = subs[CONF_HAS_SOLAR_THERMAL]
         has_a2w = subs[CONF_HAS_A2W]
         has_gas = subs[CONF_HAS_GAS]
+        has_direct_electric = subs[CONF_HAS_DIRECT_ELECTRIC]
+        has_gas_convector = subs[CONF_HAS_GAS_CONVECTOR]
 
         fancoils: list[str] = list(self.cfg.get(CONF_FANCOILS, [])) if has_fancoils else []
         acs: list[str] = self.schedule.get_ordered_acs() if has_acs else []
-        all_devices = fancoils + acs
+        direct_electrics: list[str] = self.schedule.get_ordered_direct_electrics() if has_direct_electric else []
+        gas_convectors: list[str] = list(self.cfg.get(CONF_GAS_CONVECTORS, [])) if has_gas_convector else []
+        all_devices = fancoils + acs + direct_electrics + gas_convectors
 
         # Ensure startup snapshot & legacy automation takeover when active
         if self.automation_enabled:
@@ -4217,6 +4430,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         a2w_pv_boost_active = False
         gas_active_now = False
         active_hydronic_source: str | None = None
+        passive_gas_live: list[dict[str, Any]] = []
 
         # v2.0.0 Pure Energy-Saving Slot Adjustments (Room Presence, Optimal Start/Stop, Passive Solar, Forecast)
         _eff_room_supply = flow_temp if (flow_temp is not None and flow_temp >= 28.0) else (
@@ -4245,6 +4459,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             if has_gas:
                 await self._async_set_source_state(gas_climate, gas_switch, "off", None, "gas_cool_off")
+            for de_id in direct_electrics:
+                await self._apply_switch_or_climate_heater(de_id, False, None, "de_cool_off", now_mono=now, min_switch_sec=0.0, force=True)
+            for gc_id in gas_convectors:
+                await self._apply_switch_or_climate_heater(gc_id, False, None, "gc_cool_off", now_mono=now, min_switch_sec=0.0, force=True)
 
             cool_scheduled_acs = [
                 ac for ac in acs
@@ -5978,7 +6196,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 or eco_hydronic_standby
                 or (not fancoils and (any(circuit_demands.values()) or a2w_active_now or gas_active_now))
             )
-            has_other_heating_subsystems = bool(has_buffer or has_a2w or has_gas)
+            has_other_heating_subsystems = bool(has_buffer or has_a2w or has_gas or has_gas_convector)
             hydronic_mode_name = (
                 MODE_A2W_HEATING
                 if active_hydronic_source == "a2w" and a2w_active_now
@@ -6228,9 +6446,273 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 boost_active=boost_active, now_ts=now_ts,
             )
 
+            # Evaluate passive (dumb) gas convectors (unmonitored ones are strictly excluded from active_rooms!)
+            passive_gas_live, passive_gas_active_rooms = self._eval_passive_gas_convectors(
+                has_gas_convector, frost_temp
+            )
+
+            # ------------------------------------------------------------------
+            # SMART GAS CONVECTORS (climate.* or switch.*)
+            # ------------------------------------------------------------------
+            any_gc_heating = False
+            any_gc_frost = False
+            gc_active_rooms: set[str] = set(passive_gas_active_rooms)
+            _raw_gc_sw = self.cfg.get(CONF_GAS_CONVECTOR_MIN_SWITCH_SEC, DEFAULT_GAS_CONVECTOR_MIN_SWITCH_SEC)
+            gc_min_sw_sec = max(0.0, float(DEFAULT_GAS_CONVECTOR_MIN_SWITCH_SEC if _raw_gc_sw is None else _raw_gc_sw))
+
+            for gc in gas_convectors:
+                slot = slots[gc]
+                room = self.schedule.get_room_for_device(gc)
+                rid = room["id"] if room else None
+                room_t = frost_info.get(gc, {}).get("temp")
+                is_frost = bool(frost_info.get(gc, {}).get("frost", False))
+                ov, _ = self._get_effective_override(gc, now_ts)
+                room_boost = self.get_room_boost(rid, now_ts) if rid else None
+                gc_boost = boost_active or (room_boost is not None)
+                win_paused = bool(self._window_paused.get(gc, False))
+
+                room_carried_by_higher = bool(
+                    rid and (
+                        rid in active_fancoil_rooms
+                        or rid in satisfied_fancoil_rooms
+                        or any(src in acs for src in room_active_sources.get(rid, []))
+                        or rid in passive_gas_active_rooms
+                    )
+                )
+
+                want_on = False
+                room_target_used: float | None = None
+                cmd_key = "gc_off"
+
+                if self._buffer_overheat:
+                    want_on = False
+                    cmd_key = "gc_overheat_off"
+                elif is_frost and not win_paused:
+                    want_on = True
+                    any_gc_frost = True
+                    room_target_used = float(frost_info.get(gc, {}).get("frost_temp") or frost_temp)
+                    cmd_key = f"gc_frost:{room_target_used}"
+                elif (not normal_heating_allowed) or win_paused or (not slot["enabled"]):
+                    want_on = False
+                    cmd_key = "gc_paused_or_win"
+                elif ov is not None:
+                    if ov["mode"] == "off":
+                        want_on = False
+                        cmd_key = "gc_ov_off"
+                    else:
+                        if ov.get("temp") is not None:
+                            room_target_used = float(ov["temp"])
+                            want_on = self._eval_hysteresis(gc, room_target_used, room_t, mode="heat", commit=True)
+                        else:
+                            room_target_used = float(slot["temp"])
+                            want_on = True
+                        cmd_key = f"gc_ov:{room_target_used}"
+                elif gc_boost and slot["on"] and (boost_dual_source or not room_carried_by_higher):
+                    b_delta = float(room_boost["delta"] if room_boost else self._boost_delta)
+                    room_target_used = min(28.0, round((slot["temp"] + b_delta) * 2) / 2)
+                    want_on = self._eval_hysteresis(gc, room_target_used, room_t, mode="heat", commit=True)
+                    cmd_key = f"gc_boost:{room_target_used}"
+                elif room_carried_by_higher:
+                    want_on = False
+                    cmd_key = "gc_yield_higher"
+                elif slot["on"]:
+                    room_target_used = float(slot["temp"])
+                    want_on = self._eval_hysteresis(gc, room_target_used, room_t, mode="heat", commit=True)
+                    cmd_key = f"gc_sched:{slot['slot_key']}:{room_target_used}"
+                else:
+                    self._hysteresis_satisfied[gc] = False
+                    want_on = False
+                    cmd_key = f"gc_sched_off:{slot['slot_key']}"
+
+                is_running = await self._apply_switch_or_climate_heater(
+                    gc,
+                    want_on,
+                    room_target_used,
+                    cmd_key,
+                    now_mono=now,
+                    min_switch_sec=gc_min_sw_sec,
+                    force=is_frost or self._buffer_overheat,
+                )
+                if is_running:
+                    any_gc_heating = True
+                    device_active_modes[gc] = "heat"
+                    if room_target_used is not None:
+                        device_active_targets[gc] = room_target_used
+                    if rid:
+                        gc_active_rooms.add(rid)
+                        room_active_sources.setdefault(rid, []).append(gc)
+                        if room_target_used is not None and rid not in room_active_targets:
+                            room_active_targets[rid] = room_target_used
+
+            # ------------------------------------------------------------------
+            # DIRECT ELECTRIC HEATING (SCOP 1 — convector / fan heater / IR / film)
+            # ------------------------------------------------------------------
+            any_de_heating = False
+            any_de_frost = False
+            _raw_de_sw = self.cfg.get(CONF_DIRECT_ELECTRIC_MIN_SWITCH_SEC, DEFAULT_DIRECT_ELECTRIC_MIN_SWITCH_SEC)
+            de_min_sw_sec = max(0.0, float(DEFAULT_DIRECT_ELECTRIC_MIN_SWITCH_SEC if _raw_de_sw is None else _raw_de_sw))
+            de_allow_batt = bool(self.cfg.get(CONF_DIRECT_ELECTRIC_ALLOW_BATTERY, DEFAULT_DIRECT_ELECTRIC_ALLOW_BATTERY))
+            de_pv_dump = bool(self.cfg.get(CONF_DIRECT_ELECTRIC_PV_DUMP, DEFAULT_DIRECT_ELECTRIC_PV_DUMP))
+
+            de_running_watts_now = sum(
+                self._get_direct_electric_live_watts(
+                    de_x,
+                    (st_x := self.hass.states.get(de_x)) is not None and st_x.state in ("on", "heat"),
+                )
+                for de_x in direct_electrics
+            )
+            base_load_without_de = max(0.0, load_watts - de_running_watts_now)
+            pv_surplus_remaining = max(0.0, pv_watts - base_load_without_de) if (has_pv and pv_entity and pv_watts >= 250.0) else 0.0
+            if has_battery and soc_entity and (not self._battery_can_discharge) and bool(self.cfg.get(CONF_PV_WAIT_BATTERY_RECHARGE, DEFAULT_PV_WAIT_BATTERY_RECHARGE)):
+                pv_surplus_remaining = 0.0
+
+            for de in direct_electrics:
+                slot = slots[de]
+                room = self.schedule.get_room_for_device(de)
+                rid = room["id"] if room else None
+                room_t = frost_info.get(de, {}).get("temp")
+                is_frost = bool(frost_info.get(de, {}).get("frost", False))
+                ov, _ = self._get_effective_override(de, now_ts)
+                room_boost = self.get_room_boost(rid, now_ts) if rid else None
+                de_boost = boost_active or (room_boost is not None)
+                win_paused = bool(self._window_paused.get(de, False))
+                stages = self._get_direct_electric_stages(de)
+                min_stage_w = stages[0]
+                max_stage_w = stages[-1]
+
+                room_has_higher_active = bool(
+                    rid and (
+                        rid in active_fancoil_rooms
+                        or rid in satisfied_fancoil_rooms
+                        or rid in gc_active_rooms
+                        or any(src in acs for src in room_active_sources.get(rid, []))
+                    )
+                )
+                room_has_other_heater = bool(
+                    room and any(
+                        d_other != de and (d_other in fancoils or d_other in acs or d_other in gas_convectors)
+                        for d_other in (room.get("devices") or [])
+                    )
+                )
+
+                pv_stage_fit = 0
+                if de_pv_dump and pv_surplus_remaining >= min_stage_w:
+                    fit_candidates = [w for w in stages if w <= pv_surplus_remaining]
+                    pv_stage_fit = fit_candidates[-1] if fit_candidates else 0
+
+                batt_currently_powering = bool(
+                    has_battery and soc_entity and (raw_soc is not None and raw_soc > (soc_stop + 1.0)) and pv_stage_fit == 0
+                )
+                batt_blocks_voluntary = bool(
+                    batt_currently_powering and (not de_allow_batt) and room_has_other_heater
+                )
+
+                want_on = False
+                chosen_stage_w = max_stage_w
+                room_target_used: float | None = None
+                cmd_key = "de_off"
+
+                de_frost_only = bool(self.schedule.get_device_config(de).get("frost_only", False))
+                if self._buffer_overheat:
+                    want_on = False
+                    cmd_key = "de_overheat_off"
+                elif is_frost and not win_paused:
+                    want_on = True
+                    any_de_frost = True
+                    chosen_stage_w = max_stage_w
+                    room_target_used = float(frost_info.get(de, {}).get("frost_temp") or frost_temp)
+                    cmd_key = f"de_frost:{room_target_used}"
+                elif (not normal_heating_allowed) or win_paused or (not slot["enabled"]):
+                    want_on = False
+                    cmd_key = "de_paused_or_win"
+                elif ov is not None:
+                    if ov["mode"] == "off":
+                        want_on = False
+                        cmd_key = "de_ov_off"
+                    else:
+                        ov_stage = ov.get("stage_watts")
+                        chosen_stage_w = int(ov_stage) if (ov_stage and int(ov_stage) in stages) else max_stage_w
+                        if ov.get("temp") is not None:
+                            room_target_used = float(ov["temp"])
+                            want_on = self._eval_hysteresis(de, room_target_used, room_t, mode="heat", commit=True)
+                        else:
+                            room_target_used = float(slot["temp"])
+                            want_on = True
+                        cmd_key = f"de_ov:{room_target_used}:{chosen_stage_w}W"
+                elif de_frost_only:
+                    if room_boost is not None:
+                        b_delta = float(room_boost["delta"])
+                        room_target_used = min(28.0, round((slot["temp"] + b_delta) * 2) / 2)
+                        want_on = self._eval_hysteresis(de, room_target_used, room_t, mode="heat", commit=True)
+                        chosen_stage_w = max_stage_w
+                        cmd_key = f"de_room_boost:{room_target_used}"
+                    else:
+                        want_on = False
+                        cmd_key = "de_frost_only_idle"
+                elif de_boost and slot["on"] and (boost_dual_source or not room_has_higher_active):
+                    b_delta = float(room_boost["delta"] if room_boost else self._boost_delta)
+                    room_target_used = min(28.0, round((slot["temp"] + b_delta) * 2) / 2)
+                    want_on = self._eval_hysteresis(de, room_target_used, room_t, mode="heat", commit=True)
+                    chosen_stage_w = max_stage_w
+                    cmd_key = f"de_boost:{room_target_used}"
+                elif slot["on"]:
+                    room_target_used = float(slot["temp"])
+                    needs_heat = self._eval_hysteresis(de, room_target_used, room_t, mode="heat", commit=True)
+                    if not needs_heat:
+                        want_on = False
+                        cmd_key = f"de_hyst_sat:{slot['slot_key']}"
+                    elif pv_stage_fit > 0 and (not room_has_higher_active or not hydronic_carrying_load):
+                        want_on = True
+                        chosen_stage_w = pv_stage_fit
+                        cmd_key = f"de_pv_dump:{chosen_stage_w}W"
+                    elif room_has_higher_active:
+                        want_on = False
+                        cmd_key = "de_yield_higher"
+                    elif batt_blocks_voluntary:
+                        want_on = False
+                        cmd_key = "de_batt_protect"
+                    else:
+                        want_on = True
+                        chosen_stage_w = max_stage_w
+                        cmd_key = f"de_sched:{slot['slot_key']}:{room_target_used}"
+                else:
+                    self._hysteresis_satisfied[de] = False
+                    want_on = False
+                    cmd_key = f"de_sched_off:{slot['slot_key']}"
+
+                if want_on and len(stages) > 1:
+                    await self._apply_power_stage_entity(de, chosen_stage_w, stages)
+
+                is_running = await self._apply_switch_or_climate_heater(
+                    de,
+                    want_on,
+                    room_target_used,
+                    cmd_key,
+                    now_mono=now,
+                    min_switch_sec=de_min_sw_sec,
+                    force=is_frost or self._buffer_overheat,
+                )
+                if is_running:
+                    any_de_heating = True
+                    self._direct_elec_active_stage[de] = chosen_stage_w
+                    if pv_surplus_remaining >= chosen_stage_w:
+                        pv_surplus_remaining = max(0.0, pv_surplus_remaining - chosen_stage_w)
+                    device_active_modes[de] = "heat"
+                    if room_target_used is not None:
+                        device_active_targets[de] = room_target_used
+                    if rid:
+                        room_active_sources.setdefault(rid, []).append(de)
+                        if room_target_used is not None and rid not in room_active_targets:
+                            room_active_targets[rid] = room_target_used
+                else:
+                    self._direct_elec_active_stage.pop(de, None)
+                    _st_ent_off = str(self.schedule.get_device_config(de).get("power_stage_entity") or "").strip()
+                    if _st_ent_off.startswith(("switch.", "input_boolean.")):
+                        await self._set_switch(_st_ent_off, False)
+
             if self._buffer_overheat:
                 self.current_mode = MODE_BUFFER_OVERHEAT
-            elif any_ac_frost or any_fc_frost:
+            elif any_ac_frost or any_fc_frost or any_gc_frost or any_de_frost:
                 self.current_mode = MODE_FROST_ONLY
             elif self.control_mode == CONTROL_MODE_PAUSED:
                 self.current_mode = MODE_PAUSED
@@ -6238,8 +6720,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self.current_mode = MODE_SUMMER_STANDBY
             elif boost_active:
                 self.current_mode = MODE_BOOST
-            else:
+            elif ac_mode_group != MODE_STANDBY:
                 self.current_mode = ac_mode_group
+            elif any_gc_heating or bool(passive_gas_active_rooms):
+                self.current_mode = MODE_GAS_CONVECTOR
+            elif any_de_heating:
+                self.current_mode = MODE_DIRECT_ELECTRIC
+            else:
+                self.current_mode = MODE_STANDBY
 
             if self.current_mode != self._last_reported_mode:
                 self._log_decision("mode_changed", {"mode": self.current_mode})
@@ -6298,6 +6786,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "solar_thermal": solar_thermal_live,
             "a2w": a2w_live,
             "gas": gas_live,
+            "passive_gas_convectors": passive_gas_live,
             "room_dew_points": room_dew_points,
             "flow_temp": flow_temp,
             "hydronic_delta_t": round(flow_temp - return_temp, 1) if (flow_temp is not None and return_temp is not None) else None,
@@ -6375,9 +6864,33 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "room_name": room["name"] if room else None,
                 "hvac_mode": st.state if st else "unavailable",
                 "active_heating": (
-                    st.attributes.get("hvac_action") == "heating"
-                    if st and "hvac_action" in st.attributes
-                    else bool(st and st.state == "heat")
+                    bool(st and st.state == "on")
+                    if self._is_switch_controlled(dev_id)
+                    else (
+                        st.attributes.get("hvac_action") == "heating"
+                        if st and "hvac_action" in st.attributes
+                        else bool(st and st.state == "heat")
+                    )
+                ),
+                "is_switch_controlled": self._is_switch_controlled(dev_id),
+                "frost_only": bool(device_config.get("frost_only", False)),
+                "use_custom_schedule": bool(device_config.get("use_custom_schedule", False)),
+                "power_watts": int(device_config.get("power_watts") or 0),
+                "power_stages": list(device_config.get("power_stages") or []),
+                "power_stage_entity": str(device_config.get("power_stage_entity") or ""),
+                "active_stage_watts": self._direct_elec_active_stage.get(dev_id),
+                "manual_override_stage_watts": ov.get("stage_watts") if ov else None,
+                "manual_override_mode": ov.get("mode") if ov else None,
+                "live_power_watts": (
+                    round(
+                        self._get_direct_electric_live_watts(
+                            dev_id,
+                            bool(st and st.state == "on") if self._is_switch_controlled(dev_id) else bool(st and st.state == "heat"),
+                        ),
+                        0,
+                    )
+                    if device_config.get("type") == "direct_electric"
+                    else None
                 ),
                 "active_cooling": (
                     st.attributes.get("hvac_action") == "cooling"
@@ -6432,7 +6945,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             rov_rem = max(1, int(round((rov["until"] - ts_now) / 60.0))) if rov_active else 0
 
             active_srcs = room_sources.get(rid, [])
-            active_heating = any(devices_live.get(d, {}).get("active_heating") for d in room.get("devices", []))
+            _room_pgas = [
+                pg for pg in getattr(self, "_last_extras", {}).get("passive_gas_convectors", [])
+                if pg.get("room_id") == rid
+            ]
+            _room_pgas_active = any(pg.get("active_heating") and not pg.get("unmonitored") for pg in _room_pgas)
+            _room_pgas_warn = any(pg.get("unmonitored") for pg in _room_pgas)
+            active_heating = any(devices_live.get(d, {}).get("active_heating") for d in room.get("devices", [])) or _room_pgas_active
             active_cooling = any(devices_live.get(d, {}).get("active_cooling") for d in room.get("devices", []))
 
             # Passive visual warming tracker (10-min sampling, max 1-hour rolling window in RAM)
@@ -6522,6 +7041,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 ),
                 "presence_sensor": room.get("presence_sensor", ""),
                 "presence_enabled": bool(room.get("presence_enabled", False)),
+                "passive_gas_convectors": _room_pgas,
+                "passive_gas_active": _room_pgas_active,
+                "passive_gas_warning": _room_pgas_warn,
                 "smart": self._room_smart_status.get(rid, {"state": "normal"}),
             }
 
@@ -6536,6 +7058,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         )
         _a2w_live_info = getattr(self, "_last_extras", {}).get("a2w", {})
         a2w_active = bool(isinstance(_a2w_live_info, dict) and _a2w_live_info.get("active", False))
+        active_de_watts = sum(
+            float(device.get("live_power_watts") or 0.0)
+            for device in devices_live.values()
+            if device["type"] == "direct_electric" and device["active_heating"]
+        )
+        any_de_active = any(
+            device["type"] == "direct_electric" and device["active_heating"]
+            for device in devices_live.values()
+        )
         _electric_modes = (
             MODE_PURE_PV,
             MODE_BATTERY,
@@ -6544,16 +7075,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             MODE_AWAY_ECO,
             MODE_A2W_HEATING,
             MODE_A2W_PV_BUFFER,
+            MODE_DIRECT_ELECTRIC,
             MODE_COOLING_PV,
             MODE_COOLING_BATTERY,
             MODE_COOLING_AC,
             MODE_COOLING_A2W,
         )
         electric_active = bool(
-            (self.current_mode in _electric_modes and (any_ac_on or a2w_active))
+            (self.current_mode in _electric_modes and (any_ac_on or a2w_active or any_de_active))
             or (
                 self.current_mode in (MODE_BOOST, MODE_FROST_ONLY)
-                and (active_ac_count > 0 or a2w_active)
+                and (active_ac_count > 0 or a2w_active or any_de_active)
                 and not fancoil_active
             )
         )
@@ -6605,6 +7137,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         active_elec_watts = (
             active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
             + a2w_w
+            + active_de_watts
         )
         runtime_mode = None
         estimated_watts = 0.0
@@ -6784,6 +7317,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "solar_thermal": getattr(self, "_last_extras", {}).get("solar_thermal", {"enabled": False}),
             "a2w": getattr(self, "_last_extras", {}).get("a2w", {"enabled": False}),
             "gas": getattr(self, "_last_extras", {}).get("gas", {"enabled": False}),
+            "passive_gas_convectors": getattr(self, "_last_extras", {}).get("passive_gas_convectors", []),
+            "direct_electric_watts": round(active_de_watts, 0),
             "circuits": circuits_live or [],
             "rooms": rooms_live,
             "devices": devices_live,
@@ -6813,7 +7348,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "timeline_24h": list(self._timeline_24h),
             "decision_log": list(self._decision_log),
             "startup_snapshot": self._startup_snapshot,
-            "learning": self.learner.get_status(list(self.schedule.fancoils) + list(self.schedule.acs), list(self.schedule.acs)),
+            "learning": self.learner.get_status(list(self.schedule.fancoils) + list(self.schedule.acs) + list(self.schedule.direct_electrics) + list(self.schedule.gas_convectors), list(self.schedule.acs)),
         }
         self.hass.async_create_task(self._sync_notifications(status))
         return status
