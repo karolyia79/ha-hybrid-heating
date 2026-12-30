@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -434,6 +434,7 @@ DEFAULT_WC_ROOM_FEEDBACK_GAIN = 1.0
 EMITTER_TYPES = ["fancoil", "radiator", "underfloor", "ceiling"]
 DIRECT_ELECTRIC_EMITTER_TYPES = ["electric_convector", "fan_heater", "infrared_panel", "radiant_heater", "heating_film"]
 GAS_CONVECTOR_EMITTER_TYPE = "gas_convector"
+FROST_BEHAVIOR_OPTIONS = ["full", "min_stage", "exclude"]
 
 
 # v2.0.2 Cold-Start Pipe Priming, Flow/Circuit Sensors, Per-Valve Delays & Universal Source Watchdog
@@ -578,6 +579,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.2",
+            "title_hu": "Atombiztos konfig-mentés (SCADA fiók + reload javítás), eszközönkénti SCOP 1 fagyvédelmi fokozat/kizárás és szelep nélküli passzív radiátor mód",
+            "title_en": "Rock-Solid Config Persistence (SCADA Drawer & Reload Fix), Per-Device SCOP 1 Frost Staging/Exclusion & Valve-less Passive Radiator Mode",
+            "changes_hu": [
+                "Konfiguráció-mentési hiba végleges javítása: a SCADA oldalfiókban (pl. Puffertartály → visszatérő minimum) módosított paraméterek mostantól élő eseménykezelővel és közvetlen DOM-szinkronnal mentődnek, a backend pedig mentéskor azonnal frissíti memóriában a futó konfigurációt (coord.cfg), így sem oldalfrissítéskor, sem HACS-frissítéskor nem ugorhat vissza egyetlen elmentett érték sem.",
+                "Eszközönkénti fagyvédelmi viselkedés (frost_behavior) SCOP 1 fűtőkhöz: minden közvetlen elektromos eszköznél külön választható a „Teljes teljesítmény”, az „1-es (legkisebb) fokozat” (pl. több fokozatú hőlégbefúvónál) vagy a „Kizárva fagyvédelemből” opció — miközben mindegyik eszköz a Lovelace kártyáról kézzel bármikor indítható marad még állandóan KI órarend mellett is.",
+                "Szelep nélküli passzív radiátor mód (follow_pump): a Passzív (entitás nélküli) fűtőeszközök táblában a vizes hőleadóknál (Radiátor, Fancoil, Padlófűtés, Mennyezet) a jelzőszenzor legördülőben választható a „Fő szivattyúval együtt megy (nincs szelep)” opció, így külön csőhőmérő és ⚠ figyelmeztetés nélkül, tisztán követi a központi vizes fűtést a SCADA szobakártyán."
+            ],
+            "changes_en": [
+                "Permanent config persistence fix: SCADA slide-over drawer inputs (e.g. Buffer → return_min_temp) now attach live listeners and sync directly from DOM before saving, while the backend updates in-memory coord.cfg immediately on save — eliminating stale-value rollbacks on refresh or upgrade.",
+                "Per-device SCOP 1 frost protection behavior (frost_behavior): choose 'Full power', 'Stage 1 (lowest stage)' (e.g. multi-stage fan heater), or 'Exclude from frost protection' per direct electric heater — while every unit stays manually controllable anytime from the Lovelace Card even when its schedule is always OFF.",
+                "Valve-less passive radiator mode (follow_pump): hydronic emitters in the Passive (Entity-less) Heaters table (Radiator, Fancoil, Underfloor, Ceiling) now offer 'Follows main pump (no valve)' in the indicator dropdown, lighting up cleanly with central hydronic heating without requiring an extra pipe thermometer or triggering a ⚠ warning."
+            ]
+        },
         {
             "version": "2.4.1",
             "title_hu": "Azonnali kártya-frissítés (0 mp késés), teljes SCOP 1 / hősugárzó ikonok, mindig látható entitás nélküli fűtők és forró előremenős cső-előmelegítés",

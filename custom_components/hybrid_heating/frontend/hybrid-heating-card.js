@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.1) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.2) */
 
 (() => {
-  const CARD_VERSION = "2.4.1";
+  const CARD_VERSION = "2.4.2";
 
   const I18N = {
     hu: {
@@ -44,6 +44,8 @@
       btn_turn_on: "BE",
       btn_turn_off: "KI",
       frost_only_badge: "Csak fagyvédelem",
+      frost_min_badge: "Fagyv.: 1. fok.",
+      frost_excl_badge: "Fagyv. KI",
       standby: "Készenlét",
       off: "Ki",
       manual_short: "Kézi",
@@ -265,6 +267,8 @@
       btn_turn_on: "ON",
       btn_turn_off: "OFF",
       frost_only_badge: "Frost-only",
+      frost_min_badge: "Frost: Stage 1",
+      frost_excl_badge: "Frost OFF",
       standby: "Standby",
       off: "Off",
       manual_short: "Manual",
@@ -1986,7 +1990,7 @@
                           ${d.room_temp !== null && d.room_temp !== undefined ? `${fmtTemp(d.room_temp)} · ` : ""}
                           ${isOn ? esc(this._t("heating")) : esc(this._t("standby"))}
                           ${d.type === "direct_electric" && (d.live_power_watts || d.power_watts) ? ` · ${Math.round(isOn ? (d.live_power_watts || activeStg || d.power_watts) : d.power_watts)} W` : ""}
-                          ${d.frost_only ? ` · ❄ ${esc(this._t("frost_only_badge"))}` : ""}
+                          ${d.frost_only ? ` · ❄ ${esc(this._t("frost_only_badge"))}` : ""}${d.frost_behavior === "min_stage" ? ` · ${esc(this._t("frost_min_badge"))}` : d.frost_behavior === "exclude" ? ` · ${esc(this._t("frost_excl_badge"))}` : ""}
                         </div>
                       </div>
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">

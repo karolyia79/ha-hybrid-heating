@@ -419,7 +419,13 @@
     "power_sensor_hint": "Opcionális fogyasztásmérő (W) az okoskonnektorról a pontos kWh-elszámoláshoz.",
     "frost_only_lbl": "Csak fagyvédelem",
     "frost_only_short": "Csak fagyv.",
-    "frost_only_hint": "Kizárja az automata órarendből és a PV-többlet használatból: csak fagyvédelemnél indul el automatikusan, de kártyáról/SCADA-ról kézzel bármikor bekapcsolható (pl. fürdőszoba gyors felfűtése)."
+    "frost_only_hint": "Kizárja az automata órarendből és a PV-többlet használatból: csak fagyvédelemnél indul el automatikusan, de kártyáról/SCADA-ról kézzel bármikor bekapcsolható (pl. fürdőszoba gyors felfűtése).",
+    "frost_behavior_hint": "Meghatározza, hogyan viselkedjen ez a SCOP 1 fűtőtest fagyvédelemnél: teljes teljesítménnyel, csak az 1-es (legkisebb) fokozaton, vagy maradjon teljesen kizárva fagyvédelemből (kézzel ettől még mindig indítható a kártyáról!).",
+    "frost_behavior_full": "Fagyvédelem: Teljes telj.",
+    "frost_behavior_min_stage": "Fagyvédelem: 1-es (min.) fokozat",
+    "frost_behavior_exclude": "Fagyvédelem: Kizárva",
+    "pgas_follow_pump_opt": "Fő szivattyúval együtt megy (nincs szelep)",
+    "pgas_follow_pump_short": "Fő szivattyúval együtt"
   },
   "help": {
     "title": "A rendszer működése",

@@ -3123,17 +3123,26 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._relay_last_switch_mono[entity_id] = now_mono
         return want_on
 
-    def _eval_passive_gas_convectors(self, has_gas_convector: bool, frost_temp: float) -> tuple[list[dict[str, Any]], set[str]]:
-        """Evaluates passive (dumb) gas convectors.
-        Entries WITHOUT a valid indicator sensor (or unavailable sensor) are kept in live_list
-        with unmonitored=True so SCADA/drawer can highlight the error, while STRICTLY excluded
-        from active_rooms and all heating calculations!
+    def _eval_passive_gas_convectors(
+        self,
+        has_gas_convector: bool,
+        frost_temp: float,
+        hydronic_pump_active: bool = False,
+    ) -> tuple[list[dict[str, Any]], set[str], bool]:
+        """Evaluates passive (entity-less) heaters.
+        - Hydronic emitters (radiator/fancoil/underfloor/ceiling) with follow_pump=True mirror the central
+          hydronic pump without requiring a pipe thermometer and never trigger an unmonitored warning.
+        - Other entries WITHOUT a valid indicator sensor (or unavailable sensor) are kept in live_list
+          with unmonitored=True so SCADA/drawer can highlight the error, while STRICTLY excluded
+          from active_rooms and all heating calculations!
+        Returns (live_list, active_rooms, any_passive_gas_heating).
         """
         items = self.schedule.get_passive_gas_convectors()
         if not has_gas_convector and not items:
-            return [], set()
+            return [], set(), False
         live_list: list[dict[str, Any]] = []
         active_rooms: set[str] = set()
+        any_passive_gas_heating = False
         global_thr = float(self.cfg.get(CONF_GAS_CONVECTOR_HEAT_THRESHOLD, DEFAULT_GAS_CONVECTOR_HEAT_THRESHOLD) or 38.0)
 
         for item in items:
@@ -3141,18 +3150,43 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 continue
             cid = item["id"]
             rid = item.get("room_id") or ""
+            pem = str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE)
             ind = str(item.get("indicator_entity") or "").strip()
+            follow_pump = bool(item.get("follow_pump", False)) and (pem in EMITTER_TYPES) and (not ind)
             thr = float(item.get("heat_threshold_c") or global_thr)
-            missing_indicator = not (ind and (ind.startswith("sensor.") or ind.startswith("binary_sensor.")))
 
+            if follow_pump:
+                active = bool(hydronic_pump_active)
+                self._passive_gas_active_state[cid] = active
+                if active and rid:
+                    active_rooms.add(rid)
+                live_list.append({
+                    "id": cid,
+                    "name": item.get("name") or cid,
+                    "emitter_type": pem,
+                    "room_id": rid,
+                    "indicator_entity": "",
+                    "follow_pump": True,
+                    "indicator_type": "pump",
+                    "indicator_value": "on" if active else "off",
+                    "heat_threshold_c": thr,
+                    "available": True,
+                    "missing_indicator": False,
+                    "unmonitored": False,
+                    "active_heating": active,
+                })
+                continue
+
+            missing_indicator = not (ind and (ind.startswith("sensor.") or ind.startswith("binary_sensor.")))
             if missing_indicator:
                 self._passive_gas_active_state[cid] = False
                 live_list.append({
                     "id": cid,
                     "name": item.get("name") or cid,
-                    "emitter_type": str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE),
+                    "emitter_type": pem,
                     "room_id": rid,
                     "indicator_entity": "",
+                    "follow_pump": False,
                     "indicator_type": "none",
                     "indicator_value": None,
                     "heat_threshold_c": thr,
@@ -3183,14 +3217,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         else:
                             active = val >= thr
             self._passive_gas_active_state[cid] = active
-            if active and rid:
-                active_rooms.add(rid)
+            if active:
+                if rid:
+                    active_rooms.add(rid)
+                if pem == GAS_CONVECTOR_EMITTER_TYPE:
+                    any_passive_gas_heating = True
             live_list.append({
                 "id": cid,
                 "name": item.get("name") or cid,
-                "emitter_type": str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE),
+                "emitter_type": pem,
                 "room_id": rid,
                 "indicator_entity": ind,
+                "follow_pump": False,
                 "indicator_type": ind_type,
                 "indicator_value": ind_val,
                 "heat_threshold_c": thr,
@@ -3199,7 +3237,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "unmonitored": not available,
                 "active_heating": active,
             })
-        return live_list, active_rooms
+        return live_list, active_rooms, any_passive_gas_heating
 
     def _compute_pv_stage_capacity(
         self,
@@ -6486,9 +6524,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 boost_active=boost_active, now_ts=now_ts,
             )
 
-            # Evaluate passive (dumb) gas convectors (unmonitored ones are strictly excluded from active_rooms!)
-            passive_gas_live, passive_gas_active_rooms = self._eval_passive_gas_convectors(
-                has_gas_convector, frost_temp
+            # Evaluate passive (entity-less) heaters (unmonitored units stay excluded; valve-less hydronics mirror pump)
+            _hydronic_pump_hot = bool(pump_running and hydronic_supply_ready and not self._hydronic_priming)
+            passive_gas_live, passive_gas_active_rooms, any_passive_gas_heating = self._eval_passive_gas_convectors(
+                has_gas_convector, frost_temp, hydronic_pump_active=_hydronic_pump_hot
             )
 
             # ------------------------------------------------------------------
@@ -6652,16 +6691,20 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 room_target_used: float | None = None
                 cmd_key = "de_off"
 
-                de_frost_only = bool(self.schedule.get_device_config(de).get("frost_only", False))
+                de_dev_cfg = self.schedule.get_device_config(de)
+                de_frost_only = bool(de_dev_cfg.get("frost_only", False))
+                de_frost_behavior = str(de_dev_cfg.get("frost_behavior") or "full")
+                if de_frost_behavior not in FROST_BEHAVIOR_OPTIONS:
+                    de_frost_behavior = "full"
                 if self._buffer_overheat:
                     want_on = False
                     cmd_key = "de_overheat_off"
-                elif is_frost and not win_paused:
+                elif is_frost and not win_paused and de_frost_behavior != "exclude":
                     want_on = True
                     any_de_frost = True
-                    chosen_stage_w = max_stage_w
+                    chosen_stage_w = min_stage_w if de_frost_behavior == "min_stage" else max_stage_w
                     room_target_used = float(frost_info.get(de, {}).get("frost_temp") or frost_temp)
-                    cmd_key = f"de_frost:{room_target_used}"
+                    cmd_key = f"de_frost:{room_target_used}:{chosen_stage_w}W"
                 elif (not normal_heating_allowed) or win_paused or (not slot["enabled"]):
                     want_on = False
                     cmd_key = "de_paused_or_win"
@@ -6762,7 +6805,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 self.current_mode = MODE_BOOST
             elif ac_mode_group != MODE_STANDBY:
                 self.current_mode = ac_mode_group
-            elif any_gc_heating or bool(passive_gas_active_rooms):
+            elif any_gc_heating or any_passive_gas_heating:
                 self.current_mode = MODE_GAS_CONVECTOR
             elif any_de_heating:
                 self.current_mode = MODE_DIRECT_ELECTRIC
@@ -6914,6 +6957,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 ),
                 "is_switch_controlled": self._is_switch_controlled(dev_id),
                 "frost_only": bool(device_config.get("frost_only", False)),
+                "frost_behavior": str(device_config.get("frost_behavior") or "full"),
                 "use_custom_schedule": bool(device_config.get("use_custom_schedule", False)),
                 "power_watts": int(device_config.get("power_watts") or 0),
                 "power_stages": list(device_config.get("power_stages") or []),

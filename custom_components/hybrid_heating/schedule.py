@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
-from .const import DIRECT_ELECTRIC_EMITTER_TYPES, DOMAIN, GAS_CONVECTOR_EMITTER_TYPE, STORAGE_VERSION
+from .const import DIRECT_ELECTRIC_EMITTER_TYPES, DOMAIN, EMITTER_TYPES, FROST_BEHAVIOR_OPTIONS, GAS_CONVECTOR_EMITTER_TYPE, STORAGE_VERSION
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 NORMAL_SCHEDULE_OPTION = "__normal_schedule__"
@@ -149,6 +149,7 @@ class ScheduleManager:
                     "power_stage_entity",
                     "power_sensor",
                     "frost_only",
+                    "frost_behavior",
                     "use_custom_schedule",
                 )
                 for entity_id, active_device in self.profiles[self.active_season]["devices"].items():
@@ -281,12 +282,14 @@ class ScheduleManager:
             raw_pem = str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE).strip()
             valid_pem = set(DIRECT_ELECTRIC_EMITTER_TYPES) | {GAS_CONVECTOR_EMITTER_TYPE, "radiator", "fancoil", "underfloor", "ceiling"}
             pem = raw_pem if raw_pem in valid_pem else GAS_CONVECTOR_EMITTER_TYPE
+            follow_pump = bool(item.get("follow_pump", False)) and (pem in EMITTER_TYPES) and (not ind)
             result.append({
                 "id": cid,
                 "name": str(item.get("name") or f"Passzív fűtő {idx + 1}").strip() or f"Passzív fűtő {idx + 1}",
                 "emitter_type": pem,
                 "room_id": rid,
                 "indicator_entity": ind,
+                "follow_pump": follow_pump,
                 "heat_threshold_c": thr,
                 "enabled": bool(item.get("enabled", True)),
             })
@@ -646,6 +649,11 @@ class ScheduleManager:
                 "power_stage_entity": stage_ent,
                 "power_sensor": pwr_sensor,
                 "frost_only": bool(existing.get("frost_only", False)) if dev_type == "direct_electric" else False,
+                "frost_behavior": (
+                    str(existing.get("frost_behavior"))
+                    if dev_type == "direct_electric" and str(existing.get("frost_behavior")) in FROST_BEHAVIOR_OPTIONS
+                    else "full"
+                ),
                 "use_custom_schedule": bool(
                     existing.get(
                         "use_custom_schedule",
@@ -860,6 +868,7 @@ class ScheduleManager:
             "power_stage_entity": "",
             "power_sensor": "",
             "frost_only": False,
+            "frost_behavior": "full",
             "use_custom_schedule": False,
         })
 

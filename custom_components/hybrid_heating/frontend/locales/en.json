@@ -419,7 +419,13 @@
     "power_sensor_hint": "Optional smart-plug watt meter for exact kWh analytics.",
     "frost_only_lbl": "Frost protection only",
     "frost_only_short": "Frost-only",
-    "frost_only_hint": "Excludes this heater from automatic schedule and PV dump-load: auto-runs only for frost protection, while still allowing manual start anytime from the Card/SCADA (e.g. bathroom quick heat-up)."
+    "frost_only_hint": "Excludes this heater from automatic schedule and PV dump-load: auto-runs only for frost protection, while still allowing manual start anytime from the Card/SCADA (e.g. bathroom quick heat-up).",
+    "frost_behavior_hint": "Defines how this SCOP 1 heater behaves during frost protection: full power, Stage 1 (lowest power stage), or excluded from frost protection (manual control from the Lovelace Card always remains available!).",
+    "frost_behavior_full": "Frost: Full power",
+    "frost_behavior_min_stage": "Frost: Stage 1 (lowest)",
+    "frost_behavior_exclude": "Frost: Excluded",
+    "pgas_follow_pump_opt": "Follows main pump (no valve)",
+    "pgas_follow_pump_short": "Follows main pump"
   },
   "help": {
     "title": "How the integration works",

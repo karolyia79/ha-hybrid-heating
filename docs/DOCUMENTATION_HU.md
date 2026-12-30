@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.4.1`  
+> **Verzió:** `v2.4.2`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -21,7 +21,7 @@
    - [3.7 Begyújtás-érzékelés, puffer trend és tűz-emlékeztető](#37-begyújtás-érzékelés-puffer-trend-és-tűz-emlékeztető)
    - [3.8 Napkollektor (Solar Thermal) és A2W leolvasztás-érzékelés](#38-napkollektor-solar-thermal-és-a2w-leolvasztás-érzékelés)
    - [3.9 Tiszta energiaspóroló motor (v2.0): Optimal Start/Stop, Előrejelzés, Fűtési görbe és Jelenlét](#39-tiszta-energiaspóroló-motor-v20-optimal-startstop-előrejelzés-fűtési-görbe-és-jelenlét)
-   - [3.10 Közvetlen elektromos (SCOP 1), Gázkonvektoros fűtés és SCADA akku-szinkron (`v2.4.1`)](#310-közvetlen-elektromos-scop-1-gázkonvektoros-fűtés-és-scada-akku-szinkron-v240)
+   - [3.10 Közvetlen elektromos (SCOP 1), Gázkonvektoros fűtés és SCADA akku-szinkron (`v2.4.2`)](#310-közvetlen-elektromos-scop-1-gázkonvektoros-fűtés-és-scada-akku-szinkron-v240)
 4. [A WebUI felület és az összes beállítás (v2.0 kategória-menü)](#4-a-webui-felület-és-az-összes-beállítás-v20-kategória-menü)
    - [4.1 A vezérlőpanel 9 füle](#41-a-vezérlőpanel-9-füle)
    - [4.2 Eszközök, szobák, hiszterézis és fűtőkörök](#42-eszközök-szobák-hiszterézis-és-fűtőkörök)
@@ -213,8 +213,8 @@ A vezérlő az alábbi **22 kanonikus üzemmódot** különbözteti meg (ezek je
 | `a2w_heating` | A2W hőszivattyú fűtés | A levegő–víz központi hőszivattyú fűti a kört vagy a puffert |
 | `a2w_pv_buffer_heating` | A2W PV puffer-tárolás | Napelemes többletből túlfűti az A2W a puffertartályt (`+a2w_pv_boost_delta`) |
 | `gas_heating` | Gázkazán fűtés | A központi gázkazán fűti a kört vagy tölti a puffert |
-| `gas_convector_heating` | Gázkonvektoros fűtés | Okos (`climate.*`/`switch.*`) vagy jelzőszenzorral figyelt passzív gázkonvektor fűt (`v2.4.1`) |
-| `direct_electric_heating` | Közvetlen elektromos fűtés (SCOP 1) | Elektromos konvektor, hőlégbefúvó, infrapanel vagy fűtőfilm aktív (`v2.4.1`) |
+| `gas_convector_heating` | Gázkonvektoros fűtés | Okos (`climate.*`/`switch.*`) vagy jelzőszenzorral figyelt passzív gázkonvektor fűt (`v2.4.2`) |
+| `direct_electric_heating` | Közvetlen elektromos fűtés (SCOP 1) | Elektromos konvektor, hőlégbefúvó, infrapanel vagy fűtőfilm aktív (`v2.4.2`) |
 | `bivalent_comfort_heating` | Bivalens klíma (enyhe idő) | Nincs vizes hő (vagy klíma van prioritásban), enyhe időben teljes órarendi klímafűtés |
 | `min_temp_fallback_heating` | Minimum hőfok pótfűtés | Hideg puffer + hideg külső idő (`< bivalens`): folyamatos klímafűtés `min(órarend, indoor_min_temp)` szinten |
 | `away_eco_heating` | Távolléti (Eco / Nyaralás) mód | Auto-Away vagy naptári Nyaralás aktív |
@@ -409,12 +409,12 @@ A `v2.0.0` kizárólag **fizikai hatásfokra és kWh-megtakarításra** optimali
 
 ---
 
-### 3.10 Közvetlen elektromos (SCOP 1), Gázkonvektoros fűtés és SCADA akku-szinkron (`v2.4.1`)
+### 3.10 Közvetlen elektromos (SCOP 1), Gázkonvektoros fűtés és SCADA akku-szinkron (`v2.4.2`)
 
-A `v2.4.1` két új, önálló hőtermelő alrendszerrel bővíti a motort, a fizikai hatásfokuk (SCOP 1 vs. hőszivattyú vs. helyi gáz) tiszteletben tartásával:
+A `v2.4.2` két új, önálló hőtermelő alrendszerrel bővíti a motort, a fizikai hatásfokuk (SCOP 1 vs. hőszivattyú vs. helyi gáz) tiszteletben tartásával:
 
 #### Közvetlen elektromos fűtés — SCOP 1 (`has_direct_electric`)
-* **4 dedikált hőleadó típus és SCADA vektorikon:** Elektromos konvektor (`electric_convector`), elektromos hőlégbefúvó (`fan_heater`), infrapanel (`infrared_panel`) és fűtőfilm / fűtőszőnyeg (`heating_film`).
+* **5 dedikált hőleadó típus és SCADA vektorikon:** Elektromos konvektor (`electric_convector`), elektromos hőlégbefúvó (`fan_heater`), infrapanel (`infrared_panel`), **elektromos hősugárzó (`radiant_heater`, `v2.4.1`)** és fűtőfilm / fűtőszőnyeg (`heating_film`).
 * **Termosztátos (`climate.*`) és on-off (`switch.*`) vezérlés egyaránt:** Az egyszerű okoskonnektorra/relére kötött fűtőtestekhez nem szükséges külön `generic_thermostat` YAML-t barkácsolni — a vezérlő a szobahőmérő alapján saját hiszterézissel (alap `0,3 °C` be / `0,2 °C` ki) és kattogás elleni relévédelemmel (`direct_electric_min_switch_sec`, alap `120 mp`) szabályozza őket.
 * **Eszközönkénti teljesítmény és több fokozat (`power_watts`, `power_stages`, `power_stage_entity`, `power_sensor`):**
   * Fix on-off fűtőtestnél (pl. `500 W`-os fürdőszobai infrapanel) elegendő a névleges wattértéket megadni.
@@ -424,15 +424,16 @@ A `v2.4.1` két új, önálló hőtermelő alrendszerrel bővíti a motort, a fi
   * **PV-többlet dump-load (`direct_electric_pv_dump`, alap: BE):** Ha a napelem feleslege a klímák felett is megmarad, a rendszer automatikusan elindítja a közvetlen elektromos fűtőket, több fokozat esetén a maradék PV-többletbe még beleférő legmagasabb fokozaton.
   * **Akkumulátor-védelem (`direct_electric_allow_battery`, alap: KI):** Megakadályozza, hogy egy 1,5–2 kW-os ellenállásos fűtőtest feleslegesen lemerítse az akkut, ha a szobában más forrás is elérhető.
   * **4 színű áramforrás-követés:** Aktív futáskor a SCOP 1 fűtők is megjelennek a 24 órás idővonal, a SCADA és az SQLite Elemzés 4 színű áramforrás-bontásában (**100% PV** / **Részleges PV** / **Akku** / **Grid**).
-* **„Csak fagyvédelem” mód (`frost_only`):** Az *Eszközök & Szobák* fülön eszközönként bepipálható. Ilyenkor a fűtőtest **teljesen kimarad az automata órarendből és a PV dump-loadból** — magától kizárólag fagyvédelemnél indul el, viszont **a Lovelace kártyáról vagy a SCADA szobafiókból kézzel bármikor elindítható** (pl. fürdőszoba gyors felfűtése a manuális időzítő lejártáig).
+* **„Csak fagyvédelem” mód (`frost_only`) és eszközönkénti fagyvédelmi fokozat/kizárás (`frost_behavior`, `v2.4.2`):** Az *Eszközök & Szobák* fülön eszközönként bepipálható a `frost_only` (teljesen kizárja az automata órarendből és a PV dump-loadból), mellette pedig külön választható a fagyvédelmi viselkedés: **Teljes teljesítmény (`full`)**, **1-es / legkisebb fokozat (`min_stage`)** (pl. több fokozatú hőlégbefúvó csak 1-es fokozaton fűthet fagyvédelemkor), vagy **Kizárva fagyvédelemből (`exclude`)** — miközben mindegyik eszköz **a Lovelace kártyáról vagy a SCADA szobafiókból kézzel bármikor és bármilyen fokozaton elindítható** még állandóan `KI` órarend mellett is.
 
 #### Gázkonvektoros fűtés (`has_gas_convector`) — Okos és Passzív (buta) mód
 * **Okos gázkonvektorok (`gas_convector_entities`):** `climate.*` vagy relés `switch.*` vezérlés teljes órarenddel, hiszterézissel és relévédelemmel (`gas_convector_min_switch_sec`, alap `180 mp`). Ha a szobában a meleg puffer, a klíma vagy a PV-többlet épp elviszi a terhelést, az okos gázkonvektor automatikusan átadja a helyet.
-* **Passzív (buta) gázkonvektorok (`passive_gas_convectors`):** Kézi tekerős gázkonvektorok felvehetők az *Eszközök & Szobák* → **🔥 Passzív (buta) gázkonvektorok** táblában:
+* **Passzív (entitás nélküli) fűtőeszközök (`passive_gas_convectors`, `v2.4.1`–`v2.4.2`):** Az *Eszközök & Szobák* → **🔥 Passzív (entitás nélküli) fűtőeszközök** kártya mindig elérhető külön Beállítások-kapcsoló nélkül is, saját típusválasztóval (Gázkonvektor, Elektromos konvektor, Hősugárzó, Infrapanel, Hőlégbefúvó, Fűtőfilm, Radiátor):
+  * **Szelep nélküli vizes hőleadó (`follow_pump`, `v2.4.2`):** Radiátor / Fancoil / Padlófűtés / Mennyezet típusnál a jelzőszenzor legördülőben választható a **🔄 Fő szivattyúval együtt megy (nincs szelep)** opció — külön csőhőmérő és `⚠` figyelmeztetés nélkül, tisztán együtt világít a központi vizes fűtéssel a SCADA szobakártyán.
   * **Jelzőszenzorral:** Rendelj mellé felületi/közeli hőmérőt (`sensor.*`, alapértelmezett küszöb `≥ 38 °C`, `2 °C` leállási hiszterézissel) vagy bimetálos/ESP bináris kapcsolót (`binary_sensor.*`). Amint aktív lángot/meleget észlel, **letiltja az ugyanabban a szobában lévő okos fűtők egymásra fűtését**, megjelenik a SCADA szobakártyán, és bekerül az SQLite gázórák közé.
   * **Jelzőszenzor nélkül (vagy `unavailable` szenzorral):** A rendszer engedi felvenni, de **szigorúan kizárja minden fűtés- és egymásra fűtés számításból** (`unmonitored = true`), figyelmeztetést dob a **Konfiguráció ellenőrzőben**, a **SCADA szobakártyán szaggatott sárga/piros kerettel és `⚠ Gázkonv.` jelvénnyel** jelzi a hibát, a szobára kattintva pedig a **konfigurációs fiók tetején piros hibaüzenetet és közvetlen javító gombot** jelenít meg.
 
-#### SCADA akkumulátor powerline és lakat (`🔒`) szinkron (`v2.3.1` → `v2.4.1`)
+#### SCADA akkumulátor powerline és lakat (`🔒`) szinkron (`v2.3.1` → `v2.4.2`)
 * A SCADA *Napelem/Akkumulátor → Inverter* összekötő vonala, az inverter kerete és a klíma/elektromos ágak most már a `coordinator.py` valós `electric_power_source` besorolását követik. Ha kényszerített/bivalens fűtés közben a hiszterézis-retesz alatt, de `soc_stop` felett ténylegesen az akku táplálja a fogyasztót, a félrevezető narancs lakat (`🔒`) eltűnik, a kártya és a vezeték **világoskék animációra** vált `🔋 %` címkével, teljes 4 színű összhangban a 24 órás idővonallal.
 
 ---
@@ -445,8 +446,8 @@ A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes
 
 | Fül neve | Funkciók és lehetőségek |
 | :--- | :--- |
-| **1. Élő állapot (Grafikus SCADA)** | **Dinamikus, 100% lokális SVG folyamatábra** (csak a meglévő hardverekkel és valós bekötésekkel): animált csőáramlások, rétegződő puffer belső hőcserélővel (`HX` hőlépcső + `kWh / °C` megtakarítás), forgó szivattyú-járókerék, 4 színű inverter/powerline és valós akku-merítés jelzés (`v2.4.1`), szobai fancoil/radiátor/padlófűtés/klíma + új **SCOP 1** és **Gázkonvektor** vektorikonok (jelzőszenzor nélküli passzív konvektornál szaggatott `⚠` figyelmeztetéssel). Kattintásra becsúszó **rátapintós oldalfiók** (közvetlen elektromos/gázkonvektor kézi BE/KI + fokozatváltó gombokkal és piros konfig-hiba dobozzal), **24 órás 4 színű idővonal** és **50 soros döntésnapló**. |
-| **2. Órarend (1–4 hét)** | Külön **Téli** és **Nyári** szezonális profil (1–4 hetes rotáció), a `v2.4.1`-tól **2 al-füllel**: **📋 Fő órarend** (alapértelmezetten minden eszközre érvényes, chipekkel mutatva mely eszközök követik a Fő és melyek a Saját táblát) + **🎛 Eszközönkénti órarendek** (*Saját órarend használata* pipával és biztonságos migrációval a meglévő egyedi órarendekhez). **Oda-vissza másolás** (Fő ↔ Eszköz ↔ Összes), **kattintásos, nem egymás utáni többórás kijelölés** (`Shift+kattintás` tartomány, *Összes / Megfordítás / Törlés*) a közvetlen egyenkénti szerkesztés megtartásával, plusz JSON export/import. |
+| **1. Élő állapot (Grafikus SCADA)** | **Dinamikus, 100% lokális SVG folyamatábra** (csak a meglévő hardverekkel és valós bekötésekkel): animált csőáramlások, rétegződő puffer belső hőcserélővel (`HX` hőlépcső + `kWh / °C` megtakarítás), forgó szivattyú-járókerék, 4 színű inverter/powerline és valós akku-merítés jelzés (`v2.4.2`), szobai fancoil/radiátor/padlófűtés/klíma + új **SCOP 1** és **Gázkonvektor** vektorikonok (jelzőszenzor nélküli passzív konvektornál szaggatott `⚠` figyelmeztetéssel). Kattintásra becsúszó **rátapintós oldalfiók** (közvetlen elektromos/gázkonvektor kézi BE/KI + fokozatváltó gombokkal és piros konfig-hiba dobozzal), **24 órás 4 színű idővonal** és **50 soros döntésnapló**. |
+| **2. Órarend (1–4 hét)** | Külön **Téli** és **Nyári** szezonális profil (1–4 hetes rotáció), a `v2.4.2`-tól **2 al-füllel**: **📋 Fő órarend** (alapértelmezetten minden eszközre érvényes, chipekkel mutatva mely eszközök követik a Fő és melyek a Saját táblát) + **🎛 Eszközönkénti órarendek** (*Saját órarend használata* pipával és biztonságos migrációval a meglévő egyedi órarendekhez). **Oda-vissza másolás** (Fő ↔ Eszköz ↔ Összes), **kattintásos, nem egymás utáni többórás kijelölés** (`Shift+kattintás` tartomány, *Összes / Megfordítás / Törlés*) a közvetlen egyenkénti szerkesztés megtartásával, plusz JSON export/import. |
 | **3. Különleges napok / Nyaralás** | Dátumtartományok (pl. ünnepek, szabadság, egyedi napok) felvétele. 3 típus: *Másik ciklusnap használata* (pl. ünnepnapon vasárnapi menetrend), *Egyedi 24 órás sablon alkalmazása*, vagy *Nyaralás / Távollét* (fix hőfok + opcionális hazaérkezési előfűtés órája). Egykattintásos **Magyar ünnepnapok betöltése** gomb. |
 | **4. Egyedi sablonok** | Tetszőleges számú 24 órás sablon létrehozása (pl. *Home Office*, *Vendégek*, *Karácsony*). Egy sablon hozzárendelhető különleges naphoz, vagy a Dashboard kártyáról / `select.*_schedule_template` entitásról bármikor azonnal aktiválható. |
 | **5. Öntanuló** | Háttérben futó passzív órarend-rögzítő (akkor is mér, ha az Automatika szünetel!). Két mód: **Heti rotációs ciklus (1 nap – 4 hét)** vagy **Egyedi 24 órás sablon** rögzítése. Valós idejű órás előnézet, majd megerősítéssel beilleszthető a Téli vagy Nyári profilba (csak a mintavételezett órák frissítésével vagy teljes felülírással). |
@@ -476,8 +477,8 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
    * **Ablak-/ajtóérzékelők:** Több `binary_sensor.*` is hozzárendelhető egy eszközhöz. Bármelyik kinyílik, `window_open_delay_sec` után szünetel a fűtés/hűtés; csak akkor indul újra, ha az összes csukva marad `window_close_delay_sec` ideig.
    * **Szivattyú- és előfűtés-indítási engedély (`can_trigger_pump`, `v2.0.6`):** Vizes hőleadónként kapcsolható (alap: `BE`). Ha kikapcsolod (pl. Műhely, garázs, mellékhelyiség — *„potyautas / másodlagos zóna”*), a helyiség önmagában nem indítja el a szivattyút és a Pump Eco előforgatást (és ki van zárva a szobai fűtés-tanulásból), csak akkor fűt, ha egy elsődleges lakószoba miatt amúgy is megy a keringetés.
    * **PV-prioritás:** Meghatározza, hogy részleges napelemes többletnél milyen sorrendben induljanak a split klímák és a SCOP 1 fűtőtestek.
-   * **SCOP 1 teljesítmény, fokozatok és „Csak fagyvédelem” (`v2.4.1`):** Közvetlen elektromos eszközöknél itt adható meg a hőleadó típusa (`Elektromos konvektor` / `Hőlégbefúvó` / `Infrapanel` / `Fűtőfilm`), a névleges teljesítmény (W), a több fokozat listája (pl. `500, 1000, 1500`), az opcionális fokozatváltó entitás (`select`/`number`/`switch`), a valós wattmérő szenzor, valamint a **`❄ Csak fagyvédelem` (`frost_only`)** pipa.
-3. **Passzív (buta) gázkonvektorok (`v2.4.1`, ha aktív a Gázkonvektor alrendszer):**
+   * **SCOP 1 teljesítmény, fokozatok és „Csak fagyvédelem” (`v2.4.2`):** Közvetlen elektromos eszközöknél itt adható meg a hőleadó típusa (`Elektromos konvektor` / `Hőlégbefúvó` / `Infrapanel` / `Fűtőfilm`), a névleges teljesítmény (W), a több fokozat listája (pl. `500, 1000, 1500`), az opcionális fokozatváltó entitás (`select`/`number`/`switch`), a valós wattmérő szenzor, valamint a **`❄ Csak fagyvédelem` (`frost_only`)** pipa.
+3. **Passzív (buta) gázkonvektorok (`v2.4.2`, ha aktív a Gázkonvektor alrendszer):**
    * Kézi vezérlésű gázkonvektorok felvétele szobához rendelve, opcionális fűtésjelző szenzorral (`sensor.*` felületi hőmérő egyedi `°C` küszöbbel vagy `binary_sensor.*` bimetálos/ESP kapcsoló). Jelzőszenzor nélkül is menthető, ilyenkor sárga kiemeléssel figyelmeztet, kimarad a fűtésmatekból, és a SCADA ábrán is `⚠` hibaikonnal jelenik meg.
 4. **Több fűtőkör (Haladó nézetben vagy ha már van kör):**
    * Zónaszelepek, mágnesszelepek, körszivattyúk vagy keverőszelep-entitások (`switch.*`, `valve.*`, `number.*`) vezérlése.
@@ -501,8 +502,8 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Napkollektoros fűtés | `has_solar_thermal` | `false` | Bekapcsolja a napkollektor $\Delta T$ szivattyúvezérlését és felügyeletét |
 | Levegő–víz (A2W) központi hőszivattyú | `has_a2w_heatpump` | `false` | Bekapcsolja a központi A2W hőszivattyú fűtés/PV-töltés/hűtés vezérlését |
 | Gázközponti fűtés (gázkazán) | `has_gas_boiler` | `false` | Bekapcsolja a gázkazán vezérlését (közvetlen vagy pufferes bekötéssel) |
-| Közvetlen elektromos fűtés (SCOP 1) | `has_direct_electric` | Inferred | Bekapcsolja az elektromos konvektor, hőlégbefúvó, infrapanel és fűtőfilm vezérlését (`v2.4.1`) |
-| Gázkonvektoros fűtés | `has_gas_convector` | Inferred | Bekapcsolja az okos (`climate`/`switch`) és a jelzőszenzoros passzív gázkonvektorokat (`v2.4.1`) |
+| Közvetlen elektromos fűtés (SCOP 1) | `has_direct_electric` | Inferred | Bekapcsolja az elektromos konvektor, hőlégbefúvó, infrapanel és fűtőfilm vezérlését (`v2.4.2`) |
+| Gázkonvektoros fűtés | `has_gas_convector` | Inferred | Bekapcsolja az okos (`climate`/`switch`) és a jelzőszenzoros passzív gázkonvektorokat (`v2.4.2`) |
 
 #### 2. blokk — Entitások hozzárendelése
 
@@ -513,8 +514,8 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Fűtőköri szivattyú kapcsoló | `pump_switch` | Opcionális | `switch.*` relé a fő keringető szivattyúhoz |
 | Fancoil / vizes termosztátok | `fancoil_climates` | Vizes körhöz | Összes vizes hőleadó `climate.*` entitása |
 | Klíma termosztátok | `ac_climates` | Klímákhoz | Összes split klíma `climate.*` entitása |
-| Közvetlen elektromos fűtőeszközök | `direct_electric_entities` | SCOP 1-hez | Összes közvetlen elektromos `climate.*` termosztát és `switch.*` on-off relé (`v2.4.1`) |
-| Okos gázkonvektorok | `gas_convector_entities` | Gázkonv.-hoz | Összes okos gázkonvektor `climate.*` vagy `switch.*` entitása (`v2.4.1`) |
+| Közvetlen elektromos fűtőeszközök | `direct_electric_entities` | SCOP 1-hez | Összes közvetlen elektromos `climate.*` termosztát és `switch.*` on-off relé (`v2.4.2`) |
+| Okos gázkonvektorok | `gas_convector_entities` | Gázkonv.-hoz | Összes okos gázkonvektor `climate.*` vagy `switch.*` entitása (`v2.4.2`) |
 | Napelem össztermelés (W) | `pv_power_sensor` | PV-hez | Pillanatnyi PV teljesítmény Wattban |
 | Ház összfogyasztása / Load (W) | `load_power_sensor` | PV-hez | Inverter házterhelés (Load) Wattban |
 | Akkumulátor töltöttség (%) | `battery_soc_sensor` | Akkuhoz | Akkumulátor SOC `%`-ban (valós idejű eseményfigyeléssel) |
@@ -664,7 +665,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Minimális forrástartási idő (`v2.0.2`) | `source_min_dwell_min` | `15 perc` | Mérnöki | Anti-flap védelem egészséges források között (`+1,5 °C` bivalens hiszterézissel együtt); hiba, túlmelegedés, fagy és Boost azonnal felülírja |
 | Egyedi szelepnyitási idők (`v2.0.2`, Eszközök & Szobák fül) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 mp` | Kör / Hőleadó | Minden egyes zónaszelep és egyedi TRV saját nyitási ideje (`0–300 mp`) pontos `call_later` ébresztéssel: párhuzamos köröknél a leggyorsabb nyitott ág indítja a szivattyút, soros ágnál a kettő maximumát várja ki |
 
-#### 11. blokk (`v2.3.0`–`v2.4.1`) — Közvetlen elektromos (SCOP 1), Gázkonvektorok és Elemző Adatbázis
+#### 11. blokk (`v2.3.0`–`v2.4.2`) — Közvetlen elektromos (SCOP 1), Gázkonvektorok és Elemző Adatbázis
 
 | UI megnevezés | Belső kulcs | Alapért. | Nézet | Részletes magyarázat |
 | :--- | :--- | :--- | :--- | :--- |
@@ -692,7 +693,7 @@ Ha nem akarod kézzel végigkattintgatni egy többhetes órarend minden órájá
 
 ## 5. Beépített Lovelace Dashboard kártya (Pro / Családi / Gyerek)
 
-Az integráció beépítetten regisztrálja a **`custom:hybrid-heating-card`** kártyát teljes vizuális szerkesztővel (UI Editor). Három külön célközönségre szabott megjelenítési móddal rendelkezik:
+Az integráció beépítetten regisztrálja a **`custom:hybrid-heating-card`** kártyát (a `v2.4.1`-től közvetlen `0 mp`-es élő `hass.states` szoba-/eszköz-szinkronnal és `2,5 mp`-es backend utó-frissítéssel) teljes vizuális szerkesztővel (UI Editor). Három külön célközönségre szabott megjelenítési móddal rendelkezik:
 
 | Kártyamód (`card_mode`) | Kinek szól? | Fő jellemzők |
 | :--- | :--- | :--- |
@@ -715,7 +716,7 @@ Az integráció beépítetten regisztrálja a **`custom:hybrid-heating-card`** k
 | `show_telemetry` | `boolean` | `true` | Élő szenzor-csempék (puffer, PV, akku, hőmérsékletek) |
 | `show_rooms` | `boolean` | `true` | Szobák szekció megjelenítése |
 | `show_sliders` | `boolean` | `true` | Hőfok-csúszkák megjelenítése a szobáknál (`pro` módban) |
-| `show_aux_heaters` | `boolean` | `true` | **Elektromos & Gázkonvektor gyorsvezérlő** blokk (`v2.4.1`): egykattintásos `⏻ BE/KI`, termosztát, `500 W / 1000 W / 1500 W` fokozatgombok és manuális visszaszámláló (gyerek módban rejtve) |
+| `show_aux_heaters` | `boolean` | `true` | **Elektromos & Gázkonvektor gyorsvezérlő** blokk (`v2.4.2`): egykattintásos `⏻ BE/KI`, termosztát, `500 W / 1000 W / 1500 W` fokozatgombok és manuális visszaszámláló (gyerek módban rejtve) |
 | `show_standalone` | `boolean` | `true` | Szobához nem rendelt önálló eszközök megjelenítése |
 | `show_panel_link` | `boolean` | `true` | „Teljes vezérlő ↗” gomb a fejlécben |
 | `room_ids` | `list` | `[]` | Szűrés meghatározott szoba-azonosítókra (üresen minden szoba látszik) |
@@ -1295,7 +1296,7 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.4.1-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.4.2-ÉÉÉÉ-HH-NN.json`):
 
 * **Egységes ZIP csomag és opcionális SQLite visszaállítás (`v2.3.0`):** A **Teljes mentés (ZIP)** gomb egyetlen `.zip` fájlba csomagolja a `config.json`-t és (ha be van pipálva) az online `sqlite3.backup()` API-val készült konzisztens `analytics.db` pillanatképet. Visszaállításkor a régi `.json` és az új `.zip` fájlok is feltölthetők, az `analytics.db` visszatöltése külön opcionális jelölőnégyzettel, útvonal-szűréssel és `PRAGMA integrity_check` vizsgálattal történik. A **Beállítások → Adatbázis karbantartás** menüben beállítható az automatikus megőrzés (`analytics_retention_days`, alapértelmezett `180` nap, `0` = korlátlan), illetve elvégezhető kézi tisztázás (`Purge`), tömörítés (`VACUUM`), épségellenőrzés és teljes nullázás.
 * **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 153 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
@@ -1349,4 +1350,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.4.1` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.4.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

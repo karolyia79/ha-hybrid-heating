@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.4.1`  
+> **Version:** `v2.4.2`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -21,7 +21,7 @@
    - [3.7 Firing Detection, Buffer Trend & Fire Reminder](#37-firing-detection-buffer-trend--fire-reminder)
    - [3.8 Solar Thermal Collectors & A2W Defrost Detection](#38-solar-thermal-collectors--a2w-defrost-detection)
    - [3.9 Pure Energy-Saving Engine (v2.0): Optimal Start/Stop, Forecasts, Weather Curve & Presence](#39-pure-energy-saving-engine-v20-optimal-startstop-forecasts-weather-curve--presence)
-   - [3.10 Direct Electric (SCOP 1), Gas Convectors & SCADA Battery Powerline Sync (`v2.4.1`)](#310-direct-electric-scop-1-gas-convectors--scada-battery-powerline-sync-v240)
+   - [3.10 Direct Electric (SCOP 1), Gas Convectors & SCADA Battery Powerline Sync (`v2.4.2`)](#310-direct-electric-scop-1-gas-convectors--scada-battery-powerline-sync-v240)
 4. [The WebUI Panel & Complete Parameter Reference (v2.0 Category Menu)](#4-the-webui-panel--complete-parameter-reference-v20-category-menu)
    - [4.1 The 9 Tabs of the Control Panel](#41-the-9-tabs-of-the-control-panel)
    - [4.2 Devices, Rooms, Hysteresis & Multi-Circuit Control](#42-devices-rooms-hysteresis--multi-circuit-control)
@@ -213,8 +213,8 @@ The controller exposes **22 canonical operating modes** (shown on `sensor.*_oper
 | `a2w_heating` | A2W Heat Pump Heating | Central air-to-water heat pump heats circuits or charges buffer |
 | `a2w_pv_buffer_heating` | A2W PV Buffer Storage | Excess PV superheats the buffer via A2W (`+a2w_pv_boost_delta`) |
 | `gas_heating` | Gas Boiler Heating | Central gas boiler heats circuits or charges buffer |
-| `gas_convector_heating` | Gas Convector Heating | Smart (`climate.*`/`switch.*`) or sensor-monitored passive gas convector is heating (`v2.4.1`) |
-| `direct_electric_heating` | Direct Electric Heating (SCOP 1) | Electric convector, fan heater, infrared panel, or heating film is active (`v2.4.1`) |
+| `gas_convector_heating` | Gas Convector Heating | Smart (`climate.*`/`switch.*`) or sensor-monitored passive gas convector is heating (`v2.4.2`) |
+| `direct_electric_heating` | Direct Electric Heating (SCOP 1) | Electric convector, fan heater, infrared panel, or heating film is active (`v2.4.2`) |
 | `bivalent_comfort_heating` | Bivalent AC (Mild Weather) | No hydronic heat (or AC outranks hydronic), full schedule AC comfort in mild weather |
 | `min_temp_fallback_heating` | Min-Temp Backup Heating | Cold buffer + cold outdoor weather (`< bivalent`): continuous AC heating at `min(schedule, indoor_min_temp)` |
 | `away_eco_heating` | Away / Vacation Eco Mode | Auto-Away or calendar Vacation active |
@@ -411,12 +411,12 @@ When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controll
 
 ---
 
-### 3.10 Direct Electric (SCOP 1), Gas Convectors & SCADA Battery Powerline Sync (`v2.4.1`)
+### 3.10 Direct Electric (SCOP 1), Gas Convectors & SCADA Battery Powerline Sync (`v2.4.2`)
 
-`v2.4.1` adds two dedicated heat-source subsystems while strictly respecting thermodynamic efficiency (SCOP 1 resistive vs. heat pumps vs. local gas):
+`v2.4.2` adds two dedicated heat-source subsystems while strictly respecting thermodynamic efficiency (SCOP 1 resistive vs. heat pumps vs. local gas):
 
 #### Direct Electric Heating — SCOP 1 (`has_direct_electric`)
-* **4 dedicated emitter types & SCADA vector icons:** Electric convector (`electric_convector`), electric fan heater (`fan_heater`), infrared panel (`infrared_panel`), and heating film / mat (`heating_film`).
+* **5 dedicated emitter types & SCADA vector icons:** Electric convector (`electric_convector`), electric fan heater (`fan_heater`), infrared panel (`infrared_panel`), **electric radiant heater (`radiant_heater`, `v2.4.1`)**, and heating film / mat (`heating_film`).
 * **Supports both thermostatic (`climate.*`) and simple on-off (`switch.*`) heaters:** Smart plugs and relay-controlled panels do not require manually crafting a HA `generic_thermostat` — the controller regulates them directly from the room thermometer using built-in hysteresis (default `0.3 °C` on / `0.2 °C` off) and anti-chatter relay protection (`direct_electric_min_switch_sec`, default `120 s`).
 * **Per-device wattage & multi-stage power (`power_watts`, `power_stages`, `power_stage_entity`, `power_sensor`):**
   * For single-stage on-off devices (e.g., a `500 W` bathroom infrared panel), simply enter the nominal wattage.
@@ -426,15 +426,16 @@ When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controll
   * **PV surplus dump-load (`direct_electric_pv_dump`, default: ON):** When solar surplus remains above AC demand, activates SCOP 1 heaters automatically — picking the highest power stage that fits within the remaining PV surplus.
   * **Battery-drain protection (`direct_electric_allow_battery`, default: OFF):** Prevents 1.5–2 kW resistive heaters from draining the home battery when another heat source exists in the room.
   * **4-color power-source tracking:** Active SCOP 1 heaters are fully tracked in the 24h timeline, SCADA powerline, and SQLite Analytics (**100% PV** / **Partial PV** / **Battery** / **Grid**).
-* **“Frost protection only” mode (`frost_only`):** Per-device checkbox on the *Devices & Rooms* tab. Excludes the heater from automatic schedules and PV dump-load — it auto-starts solely for frost protection, while **remaining manually controllable anytime from the Lovelace Card or SCADA room drawer** (e.g., quick bathroom heat-up with automatic override timer).
+* **“Frost protection only” mode (`frost_only`) & per-device frost staging/exclusion (`frost_behavior`, `v2.4.2`):** Per-device `frost_only` checkbox on *Devices & Rooms* (excludes from auto schedules & PV dump-load), paired with a frost behavior selector: **Full power (`full`)**, **Stage 1 / lowest stage (`min_stage`)** (e.g., multi-stage fan heater capped at Stage 1 during frost protection), or **Excluded (`exclude`)** — while every unit **remains manually controllable at any power stage from the Lovelace Card or SCADA room drawer** even when its schedule is always OFF.
 
 #### Gas Convector Heating (`has_gas_convector`) — Smart & Passive (Dumb) Modes
 * **Smart gas convectors (`gas_convector_entities`):** Full scheduled control for `climate.*` or relay-switched `switch.*` gas convectors with hysteresis and anti-chatter protection (`gas_convector_min_switch_sec`, default `180 s`), automatically yielding whenever a warm buffer, split AC, or PV surplus is already heating the room.
-* **Passive (dumb) gas convectors (`passive_gas_convectors`):** Add manual gas convectors under *Devices & Rooms* → **🔥 Passive (Dumb) Gas Convectors**:
+* **Passive (entity-less) heaters (`passive_gas_convectors`, `v2.4.1`–`v2.4.2`):** The *Devices & Rooms* → **🔥 Passive (Entity-less) Heaters** card is always visible without enabling extra subsystem flags, with a per-unit type selector (Gas Convector, Electric Convector, Radiant Heater, IR Panel, Fan Heater, Heating Film, Radiator):
+  * **Valve-less hydronic emitter (`follow_pump`, `v2.4.2`):** For Radiator / Fancoil / Underfloor / Ceiling types, select **🔄 Follows main pump (no valve)** in the indicator dropdown — cleanly mirrors central hydronic heating on the SCADA room card without needing an extra pipe thermometer or triggering a `⚠` warning.
   * **With a heat indicator sensor:** Bind a surface/proximity thermometer (`sensor.*`, default threshold `≥ 38 °C` with `2 °C` off hysteresis) or a bimetallic/ESP switch (`binary_sensor.*`). Whenever active heat is detected, **same-room smart heaters yield to prevent double-heating**, the SCADA room badge lights up, and runtime is logged under gas hours in SQLite Analytics.
   * **Without an indicator sensor (or when `unavailable`):** Allowed to be saved, but **strictly excluded from all heating and double-heating calculations** (`unmonitored = true`), flagged in the **Configuration Health Check**, highlighted with a **dashed amber/red border and `⚠ GasConv` badge on the SCADA room card**, and displaying a **red error box + direct quick-fix button** when clicking the room card.
 
-#### SCADA Battery Powerline & Padlock (`🔒`) Sync (`v2.3.1` → `v2.4.1`)
+#### SCADA Battery Powerline & Padlock (`🔒`) Sync (`v2.3.1` → `v2.4.2`)
 * The SCADA *Solar/Battery → Inverter* powerline, inverter border, and electric room branches now follow the coordinator's real `electric_power_source`. Whenever the battery is actively supplying fallback AC/A2W/SCOP 1 heating (even while voluntary battery heating is locked below `soc_start`, above `soc_stop`), the misleading orange padlock (`🔒`) disappears and the node + powerline animate in **sky blue** with a `🔋 %` pill — in 100% 4-color parity with the 24h timeline.
 
 ---
@@ -447,8 +448,8 @@ Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. T
 
 | Tab Name | Features & Capabilities |
 | :--- | :--- |
-| **1. Live Status (Graphical SCADA)** | **Dynamic 100% local SVG schematic** showing only your actual hardware and hydraulic couplings: animated pipe flows, stratified buffer with internal coil (`HX` drop + `kWh / °C` savings), spinning pump impeller, 4-color inverter/powerline synced with real battery discharge (`v2.4.1`), room fancoil/radiator/underfloor/AC + new **SCOP 1** and **Gas Convector** icons (dashed `⚠` warning on unmonitored passive gas convectors). **Tap-to-configure slide-over drawers** (including manual ON/OFF + stage buttons and red config-error alerts), **24-hour 4-color timeline**, and **50-line decision log**. |
-| **2. Schedule (1–4 weeks)** | Independent **Winter** and **Summer** seasonal profiles (1–4 week rotation), upgraded in `v2.4.1` to **2 sub-tabs**: **📋 Master Schedule** (default for all devices, with chips showing Master vs. Custom followers) + **🎛 Per-Device Schedules** (*Use custom schedule* checkbox with safe migration preserving existing custom schedules). **Bidirectional copy** (Master ↔ Device ↔ All), **non-contiguous multi-hour click selection** (`Shift+Click` ranges, *Select all / Invert / Clear*) while retaining direct per-cell editing, plus JSON Export / Import. |
+| **1. Live Status (Graphical SCADA)** | **Dynamic 100% local SVG schematic** showing only your actual hardware and hydraulic couplings: animated pipe flows, stratified buffer with internal coil (`HX` drop + `kWh / °C` savings), spinning pump impeller, 4-color inverter/powerline synced with real battery discharge (`v2.4.2`), room fancoil/radiator/underfloor/AC + new **SCOP 1** and **Gas Convector** icons (dashed `⚠` warning on unmonitored passive gas convectors). **Tap-to-configure slide-over drawers** (including manual ON/OFF + stage buttons and red config-error alerts), **24-hour 4-color timeline**, and **50-line decision log**. |
+| **2. Schedule (1–4 weeks)** | Independent **Winter** and **Summer** seasonal profiles (1–4 week rotation), upgraded in `v2.4.2` to **2 sub-tabs**: **📋 Master Schedule** (default for all devices, with chips showing Master vs. Custom followers) + **🎛 Per-Device Schedules** (*Use custom schedule* checkbox with safe migration preserving existing custom schedules). **Bidirectional copy** (Master ↔ Device ↔ All), **non-contiguous multi-hour click selection** (`Shift+Click` ranges, *Select all / Invert / Clear*) while retaining direct per-cell editing, plus JSON Export / Import. |
 | **3. Special Days / Vacation** | Date ranges for holidays, vacations, or custom events. 3 types: *Use another cycle day* (e.g. Sunday schedule on public holidays), *Apply custom 24h template*, or *Vacation / Away* (fixed temp + optional return-day preheat hour). One-click **Add Hungarian Holidays** button. |
 | **4. Custom Templates** | Create unlimited 24-hour templates (e.g., *Home Office*, *Guests*, *Christmas*). Assign to special days or activate anytime directly from the Dashboard card or `select.*_schedule_template`. |
 | **5. Self-Learning** | Background passive schedule recorder (records even while Automation is paused!). Two modes: **Weekly Rotation Cycle (1 day – 4 weeks)** or **Custom 24h Template**. Live hourly preview and confirmation dialog before applying to Winter or Summer profile. |
@@ -478,8 +479,8 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
    * **Window / Door Sensors:** Bind multiple `binary_sensor.*` entities per device; pauses after `window_open_delay_sec` if any opens, resumes after all stay closed for `window_close_delay_sec`.
    * **Pump & Preheat Trigger Permission (`can_trigger_pump`, `v2.0.6`):** Per-emitter toggle for hydronic devices (default: `ON`). When disabled (e.g., workshop, garage, utility room — *“passive rider / secondary zone”*), the room never starts the circulation pump or Pump Eco preheat on its own (and is excluded from room heat-rate learning), receiving heat only when a primary living room is already circulating water.
    * **PV Priority:** Determines the activation order of split ACs and direct electric (SCOP 1) heaters during partial solar surplus.
-   * **SCOP 1 Wattage, Multi-Stage & “Frost-Only” (`v2.4.1`):** For direct electric devices, configure the emitter type (`Electric Convector` / `Fan Heater` / `Infrared Panel` / `Heating Film`), nominal wattage (W), comma-separated power stages (e.g. `500, 1000, 1500`), optional stage selector entity (`select`/`number`/`switch`), live watt sensor, and the **`❄ Frost protection only` (`frost_only`)** checkbox.
-3. **Passive (Dumb) Gas Convectors (`v2.4.1`, when Gas Convector subsystem is active):**
+   * **SCOP 1 Wattage, Multi-Stage & “Frost-Only” (`v2.4.2`):** For direct electric devices, configure the emitter type (`Electric Convector` / `Fan Heater` / `Infrared Panel` / `Heating Film`), nominal wattage (W), comma-separated power stages (e.g. `500, 1000, 1500`), optional stage selector entity (`select`/`number`/`switch`), live watt sensor, and the **`❄ Frost protection only` (`frost_only`)** checkbox.
+3. **Passive (Dumb) Gas Convectors (`v2.4.2`, when Gas Convector subsystem is active):**
    * Register manually operated gas convectors assigned to a room with an optional heat indicator sensor (`sensor.*` surface thermometer with custom `°C` threshold, or `binary_sensor.*` bimetallic/ESP switch). Units without a sensor can still be saved, but display an inline warning, stay excluded from heating math, and show a `⚠` warning on SCADA.
 4. **Multi-Circuit Control (Advanced View or when circuits exist):**
    * Control zone valves, solenoid valves, secondary pumps, or mixing entities (`switch.*`, `valve.*`, `number.*`) with optional per-circuit return sensor, `auto_shutoff`, assigned emitters, and **Allow summer cooling** (`allow_cooling`).
@@ -502,8 +503,8 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Solar thermal heating | `has_solar_thermal` | `false` | Enables solar thermal $\Delta T$ pump control and yield monitoring |
 | Air-to-water (A2W) central heat pump | `has_a2w_heatpump` | `false` | Enables central A2W heating, PV buffer boost, and dew-point cooling |
 | Central gas heating (gas boiler) | `has_gas_boiler` | `false` | Enables central gas boiler control (direct or buffer-coupled) |
-| Direct Electric Heating (SCOP 1) | `has_direct_electric` | Inferred | Enables electric convectors, fan heaters, infrared panels, and heating films (`v2.4.1`) |
-| Gas Convector Heating | `has_gas_convector` | Inferred | Enables smart (`climate`/`switch`) and sensor-monitored passive gas convectors (`v2.4.1`) |
+| Direct Electric Heating (SCOP 1) | `has_direct_electric` | Inferred | Enables electric convectors, fan heaters, infrared panels, and heating films (`v2.4.2`) |
+| Gas Convector Heating | `has_gas_convector` | Inferred | Enables smart (`climate`/`switch`) and sensor-monitored passive gas convectors (`v2.4.2`) |
 
 #### Section 2 — Entity Assignments
 
@@ -514,8 +515,8 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Heating circulation pump switch | `pump_switch` | Optional | `switch.*` relay for the main circulation pump |
 | Fancoil / hydronic thermostats | `fancoil_climates` | For hydronic | All hydronic `climate.*` emitter entities |
 | AC thermostats | `ac_climates` | For ACs | All split AC `climate.*` entities |
-| Direct electric heaters | `direct_electric_entities` | For SCOP 1 | All direct electric `climate.*` thermostats and `switch.*` on-off relays (`v2.4.1`) |
-| Smart gas convectors | `gas_convector_entities` | For gas conv. | All smart gas convector `climate.*` or `switch.*` entities (`v2.4.1`) |
+| Direct electric heaters | `direct_electric_entities` | For SCOP 1 | All direct electric `climate.*` thermostats and `switch.*` on-off relays (`v2.4.2`) |
+| Smart gas convectors | `gas_convector_entities` | For gas conv. | All smart gas convector `climate.*` or `switch.*` entities (`v2.4.2`) |
 | Solar PV total power (W) | `pv_power_sensor` | For PV | Instantaneous PV generation in Watts |
 | House total consumption / Load (W) | `load_power_sensor` | For PV | Inverter total house Load in Watts |
 | Battery state of charge (%) | `battery_soc_sensor` | For battery | Battery SOC in `%` (monitored in real time) |
@@ -666,7 +667,7 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Minimum source dwell time (`v2.0.2`) | `source_min_dwell_min` | `15 min` | Engineering | Anti-flap hold time between healthy hydronic sources (paired with `+1.5 °C` bivalent hysteresis); bypassed on faults, overheat, frost, or Boost |
 | Per-valve individual opening delays (`v2.0.2`, Devices & Rooms tab) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 s` | Circuit / Emitter | Each zone valve & emitter TRV has its own opening time (`0–300 s`) with exact `call_later` wake-up: parallel loops start as soon as the fastest open path is ready, series loops wait `max(circuit, TRV)` |
 
-#### Section 11 (`v2.3.0`–`v2.4.1`) — Direct Electric (SCOP 1), Gas Convectors & Analytics Database
+#### Section 11 (`v2.3.0`–`v2.4.2`) — Direct Electric (SCOP 1), Gas Convectors & Analytics Database
 
 | UI Label | Internal Key | Default | View | Detailed Explanation |
 | :--- | :--- | :--- | :--- | :--- |
@@ -695,7 +696,7 @@ If you do not want to manually click through a multi-week schedule — or want t
 
 ## 5. Built-In Lovelace Dashboard Card (Pro / Family / Kids)
 
-The integration auto-registers **`custom:hybrid-heating-card`** with a full Visual UI Editor and three tailored display modes:
+The integration auto-registers **`custom:hybrid-heating-card`** (featuring instant `0s` live `hass.states` room/device sync and `2.5s` post-command backend refresh since `v2.4.1`) with a full Visual UI Editor and three tailored display modes:
 
 | Card Mode (`card_mode`) | Target Audience | Key Features |
 | :--- | :--- | :--- |
@@ -718,7 +719,7 @@ The integration auto-registers **`custom:hybrid-heating-card`** with a full Visu
 | `show_telemetry` | `boolean` | `true` | Live sensor tiles (buffer, PV, battery, temps) |
 | `show_rooms` | `boolean` | `true` | Show rooms section |
 | `show_sliders` | `boolean` | `true` | Show room sliders (`pro` mode) |
-| `show_aux_heaters` | `boolean` | `true` | **Electric & Gas Convector Quick Control** block (`v2.4.1`): one-click `⏻ ON/OFF`, thermostat, `500 W / 1000 W / 1500 W` stage buttons & override timer (hidden in Kids mode) |
+| `show_aux_heaters` | `boolean` | `true` | **Electric & Gas Convector Quick Control** block (`v2.4.2`): one-click `⏻ ON/OFF`, thermostat, `500 W / 1000 W / 1500 W` stage buttons & override timer (hidden in Kids mode) |
 | `show_standalone` | `boolean` | `true` | Show unassigned standalone devices |
 | `show_panel_link` | `boolean` | `true` | "Full controller ↗" link button in header |
 | `room_ids` | `list` | `[]` | Filter to specific room IDs (empty = show all rooms) |
@@ -1298,7 +1299,7 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.4.1-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.4.2-YYYY-MM-DD.json`):
 
 * **Unified ZIP Archive & Optional SQLite Restore (`v2.3.0`):** **Full Backup (ZIP)** packages `config.json` together with an optional transactionally consistent `sqlite3.backup()` snapshot of `analytics.db` in a single `.zip` file. The restore wizard accepts both legacy `.json` and `.zip` backups, validating ZIP member safety and `PRAGMA integrity_check` before optionally restoring analytics history. Under **Settings → Database Maintenance**, you can configure automatic retention (`analytics_retention_days`, default `180` days, `0` = unlimited) and run manual `Purge`, `VACUUM`, `Integrity Check`, or `Full Reset`.
 * **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 153 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
@@ -1352,4 +1353,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.4.1`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.4.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

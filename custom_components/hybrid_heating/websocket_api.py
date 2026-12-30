@@ -536,6 +536,9 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_error(msg["id"], "invalid_config", err)
         return
 
+    # Update in-memory coord.cfg immediately so any get_state before HA finishes async_reload
+    # never hands back stale values (prevents Settings/SCADA drawer rollback bug!).
+    coord.cfg.update(updated)
     hass.config_entries.async_update_entry(entry, options=updated)
     connection.send_result(msg["id"], {"ok": True, "config": updated})
 
@@ -612,6 +615,7 @@ DEVICE_SETTING_KEYS = (
     "power_stage_entity",
     "power_sensor",
     "frost_only",
+    "frost_behavior",
     "use_custom_schedule",
     "isolation_valve",
     "isolation_valve_delay_sec",
@@ -1083,6 +1087,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     # 4) Persist ConfigEntry options (triggers HA async reload) or refresh coordinator
     reloaded = False
     if config_changed:
+        coord.cfg.update(updated_cfg)
         hass.config_entries.async_update_entry(entry, options=updated_cfg)
         reloaded = True
     else:
@@ -1378,6 +1383,7 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         if err:
             connection.send_error(msg["id"], "invalid_config", err)
             return
+        coord.cfg.update(updated)
         hass.config_entries.async_update_entry(entry, options=updated)
         connection.send_result(msg["id"], {"ok": True, "preset_id": pid, "config": updated, "reloaded": True})
         return

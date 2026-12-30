@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.1) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.2) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.1";
+    return this._data?.version || this._panel?.config?.version || "2.4.2";
   }
 
   _hasActiveInputFocus() {
@@ -329,8 +329,29 @@ class HybridHeatingPanel extends HTMLElement {
     }
   }
 
+  _syncVisibleConfigInputsToDraft() {
+    const r = this.shadowRoot;
+    if (!r || !this._configDraft) return;
+    r.querySelectorAll("[data-cfg-bool]").forEach((chk) => {
+      this._configDraft[chk.dataset.cfgBool] = Boolean(chk.checked);
+    });
+    r.querySelectorAll("[data-cfg-str]").forEach((sel) => {
+      this._configDraft[sel.dataset.cfgStr] = sel.value || null;
+    });
+    r.querySelectorAll("[data-cfg-text]").forEach((inp) => {
+      this._configDraft[inp.dataset.cfgText] = inp.value.trim() || null;
+    });
+    r.querySelectorAll("[data-cfg-num]").forEach((inp) => {
+      const val = parseFloat(inp.value);
+      if (!Number.isNaN(val)) {
+        this._configDraft[inp.dataset.cfgNum] = val;
+      }
+    });
+  }
+
   async _saveConfig() {
     if (!this._hass || !this._configDraft) return;
+    this._syncVisibleConfigInputsToDraft();
     const c = this._configDraft;
     if (c.has_battery && Number(c.soc_stop_percent ?? 30) >= Number(c.soc_start_percent ?? 35)) {
       this._showToast(this.t("settings.err_soc_stop_must_be_lower"));
@@ -357,14 +378,18 @@ class HybridHeatingPanel extends HTMLElement {
     this._render();
     try {
       const entryId = this._panel?.config?.entry_id;
-      await this._hass.callWS({
+      const saveRes = await this._hass.callWS({
         type: "hybrid_heating/save_config",
         ...(entryId ? { entry_id: entryId } : {}),
         config: this._configDraft,
       });
+      if (saveRes?.config) {
+        this._configDraft = JSON.parse(JSON.stringify(saveRes.config));
+        if (this._data) this._data.config = JSON.parse(JSON.stringify(saveRes.config));
+      }
       this._configDirty = false;
       this._showToast(this.t("toasts.settings_saved"));
-      window.setTimeout(() => this._loadState(true, true), 1200);
+      this._reloadStateAfterSave(3);
     } catch (err) {
       const msg = err?.message === "soc_stop_must_be_lower"
         ? this.t("settings.err_soc_stop_must_be_lower")
@@ -847,7 +872,10 @@ class HybridHeatingPanel extends HTMLElement {
       if (pg.enabled === false) continue;
       const pgName = pg.name || pg.id;
       const ind = String(pg.indicator_entity || "").trim();
-      if (!ind) {
+      const isHydrFollowPump = Boolean(pg.follow_pump) && ["radiator", "fancoil", "underfloor", "ceiling"].includes(pg.emitter_type || "");
+      if (isHydrFollowPump) {
+        // Valve-less hydronic emitter mirroring central pump — intentionally no separate pipe sensor needed!
+      } else if (!ind) {
         warnings.push({
           level: "warn",
           fixTab: "devices",
@@ -3103,7 +3131,7 @@ class HybridHeatingPanel extends HTMLElement {
         <div class="stat" style="font-size:12.5px;line-height:1.5">
           <strong>🔥 ${esc(this.t("devices.pgas_title"))}</strong><br>
           ${okPgas.map((pg) => {
-            const valTxt = pg.indicator_type === "binary" ? (pg.active_heating ? this.t("on") : this.t("off")) : (pg.indicator_value != null ? `${pg.indicator_value} °C` : "—");
+            const valTxt = pg.indicator_type === "pump" ? this.t("devices.pgas_follow_pump_short") : (pg.indicator_type === "binary" ? (pg.active_heating ? this.t("on") : this.t("off")) : (pg.indicator_value != null ? `${pg.indicator_value} °C` : "—"));
             return `<div>${esc(pg.name)}: <strong>${esc(pg.active_heating ? this.t("scada.state_running") : this.t("scada.state_idle"))}</strong> (${esc(valTxt)})</div>`;
           }).join("")}
         </div>` : "";
@@ -4505,6 +4533,11 @@ class HybridHeatingPanel extends HTMLElement {
                           <input type="checkbox" data-dev-frost-only="${esc(eid)}" ${d.frost_only ? "checked" : ""}>
                           <span>❄ ${esc(this.t("devices.frost_only_lbl"))}</span>
                         </label>
+                        <select data-dev-frost-behavior="${esc(eid)}" style="max-width:220px;font-size:11.5px" title="${esc(this.t("devices.frost_behavior_hint"))}">
+                          <option value="full" ${(d.frost_behavior || "full") === "full" ? "selected" : ""}>❄ ${esc(this.t("devices.frost_behavior_full"))}</option>
+                          <option value="min_stage" ${d.frost_behavior === "min_stage" ? "selected" : ""}>❄ ${esc(this.t("devices.frost_behavior_min_stage"))}</option>
+                          <option value="exclude" ${d.frost_behavior === "exclude" ? "selected" : ""}>🚫 ${esc(this.t("devices.frost_behavior_exclude"))}</option>
+                        </select>
                       </div>`
                     : "—"}
                 </td>
@@ -4621,9 +4654,11 @@ class HybridHeatingPanel extends HTMLElement {
           <tbody>
             ${pgasList.length === 0 ? `<tr><td colspan="7">${esc(this.t("devices.pgas_empty"))}</td></tr>` : ""}
             ${pgasList.map((pg, idx) => {
-              const noInd = !String(pg.indicator_entity || "").trim();
-              const isBin = String(pg.indicator_entity || "").startsWith("binary_sensor.");
               const pem = pg.emitter_type || "gas_convector";
+              const isHydr = ["radiator", "fancoil", "underfloor", "ceiling"].includes(pem);
+              const isFollowPump = Boolean(pg.follow_pump) && isHydr && !String(pg.indicator_entity || "").trim();
+              const noInd = (!isFollowPump) && !String(pg.indicator_entity || "").trim();
+              const isBin = String(pg.indicator_entity || "").startsWith("binary_sensor.");
               return `
               <tr style="${noInd ? "background:rgba(245,158,11,0.12)" : ""}">
                 <td><input type="text" data-pgas-name="${idx}" value="${esc(pg.name || "")}" style="min-width:130px"></td>
@@ -4645,14 +4680,17 @@ class HybridHeatingPanel extends HTMLElement {
                   </select>
                 </td>
                 <td>
-                  <select data-pgas-ind="${idx}" style="max-width:240px;${noInd ? "border-color:#ef4444" : ""}">
-                    <option value="">${esc(this.t("devices.pgas_ind_none"))}</option>
+                  <select data-pgas-ind="${idx}" style="max-width:250px;${noInd ? "border-color:#ef4444" : ""}">
+                    <option value="" ${noInd ? "selected" : ""}>${esc(this.t("devices.pgas_ind_none"))}</option>
+                    ${isHydr ? `<option value="__follow_pump__" ${isFollowPump ? "selected" : ""}>🔄 ${esc(this.t("devices.pgas_follow_pump_opt"))}</option>` : ""}
                     ${gasIndEntities.map((s) => `<option value="${esc(s.entity_id)}" ${pg.indicator_entity === s.entity_id ? "selected" : ""}>${esc(s.name)} (${esc(s.entity_id)})</option>`).join("")}
                   </select>
                   ${noInd ? `<div style="font-size:11px;color:#fbbf24;margin-top:3px">⚠️ ${esc(this.t("devices.pgas_no_ind_inline"))}</div>` : ""}
                 </td>
                 <td>
-                  ${isBin
+                  ${isFollowPump
+                    ? `<span style="font-size:11.5px;opacity:.75">🔄 ${esc(this.t("devices.pgas_follow_pump_short"))}</span>`
+                    : isBin
                     ? `<span style="font-size:11.5px;opacity:.7">${esc(this.t("devices.pgas_binary_auto"))}</span>`
                     : `<div class="row" style="gap:4px;align-items:center">
                         <input type="number" min="25" max="90" step="1" style="width:66px" data-pgas-thr="${idx}" value="${pg.heat_threshold_c ?? 38}">
@@ -5669,6 +5707,7 @@ class HybridHeatingPanel extends HTMLElement {
       this._render();
     });
     on("#btn-drawer-save-cfg", "click", async () => {
+      this._syncVisibleConfigInputsToDraft();
       this._scadaDrawer = null;
       await this._saveConfig();
     });
@@ -5935,6 +5974,15 @@ class HybridHeatingPanel extends HTMLElement {
         }
       })
     );
+    r.querySelectorAll("[data-dev-frost-behavior]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const eid = sel.dataset.devFrostBehavior;
+        if (this._schedule?.devices?.[eid]) {
+          this._schedule.devices[eid].frost_behavior = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
     r.querySelectorAll("[data-drawer-aux-toggle]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const eid = btn.dataset.drawerAuxToggle;
@@ -5989,9 +6037,14 @@ class HybridHeatingPanel extends HTMLElement {
     r.querySelectorAll("[data-pgas-type]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.pgasType, 10);
-        if (this._schedule?.passive_gas_convectors?.[idx]) {
-          this._schedule.passive_gas_convectors[idx].emitter_type = e.target.value;
+        const pg = this._schedule?.passive_gas_convectors?.[idx];
+        if (pg) {
+          pg.emitter_type = e.target.value;
+          if (!["radiator", "fancoil", "underfloor", "ceiling"].includes(pg.emitter_type)) {
+            pg.follow_pump = false;
+          }
           this._markDirty();
+          this._render();
         }
       })
     );
@@ -6008,8 +6061,15 @@ class HybridHeatingPanel extends HTMLElement {
     r.querySelectorAll("[data-pgas-ind]").forEach((sel) =>
       sel.addEventListener("change", (e) => {
         const idx = parseInt(sel.dataset.pgasInd, 10);
-        if (this._schedule?.passive_gas_convectors?.[idx]) {
-          this._schedule.passive_gas_convectors[idx].indicator_entity = e.target.value;
+        const pg = this._schedule?.passive_gas_convectors?.[idx];
+        if (pg) {
+          if (e.target.value === "__follow_pump__") {
+            pg.indicator_entity = "";
+            pg.follow_pump = true;
+          } else {
+            pg.indicator_entity = e.target.value;
+            pg.follow_pump = false;
+          }
           this._markDirty();
           this._render();
         }
@@ -6261,7 +6321,7 @@ class HybridHeatingPanel extends HTMLElement {
     );
 
     // Settings tab bindings (no destructive full _render on text/number edits!)
-    if (this._configDraft && this._tab === "settings") {
+    if (this._configDraft && (this._tab === "settings" || this._scadaDrawer)) {
       r.querySelectorAll("[data-cfg-bool]").forEach((chk) =>
         chk.addEventListener("change", (e) => {
           this._configDraft[chk.dataset.cfgBool] = e.target.checked;
