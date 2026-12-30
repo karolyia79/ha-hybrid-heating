@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.0) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.1) */
 
 (() => {
-  const CARD_VERSION = "2.4.0";
+  const CARD_VERSION = "2.4.1";
 
   const I18N = {
     hu: {
@@ -681,15 +681,42 @@
         }
       }
 
+      // Live 0ms signature for tracked room devices (hvac_action/state/temp) & room thermometers!
+      let liveSig = "";
+      const payloadSt = this._payload?.status;
+      if (payloadSt && hass.states) {
+        for (const eid of Object.keys(payloadSt.devices || {})) {
+          const dst = hass.states[eid];
+          if (dst) {
+            liveSig += `${eid}:${dst.state}:${dst.attributes?.hvac_action ?? ""}:${dst.attributes?.temperature ?? ""}|`;
+          }
+        }
+        for (const rm of Object.values(payloadSt.rooms || {})) {
+          if (rm.room_temp_sensor && hass.states[rm.room_temp_sensor]) {
+            liveSig += `${rm.room_temp_sensor}:${hass.states[rm.room_temp_sensor].state}|`;
+          }
+          if (rm.room_humidity_sensor && hass.states[rm.room_humidity_sensor]) {
+            liveSig += `${rm.room_humidity_sensor}:${hass.states[rm.room_humidity_sensor].state}|`;
+          }
+        }
+      }
+
       if (first) {
         this._lastEntitySig = sig;
+        this._lastLiveSig = liveSig;
         this._fetchState();
       } else if (sig && sig !== this._lastEntitySig) {
         this._lastEntitySig = sig;
+        this._lastLiveSig = liveSig;
         if (this._isInteracting()) {
           this._deferredFetch = true;
         } else {
           this._fetchState();
+        }
+      } else if (liveSig && liveSig !== this._lastLiveSig) {
+        this._lastLiveSig = liveSig;
+        if (!this._isInteracting()) {
+          this._render();
         }
       }
     }
@@ -1094,11 +1121,60 @@
       const activeSeason = this._payload.active_season || st.season_profile || "winter";
 
       const cardMode = CARD_MODES.includes(cfg.card_mode) ? cfg.card_mode : "pro";
-      const roomsObj = st.rooms || {};
+      const liveStates = this._hass?.states || {};
+      // Overlay real-time hass.states onto devices & rooms for 0ms visual sync with native HA thermostats!
+      const devicesObj = {};
+      for (const [eid, rawDev] of Object.entries(st.devices || {})) {
+        const dst = liveStates[eid];
+        if (dst && dst.state !== "unavailable" && dst.state !== "unknown") {
+          const isSw = eid.startsWith("switch.") || eid.startsWith("input_boolean.");
+          const liveHeat = isSw
+            ? dst.state === "on"
+            : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "heating" : dst.state === "heat");
+          const liveCool = isSw
+            ? false
+            : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "cooling" : dst.state === "cool");
+          devicesObj[eid] = {
+            ...rawDev,
+            hvac_mode: dst.state,
+            active_heating: liveHeat,
+            active_cooling: liveCool,
+            current_target: dst.attributes?.temperature !== undefined ? dst.attributes.temperature : rawDev.current_target,
+          };
+        } else {
+          devicesObj[eid] = rawDev;
+        }
+      }
+      const roomsObj = {};
+      for (const [rid, rawRm] of Object.entries(st.rooms || {})) {
+        const rDevs = rawRm.devices || [];
+        let liveTemp = rawRm.room_temp;
+        if (rawRm.room_temp_sensor && liveStates[rawRm.room_temp_sensor]) {
+          const parsedT = parseFloat(liveStates[rawRm.room_temp_sensor].state);
+          if (Number.isFinite(parsedT)) liveTemp = Math.round(parsedT * 10) / 10;
+        }
+        let liveHum = rawRm.room_humidity;
+        if (rawRm.room_humidity_sensor && liveStates[rawRm.room_humidity_sensor]) {
+          const parsedH = parseFloat(liveStates[rawRm.room_humidity_sensor].state);
+          if (Number.isFinite(parsedH)) liveHum = Math.round(parsedH);
+        }
+        const liveRoomHeat = rDevs.length
+          ? (rDevs.some((d) => devicesObj[d]?.active_heating) || Boolean(rawRm.passive_gas_active))
+          : Boolean(rawRm.active_heating);
+        const liveRoomCool = rDevs.length
+          ? rDevs.some((d) => devicesObj[d]?.active_cooling)
+          : Boolean(rawRm.active_cooling);
+        roomsObj[rid] = {
+          ...rawRm,
+          room_temp: liveTemp,
+          room_humidity: liveHum,
+          active_heating: liveRoomHeat,
+          active_cooling: liveRoomCool,
+        };
+      }
       const allRooms = Object.values(roomsObj);
       const roomFilter = Array.isArray(cfg.room_ids) && cfg.room_ids.length ? cfg.room_ids : null;
       const rooms = roomFilter ? allRooms.filter((rm) => roomFilter.includes(rm.id)) : allRooms;
-      const devicesObj = st.devices || {};
       const roomDevIds = new Set(rooms.flatMap((r) => r.devices || []));
       const standaloneDevs = Object.entries(devicesObj)
         .filter(([eid, d]) => d.enabled && !roomDevIds.has(eid) && d.type !== "direct_electric" && d.type !== "gas_convector")
@@ -1894,7 +1970,7 @@
                 const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat");
                 const stateCls = isOn ? "heating" : "";
                 const em = d.emitter_type || "";
-                const icon = d.type === "gas_convector" ? "🔥" : (em === "infrared_panel" ? "🔆" : (em === "fan_heater" ? "💨" : "⚡"));
+                const icon = d.type === "gas_convector" ? "🔥" : (em === "infrared_panel" ? "🔆" : (em === "radiant_heater" ? "🟥" : (em === "fan_heater" ? "💨" : (em === "heating_film" ? "▤" : "⚡"))));
                 const stages = Array.isArray(d.power_stages) ? d.power_stages : [];
                 const activeStg = d.manual_override_stage_watts || d.active_stage_watts || (stages.length ? stages[stages.length - 1] : d.power_watts);
                 const hasThermostat = Boolean(!d.is_switch_controlled || (d.room_temp !== null && d.room_temp !== undefined));

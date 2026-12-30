@@ -233,6 +233,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._relay_last_switch_mono: dict[str, float] = {}
         self._direct_elec_active_stage: dict[str, int] = {}
         self._passive_gas_active_state: dict[str, bool] = {}
+        self._post_cmd_refresh_task: asyncio.Task | None = None
         self.analytics = HybridHeatingAnalyticsDB(
             hass,
             entry_id,
@@ -448,7 +449,29 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         self._setup_soc_listener()
 
+    def schedule_post_command_refresh(self, delay_sec: float = 2.5) -> None:
+        """Schedules a single fast follow-up refresh so SCADA/sensors pick up physical hvac_action feedback."""
+        if self._post_cmd_refresh_task and not self._post_cmd_refresh_task.done():
+            self._post_cmd_refresh_task.cancel()
+
+        async def _delayed() -> None:
+            try:
+                await asyncio.sleep(max(0.5, float(delay_sec)))
+                await self.async_request_refresh()
+            except asyncio.CancelledError:
+                return
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Post-command fast refresh skipped: %s", err)
+
+        try:
+            self._post_cmd_refresh_task = self.hass.async_create_task(_delayed())
+        except Exception:  # noqa: BLE001
+            self._post_cmd_refresh_task = None
+
     def async_shutdown(self) -> None:
+        if self._post_cmd_refresh_task and not self._post_cmd_refresh_task.done():
+            self._post_cmd_refresh_task.cancel()
+        self._post_cmd_refresh_task = None
         """Cleans up real-time event listeners on integration unload/reload."""
         if callable(self._soc_unsub):
             try:
@@ -3106,9 +3129,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         with unmonitored=True so SCADA/drawer can highlight the error, while STRICTLY excluded
         from active_rooms and all heating calculations!
         """
-        if not has_gas_convector:
-            return [], set()
         items = self.schedule.get_passive_gas_convectors()
+        if not has_gas_convector and not items:
+            return [], set()
         live_list: list[dict[str, Any]] = []
         active_rooms: set[str] = set()
         global_thr = float(self.cfg.get(CONF_GAS_CONVECTOR_HEAT_THRESHOLD, DEFAULT_GAS_CONVECTOR_HEAT_THRESHOLD) or 38.0)
@@ -3127,6 +3150,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 live_list.append({
                     "id": cid,
                     "name": item.get("name") or cid,
+                    "emitter_type": str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE),
                     "room_id": rid,
                     "indicator_entity": "",
                     "indicator_type": "none",
@@ -3164,6 +3188,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             live_list.append({
                 "id": cid,
                 "name": item.get("name") or cid,
+                "emitter_type": str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE),
                 "room_id": rid,
                 "indicator_entity": ind,
                 "indicator_type": ind_type,
@@ -5632,7 +5657,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     or (return_temp < ret_min and _priming_start_viable)
                 )
             )
-            if need_global_cold_prime and return_temp >= ret_min and (not has_buffer or buffer_temp is None or buffer_temp >= buf_min):
+            _hot_flow_primed = bool(
+                self._hydronic_priming
+                and self._priming_started_mono is not None
+                and (now - self._priming_started_mono) >= 30.0
+                and flow_temp is not None
+                and flow_temp >= max(ret_min + 8.0, 42.0)
+                and return_temp is not None
+                and return_temp >= (ret_min - 4.0)
+            )
+            if need_global_cold_prime and (return_temp >= ret_min or _hot_flow_primed) and (not has_buffer or buffer_temp is None or buffer_temp >= buf_min):
                 self._hydronic_priming = False
                 self._hydronic_primed = True
                 self._priming_started_mono = None
@@ -6064,6 +6098,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                     circ = self.schedule.get_circuit_for_device(fc)
                     fc_ret = circuit_returns.get(circ["id"], return_temp) if circ else return_temp
+                    _hot_flow_ok = bool(
+                        flow_temp is not None
+                        and flow_temp >= max(ret_min + 8.0, 42.0)
+                        and (fc_ret is None or fc_ret >= (ret_min - 4.0))
+                    )
                     fc_water_ready = (
                         (pump_running or using_independent_hydronic)
                         and hydronic_supply_ready
@@ -6071,6 +6110,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             using_independent_hydronic
                             or fc_ret is None
                             or fc_ret >= ret_min
+                            or _hot_flow_ok
                             or self._buffer_overheat
                         )
                     )
@@ -7039,6 +7079,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if rb_live
                     else (self._boost_delta if boost_rem > 0 else None)
                 ),
+                "room_temp_sensor": room.get("room_temp_sensor", ""),
+                "room_humidity_sensor": room.get("room_humidity_sensor", ""),
                 "presence_sensor": room.get("presence_sensor", ""),
                 "presence_enabled": bool(room.get("presence_enabled", False)),
                 "passive_gas_convectors": _room_pgas,

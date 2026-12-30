@@ -57,7 +57,7 @@
     "room_boost_start": "🚀 Boost ({delta})",
     "room_boost_cancel": "🚀 Boost {delta} · {min}m ×",
     "reset_pump_eco_learning": "Reset Eco learning",
-    "add_pgas": "Passive Gas Convector"
+    "add_pgas": "Entity-less Heater"
   },
   "tabs": {
     "live": "Live Status",
@@ -396,13 +396,13 @@
     "room_frost_en": "Active",
     "room_frost_placeholder": "global",
     "room_frost_hint": "Per-room frost guard (leave blank to inherit global threshold; e.g. 5–6 °C for workshop). Requires 2 consecutive samples.",
-    "pgas_title": "🔥 Passive (Dumb) Gas Convectors",
-    "pgas_hint": "Manually controlled gas convectors. Assign a dedicated heat indicator sensor (surface thermometer or bimetallic/ESP binary switch) to prevent other heaters from double-heating the room. Can be added without a sensor, but will be excluded from calculations with a warning.",
+    "pgas_title": "🔥 Passive (Entity-less) Heaters (e.g. dumb gas convector)",
+    "pgas_hint": "Manual heating units without a HA control entity (e.g. dumb gas convector, radiant heater, radiator). Assign a heat indicator sensor (surface thermometer or bimetallic/ESP switch) to prevent double-heating. Units without a sensor can still be added, but are excluded from heating math with a warning.",
     "pgas_col_name": "Name",
     "pgas_col_room": "Room",
     "pgas_col_indicator": "Heat Indicator Sensor (temp / bimetallic)",
     "pgas_col_threshold": "Heat Threshold",
-    "pgas_empty": "No passive gas convectors configured.",
+    "pgas_empty": "No entity-less heaters configured. Click '+ Entity-less Heater' to add one!",
     "pgas_ind_none": "⚠ No sensor (excluded from math!)",
     "pgas_no_ind_inline": "Missing heat indicator sensor — excluded from heating math!",
     "pgas_binary_auto": "Binary (on/off)",
@@ -1008,7 +1008,9 @@
     "drawer_pgas_unavail_msg": "Assigned heat indicator sensor ({sensor}) is currently unavailable — this convector is excluded from heating calculations.",
     "drawer_pgas_fix_btn": "Fix in Devices & Rooms →",
     "drawer_aux_heaters_title": "Direct Electric / Gas Convector Manual Control",
-    "drawer_aux_manual_rem": "Manual override active ({min} min left)"
+    "drawer_aux_manual_rem": "Manual override active ({min} min left)",
+    "emitter_radiant_heater": "Electric Radiant Heater",
+    "emitter_radiant_heater_short": "Radiant"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

@@ -1390,6 +1390,12 @@ async def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         extra["added"] = added
 
     await coord.async_request_refresh()
+    if act in (
+        "set_room_override", "set_device_override", "clear_manual_override", "clear_room_override",
+        "start_boost", "cancel_boost", "start_room_boost", "cancel_room_boost",
+        "set_control_mode", "toggle_automation",
+    ):
+        coord.schedule_post_command_refresh(2.5)
     connection.send_result(msg["id"], {
         "status": coord.data or {},
         "schedule": coord.schedule.get_snapshot(),

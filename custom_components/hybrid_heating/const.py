@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -432,7 +432,7 @@ DEFAULT_WC_FLOW_HIGH = 48.0
 DEFAULT_WC_ROOM_FEEDBACK_GAIN = 1.0
 
 EMITTER_TYPES = ["fancoil", "radiator", "underfloor", "ceiling"]
-DIRECT_ELECTRIC_EMITTER_TYPES = ["electric_convector", "fan_heater", "infrared_panel", "heating_film"]
+DIRECT_ELECTRIC_EMITTER_TYPES = ["electric_convector", "fan_heater", "infrared_panel", "radiant_heater", "heating_film"]
 GAS_CONVECTOR_EMITTER_TYPE = "gas_convector"
 
 
@@ -578,6 +578,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.1",
+            "title_hu": "Azonnali kártya-frissítés (0 mp késés), teljes SCOP 1 / hősugárzó ikonok, mindig látható entitás nélküli fűtők és forró előremenős cső-előmelegítés",
+            "title_en": "Instant Card Status Sync (0s lag), Full SCOP 1 / Radiant Heater Icons, Always-Visible Entity-less Heaters & Hot-Flow Pipe Priming",
+            "changes_hu": [
+                "Azonnali (0 mp-es) Lovelace kártya kijelzés: a hybrid-heating-card most már közvetlenül figyeli a szobákba rendelt climate.*/switch.* eszközök és szobahőmérők élő hass.states változásait, így amint elindul a fancoil vagy klíma, a Családi/Pro/Gyerek kártya hajszálpontosan a natív HA termosztáttal együtt vált narancsra (Fűtés folyamatban), emellett a backend parancsküldés után 2,5 mp múlva gyors utó-frissítést is futtat a SCADA-nak.",
+                "Hiányzó hőleadó ikonok és típusválasztók pótlása: új Elektromos hősugárzó (radiant_heater) SCADA ikon és típus, valamint az Élő állapot fül Fűtőeszközök állapota táblájának legördülője is megkapta az összes hőleadó típust (Fancoil, Radiátor, Padlófűtés, Mennyezet, Elektromos konvektor, Hőlégbefúvó, Infrapanel, Elektromos hősugárzó, Fűtőfilm, Gázkonvektor).",
+                "Entitás nélküli (passzív) fűtőeszközök mindig elérhető kártyája az Eszközök & Szobák fülön: külön Beállítások-kapcsoló nélkül is hozzáadható bármilyen entitás nélküli gázkonvektor, elektromos konvektor, hősugárzó, infrapanel, hőlégbefúvó, fűtőfilm vagy radiátor — jelzőszenzor nélkül továbbra is kimarad a matekból, sárga/piros figyelmeztetéssel a SCADA-n és a szobafiókban.",
+                "Forró előremenő alapú cső-előmelegítés lezárás: ha van előremenő hőmérő és az előremenő már forró (≥ 42 °C és return_min + 8 °C), a visszatérő pedig legalább return_min − 4 °C, a cső-előmelegítés 30 mp után tisztán átadja a fűtést a fancoiloknak nagy ΔT-jű köröknél is."
+            ],
+            "changes_en": [
+                "Instant (0s lag) Lovelace card status sync: hybrid-heating-card now directly subscribes to live hass.states of room climate.*/switch.* devices and room sensors so Family/Pro/Kids cards flip to active Heating at the exact millisecond the physical device starts, paired with a 2.5s post-command backend refresh for SCADA.",
+                "Complete emitter icons & Live table dropdowns: added dedicated Electric Radiant Heater (radiant_heater) SCADA vector icon and upgraded the Live Status Emitters table dropdown to support all hydronic, SCOP 1, and gas convector emitter types.",
+                "Always-visible Entity-less (Passive) Heaters card on Devices & Rooms: add any entity-less gas convector, electric convector, radiant heater, IR panel, fan heater, heating film, or radiator directly without enabling extra flags first — unmonitored units remain excluded from heating math with SCADA warning & drawer alert.",
+                "Hot-flow pipe priming completion: when a flow thermometer reads hot water (≥ 42 °C and return_min + 8 °C) with circulating return (≥ return_min − 4 °C), pipe priming completes cleanly after 30s even on high-ΔT circuits."
+            ]
+        },
         {
             "version": "2.4.0",
             "title_hu": "Közvetlen elektromos (SCOP 1) & Gázkonvektoros (okos + passzív figyelmeztetéses) fűtés + SCADA akku javítás",

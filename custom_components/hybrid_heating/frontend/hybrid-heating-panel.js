@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.0) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.1) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.0";
+    return this._data?.version || this._panel?.config?.version || "2.4.1";
   }
 
   _hasActiveInputFocus() {
@@ -2262,6 +2262,19 @@ class HybridHeatingPanel extends HTMLElement {
             <path d="M ${ix + 22} ${iy + 16} L ${ix + 24} ${iy + 21}"/>
           </g>
         ` : ""}`;
+    } else if (et === "radiant_heater") {
+      lbl = isWarn ? `⚠ ${this.t("scada.emitter_radiant_heater_short")}` : this.t("scada.emitter_radiant_heater_short");
+      art = `
+        <rect x="${ix + 2}" y="${iy + 3}" width="26" height="17" rx="3" fill="#1e293b" stroke="${col}" stroke-width="1.4" ${isWarn ? 'stroke-dasharray="3,2"' : ""}/>
+        <line x1="${ix + 6}" y1="${iy + 8.5}" x2="${ix + 24}" y2="${iy + 8.5}" stroke="${isWarn ? "#f59e0b" : (on ? "#ef4444" : "#475569")}" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="${ix + 6}" y1="${iy + 14.5}" x2="${ix + 24}" y2="${iy + 14.5}" stroke="${isWarn ? "#f59e0b" : (on ? "#fb923c" : "#475569")}" stroke-width="2.2" stroke-linecap="round"/>
+        ${on ? `
+          <g class="scada-wave" stroke="#ef4444" stroke-width="1.1" stroke-linecap="round" fill="none">
+            <path d="M ${ix + 9} ${iy + 21} L ${ix + 9} ${iy + 24}"/>
+            <path d="M ${ix + 15} ${iy + 21} L ${ix + 15} ${iy + 24}"/>
+            <path d="M ${ix + 21} ${iy + 21} L ${ix + 21} ${iy + 24}"/>
+          </g>
+        ` : ""}`;
     } else if (et === "heating_film") {
       lbl = this.t("scada.emitter_heating_film_short");
       art = `
@@ -2991,7 +3004,7 @@ class HybridHeatingPanel extends HTMLElement {
       const badgeGap = 6;
       const pgasBadges = roomPgas.map((pg) => ({
         type: "gas_convector",
-        emitter_type: "gas_convector",
+        emitter_type: pg.emitter_type || "gas_convector",
         active_heating: Boolean(pg.active_heating && !pg.unmonitored),
         active_cooling: false,
         unmonitored: Boolean(pg.unmonitored || pg.missing_indicator),
@@ -3568,11 +3581,22 @@ class HybridHeatingPanel extends HTMLElement {
                     <td><strong>${esc(d.friendly_name)}</strong>${d.room_name ? ` <span class="badge badge-muted">${esc(d.room_name)}</span>` : ""}<br><small style="opacity:.65">${esc(eid)}</small></td>
                     <td>
                   ${d.type === "ac"
-                    ? esc(this.t("device_type_ac"))
+                    ? `❄ ${esc(this.t("device_type_ac"))}`
+                    : d.type === "gas_convector"
+                    ? `🔥 ${esc(this.t("device_type_gas_convector"))}`
+                    : d.type === "direct_electric"
+                    ? `<select data-dev-emitter-type="${esc(eid)}" title="${esc(this.t("devices.col_emitter_type"))}" style="font-size:12px;padding:4px 6px">
+                        <option value="electric_convector" ${(d.emitter_type || "electric_convector") === "electric_convector" ? "selected" : ""}>⚡ ${esc(this.t("scada.emitter_electric_convector"))}</option>
+                        <option value="fan_heater" ${d.emitter_type === "fan_heater" ? "selected" : ""}>💨 ${esc(this.t("scada.emitter_fan_heater"))}</option>
+                        <option value="infrared_panel" ${d.emitter_type === "infrared_panel" ? "selected" : ""}>🔆 ${esc(this.t("scada.emitter_infrared_panel"))}</option>
+                        <option value="radiant_heater" ${d.emitter_type === "radiant_heater" ? "selected" : ""}>🟥 ${esc(this.t("scada.emitter_radiant_heater"))}</option>
+                        <option value="heating_film" ${d.emitter_type === "heating_film" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_heating_film"))}</option>
+                      </select>`
                     : `<select data-dev-emitter-type="${esc(eid)}" title="${esc(this.t("devices.col_emitter_type"))}" style="font-size:12px;padding:4px 6px">
                         <option value="fancoil" ${(d.emitter_type || "fancoil") === "fancoil" ? "selected" : ""}>🌀 ${esc(this.t("scada.emitter_fancoil"))}</option>
                         <option value="radiator" ${d.emitter_type === "radiator" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_radiator"))}</option>
                         <option value="underfloor" ${d.emitter_type === "underfloor" ? "selected" : ""}>〰 ${esc(this.t("scada.emitter_underfloor"))}</option>
+                        <option value="ceiling" ${d.emitter_type === "ceiling" ? "selected" : ""}>▬ ${esc(this.t("scada.emitter_ceiling"))}</option>
                       </select>`}
                 </td>
                     <td><span class="badge ${d.enabled ? "badge-ok" : "badge-muted"}">${esc(d.enabled ? this.t("on") : this.t("off"))}</span></td>
@@ -4411,6 +4435,7 @@ class HybridHeatingPanel extends HTMLElement {
                           <option value="electric_convector" ${(d.emitter_type || "electric_convector") === "electric_convector" ? "selected" : ""}>⚡ ${esc(this.t("scada.emitter_electric_convector"))}</option>
                           <option value="fan_heater" ${d.emitter_type === "fan_heater" ? "selected" : ""}>💨 ${esc(this.t("scada.emitter_fan_heater"))}</option>
                           <option value="infrared_panel" ${d.emitter_type === "infrared_panel" ? "selected" : ""}>🔆 ${esc(this.t("scada.emitter_infrared_panel"))}</option>
+                          <option value="radiant_heater" ${d.emitter_type === "radiant_heater" ? "selected" : ""}>🟥 ${esc(this.t("scada.emitter_radiant_heater"))}</option>
                           <option value="heating_film" ${d.emitter_type === "heating_film" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_heating_film"))}</option>
                         </select>
                         <small style="opacity:.72">SCOP 1 · ${esc(eid.startsWith("switch.") || eid.startsWith("input_boolean.") ? "On/Off relé" : "Termosztát")}</small>
@@ -4585,6 +4610,7 @@ class HybridHeatingPanel extends HTMLElement {
           <thead>
             <tr>
               <th>${esc(this.t("devices.pgas_col_name"))}</th>
+              <th>${esc(this.t("devices.col_type"))}</th>
               <th>${esc(this.t("devices.pgas_col_room"))}</th>
               <th>${esc(this.t("devices.pgas_col_indicator"))}</th>
               <th>${esc(this.t("devices.pgas_col_threshold"))}</th>
@@ -4593,13 +4619,25 @@ class HybridHeatingPanel extends HTMLElement {
             </tr>
           </thead>
           <tbody>
-            ${pgasList.length === 0 ? `<tr><td colspan="6">${esc(this.t("devices.pgas_empty"))}</td></tr>` : ""}
+            ${pgasList.length === 0 ? `<tr><td colspan="7">${esc(this.t("devices.pgas_empty"))}</td></tr>` : ""}
             ${pgasList.map((pg, idx) => {
               const noInd = !String(pg.indicator_entity || "").trim();
               const isBin = String(pg.indicator_entity || "").startsWith("binary_sensor.");
+              const pem = pg.emitter_type || "gas_convector";
               return `
               <tr style="${noInd ? "background:rgba(245,158,11,0.12)" : ""}">
                 <td><input type="text" data-pgas-name="${idx}" value="${esc(pg.name || "")}" style="min-width:130px"></td>
+                <td>
+                  <select data-pgas-type="${idx}" style="font-size:12px;padding:4px 6px">
+                    <option value="gas_convector" ${pem === "gas_convector" ? "selected" : ""}>🔥 ${esc(this.t("scada.emitter_gas_convector"))}</option>
+                    <option value="electric_convector" ${pem === "electric_convector" ? "selected" : ""}>⚡ ${esc(this.t("scada.emitter_electric_convector"))}</option>
+                    <option value="radiant_heater" ${pem === "radiant_heater" ? "selected" : ""}>🟥 ${esc(this.t("scada.emitter_radiant_heater"))}</option>
+                    <option value="infrared_panel" ${pem === "infrared_panel" ? "selected" : ""}>🔆 ${esc(this.t("scada.emitter_infrared_panel"))}</option>
+                    <option value="fan_heater" ${pem === "fan_heater" ? "selected" : ""}>💨 ${esc(this.t("scada.emitter_fan_heater"))}</option>
+                    <option value="heating_film" ${pem === "heating_film" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_heating_film"))}</option>
+                    <option value="radiator" ${pem === "radiator" ? "selected" : ""}>▤ ${esc(this.t("scada.emitter_radiator"))}</option>
+                  </select>
+                </td>
                 <td>
                   <select data-pgas-room="${idx}" style="max-width:190px">
                     <option value="">${esc(this.t("none_selected"))}</option>
@@ -4642,11 +4680,11 @@ class HybridHeatingPanel extends HTMLElement {
         defaultOpen: true,
         badge: String(allDevIds.length),
       })}
-      ${(hasGasConvSub || pgasList.length > 0) ? this._renderCollapsibleCard("dev_pgas", this.t("devices.pgas_title"), pgasBody, {
-        defaultOpen: true,
+      ${this._renderCollapsibleCard("dev_pgas", this.t("devices.pgas_title"), pgasBody, {
+        defaultOpen: Boolean(hasGasConvSub || pgasList.length > 0),
         badge: String(pgasList.length),
         rightHtml: `<button type="button" class="btn btn-primary btn-sm" id="btn-add-pgas">+ ${esc(this.t("buttons.add_pgas"))}</button>`,
-      }) : ""}
+      })}
       ${(adv || circuits.length > 0) ? this._renderCollapsibleCard("dev_circuits", this.t("devices.circuits_title"), circuitsBody, {
         defaultOpen: circuits.length > 0,
         badge: String(circuits.length),
@@ -5930,6 +5968,7 @@ class HybridHeatingPanel extends HTMLElement {
       this._schedule.passive_gas_convectors.push({
         id: `pgas_${Date.now()}_${n}`,
         name: `${this.t("device_type_gas_convector")} ${n}`,
+        emitter_type: "gas_convector",
         room_id: firstRoomId,
         indicator_entity: "",
         heat_threshold_c: Number(this._data?.config?.gas_convector_heat_threshold ?? 38),
@@ -5943,6 +5982,15 @@ class HybridHeatingPanel extends HTMLElement {
         const idx = parseInt(inp.dataset.pgasName, 10);
         if (this._schedule?.passive_gas_convectors?.[idx]) {
           this._schedule.passive_gas_convectors[idx].name = e.target.value;
+          this._markDirty();
+        }
+      })
+    );
+    r.querySelectorAll("[data-pgas-type]").forEach((sel) =>
+      sel.addEventListener("change", (e) => {
+        const idx = parseInt(sel.dataset.pgasType, 10);
+        if (this._schedule?.passive_gas_convectors?.[idx]) {
+          this._schedule.passive_gas_convectors[idx].emitter_type = e.target.value;
           this._markDirty();
         }
       })

@@ -57,7 +57,7 @@
     "room_boost_start": "🚀 Boost ({delta})",
     "room_boost_cancel": "🚀 Boost {delta} · {min}p ×",
     "reset_pump_eco_learning": "Eco tanulás nullázása",
-    "add_pgas": "Passzív gázkonvektor"
+    "add_pgas": "Entitás nélküli fűtő"
   },
   "tabs": {
     "live": "Élő állapot",
@@ -396,13 +396,13 @@
     "room_frost_en": "Aktív",
     "room_frost_placeholder": "globális",
     "room_frost_hint": "Szobánkénti fagyvédelem (üresen a globális küszöböt örökli; pl. Műhelyhez 5–6 °C). Két egymást követő mérés kell a riasztáshoz.",
-    "pgas_title": "🔥 Passzív (buta) gázkonvektorok",
-    "pgas_hint": "Kézi tekerős, nem vezérelhető gázkonvektorok. Rendelj melléjük fűtésjelző szenzort (konvektor-hőmérő vagy bimetálos/ESP kapcsoló) — aktív lángnál nem fűt rájuk a többi forrás! Jelzőszenzor nélkül is felvehetők, de akkor kimaradnak a matekból és figyelmeztetést ad a rendszer.",
+    "pgas_title": "🔥 Passzív (entitás nélküli) fűtőeszközök (pl. buta gázkonvektor)",
+    "pgas_hint": "Kézi, HA-entitás nélküli hőleadók (pl. buta gázkonvektor, hősugárzó, radiátor). Rendelj melléjük fűtésjelző szenzort (felületi hőmérő vagy bimetálos/ESP kapcsoló) — aktív fűtésnél nem fűt rájuk a többi forrás! Jelzőszenzor nélkül is felvehetők, de akkor kimaradnak a matekból és figyelmeztetést ad a rendszer.",
     "pgas_col_name": "Megnevezés",
     "pgas_col_room": "Szoba",
     "pgas_col_indicator": "Fűtésjelző szenzor (hőmérő / bimetál)",
     "pgas_col_threshold": "Fűtés küszöb",
-    "pgas_empty": "Nincs felvett passzív gázkonvektor.",
+    "pgas_empty": "Nincs felvett entitás nélküli fűtőeszköz. Kattints a „+ Entitás nélküli fűtő” gombra a hozzáadáshoz!",
     "pgas_ind_none": "⚠ Nincs szenzor (kimarad a matekból!)",
     "pgas_no_ind_inline": "Jelzőszenzor hiányzik — kimarad a fűtés-számításból!",
     "pgas_binary_auto": "Bináris (be/ki)",
@@ -1008,7 +1008,9 @@
     "drawer_pgas_unavail_msg": "A megadott fűtésjelző szenzor ({sensor}) jelenleg nem elérhető (unavailable), ezért a konvektor kimarad a számításból.",
     "drawer_pgas_fix_btn": "Javítás (Eszközök & Szobák) →",
     "drawer_aux_heaters_title": "Közvetlen elektromos / Gázkonvektor kézi vezérlés",
-    "drawer_aux_manual_rem": "Kézi indítás aktív ({min} perc van hátra)"
+    "drawer_aux_manual_rem": "Kézi indítás aktív ({min} perc van hátra)",
+    "emitter_radiant_heater": "Elektromos hősugárzó",
+    "emitter_radiant_heater_short": "Hősugárzó"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

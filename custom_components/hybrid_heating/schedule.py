@@ -278,9 +278,13 @@ class ScheduleManager:
                 thr = round(max(25.0, min(90.0, float(item.get("heat_threshold_c", 38.0) or 38.0))), 1)
             except (TypeError, ValueError):
                 thr = 38.0
+            raw_pem = str(item.get("emitter_type") or GAS_CONVECTOR_EMITTER_TYPE).strip()
+            valid_pem = set(DIRECT_ELECTRIC_EMITTER_TYPES) | {GAS_CONVECTOR_EMITTER_TYPE, "radiator", "fancoil", "underfloor", "ceiling"}
+            pem = raw_pem if raw_pem in valid_pem else GAS_CONVECTOR_EMITTER_TYPE
             result.append({
                 "id": cid,
-                "name": str(item.get("name") or f"Gázkonvektor {idx + 1}").strip() or f"Gázkonvektor {idx + 1}",
+                "name": str(item.get("name") or f"Passzív fűtő {idx + 1}").strip() or f"Passzív fűtő {idx + 1}",
+                "emitter_type": pem,
                 "room_id": rid,
                 "indicator_entity": ind,
                 "heat_threshold_c": thr,
