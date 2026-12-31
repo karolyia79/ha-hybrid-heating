@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -579,6 +579,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.3",
+            "title_hu": "Tuya / heat_cool-only fűtők (pl. fali hőlégbefúvó) automatikus mód-kezelése és azonnali kézi BE/KI relékapcsolás",
+            "title_en": "Automatic Tuya / heat_cool-only Heater Support & Instant Manual ON/OFF Relay Override",
+            "changes_hu": [
+                "Tuya és csak off / heat_cool (vagy auto) módú climate.* fűtőeszközök teljes támogatása: ha az eszköz hvac_modes listájában nincs külön heat mód, a vezérlő automatikusan heat_cool (ennek hiányában auto) parancsot küld, és a kártyán/SCADA-n is aktív fűtésként ismeri fel.",
+                "Azonnali kézi BE/KI kapcsolás: a Lovelace kártyáról vagy SCADA szobafiókból indított kézi parancsok mostantól azonnal kapcsolják a SCOP 1 és gázkonvektor reléket a min_switch_sec (relévédelmi) várakozási idő megkerülésével."
+            ],
+            "changes_en": [
+                "Full support for Tuya and off / heat_cool-only (or auto-only) climate.* heaters: when 'heat' is absent from hvac_modes, the controller automatically dispatches 'heat_cool' (or 'auto') and recognizes it as active heating across backend, SCADA, and Lovelace Card.",
+                "Instant manual ON/OFF switching: manual overrides triggered from the Lovelace Card or SCADA room drawer now bypass min_switch_sec anti-chatter delay for immediate physical response."
+            ]
+        },
         {
             "version": "2.4.2",
             "title_hu": "Atombiztos konfig-mentés (SCADA fiók + reload javítás), eszközönkénti SCOP 1 fagyvédelmi fokozat/kizárás és szelep nélküli passzív radiátor mód",

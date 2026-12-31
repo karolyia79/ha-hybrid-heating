@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.2) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.3) */
 
 (() => {
-  const CARD_VERSION = "2.4.2";
+  const CARD_VERSION = "2.4.3";
 
   const I18N = {
     hu: {
@@ -1134,7 +1134,7 @@
           const isSw = eid.startsWith("switch.") || eid.startsWith("input_boolean.");
           const liveHeat = isSw
             ? dst.state === "on"
-            : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "heating" : dst.state === "heat");
+            : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "heating" : (dst.state === "heat" || dst.state === "heat_cool" || dst.state === "auto"));
           const liveCool = isSw
             ? false
             : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "cooling" : dst.state === "cool");
@@ -1971,7 +1971,7 @@
                 const tgt = this._pendingTargets[key] !== undefined
                   ? this._pendingTargets[key]
                   : (d.manual_override_temp ?? d.target_temp ?? d.schedule_temp ?? 21.0);
-                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat");
+                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat" || d.hvac_mode === "heat_cool" || d.hvac_mode === "auto");
                 const stateCls = isOn ? "heating" : "";
                 const em = d.emitter_type || "";
                 const icon = d.type === "gas_convector" ? "🔥" : (em === "infrared_panel" ? "🔆" : (em === "radiant_heater" ? "🟥" : (em === "fan_heater" ? "💨" : (em === "heating_film" ? "▤" : "⚡"))));

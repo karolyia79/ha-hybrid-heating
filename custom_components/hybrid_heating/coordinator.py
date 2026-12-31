@@ -2187,6 +2187,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         if respect_cooling and state.state in COOLING_MODES:
             return False
 
+        # Tuya / fan-heater compatibility: some climate.* heaters only expose ["off", "heat_cool"] or ["off", "auto"]
+        if desired_mode == "heat":
+            avail_modes = state.attributes.get("hvac_modes") or []
+            if avail_modes and "heat" not in avail_modes:
+                if "heat_cool" in avail_modes:
+                    desired_mode = "heat_cool"
+                elif "auto" in avail_modes:
+                    desired_mode = "auto"
+
         prev_key = self._last_applied_key.get(entity_id)
         last_cmd = self._last_commanded.get(entity_id)
         raw_pre_t = state.attributes.get("temperature")
@@ -6610,7 +6619,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     cmd_key,
                     now_mono=now,
                     min_switch_sec=gc_min_sw_sec,
-                    force=is_frost or self._buffer_overheat,
+                    force=is_frost or self._buffer_overheat or (ov is not None),
                 )
                 if is_running:
                     any_gc_heating = True
@@ -6636,7 +6645,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             de_running_watts_now = sum(
                 self._get_direct_electric_live_watts(
                     de_x,
-                    (st_x := self.hass.states.get(de_x)) is not None and st_x.state in ("on", "heat"),
+                    (st_x := self.hass.states.get(de_x)) is not None and st_x.state in ("on", "heat", "heat_cool", "auto"),
                 )
                 for de_x in direct_electrics
             )
@@ -6773,7 +6782,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     cmd_key,
                     now_mono=now,
                     min_switch_sec=de_min_sw_sec,
-                    force=is_frost or self._buffer_overheat,
+                    force=is_frost or self._buffer_overheat or (ov is not None),
                 )
                 if is_running:
                     any_de_heating = True
@@ -6952,7 +6961,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     else (
                         st.attributes.get("hvac_action") == "heating"
                         if st and "hvac_action" in st.attributes
-                        else bool(st and st.state == "heat")
+                        else bool(st and st.state in ("heat", "heat_cool", "auto"))
                     )
                 ),
                 "is_switch_controlled": self._is_switch_controlled(dev_id),
@@ -6969,7 +6978,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     round(
                         self._get_direct_electric_live_watts(
                             dev_id,
-                            bool(st and st.state == "on") if self._is_switch_controlled(dev_id) else bool(st and st.state == "heat"),
+                            bool(st and st.state == "on") if self._is_switch_controlled(dev_id) else bool(st and st.state in ("heat", "heat_cool", "auto")),
                         ),
                         0,
                     )

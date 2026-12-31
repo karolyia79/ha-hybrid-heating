@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.2) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.3) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.2";
+    return this._data?.version || this._panel?.config?.version || "2.4.3";
   }
 
   _hasActiveInputFocus() {
@@ -3166,7 +3166,7 @@ class HybridHeatingPanel extends HTMLElement {
             <div class="stat" style="font-size:12.5px;display:flex;flex-direction:column;gap:8px">
               <strong>⚡ ${esc(this.t("scada.drawer_aux_heaters_title"))}</strong>
               ${auxRoomDevs.map((d) => {
-                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat");
+                const isOn = Boolean(d.active_heating || d.hvac_mode === "on" || d.hvac_mode === "heat" || d.hvac_mode === "heat_cool" || d.hvac_mode === "auto");
                 const stages = Array.isArray(d.power_stages) ? d.power_stages : [];
                 const activeStg = d.manual_override_stage_watts || d.active_stage_watts || (stages.length ? stages[stages.length - 1] : d.power_watts);
                 return `
