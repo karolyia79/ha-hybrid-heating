@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.4"
+VERSION = "2.4.5"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -582,6 +582,19 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.5",
+            "title_hu": "Telefon-stílusú, arányos akkumulátor töltés-animáció a SCADA-n és a Lovelace kártyán",
+            "title_en": "Smartphone-Style Proportional Battery Charging Animation on SCADA & Lovelace Card",
+            "changes_hu": [
+                "SCADA akku-ikon töltés-animáció: a 5 fix szegmens helyett valódi, SOC-arányos folyamatos töltöttségjelző (0–100%), amely töltés közben az aktuális százaléktól 100%-ig folyamatosan mozgó zöld töltéshullámmal, fénycsíkkal és villám ikonnal jelzi a töltést (pontosan, mint egy telefonnál).",
+                "Lovelace kártya akku-sáv animáció: a kártya SOC-sávja is megkapta az arányos, az aktuális százaléktól jobbra futó zöld töltés-animációt."
+            ],
+            "changes_en": [
+                "SCADA battery icon charging animation: upgraded from 5 discrete blocks to a true SOC-proportional continuous level bar (0–100%) with a smooth green rising charge wave sweeping from current SOC to 100%, moving sheen, and lightning bolt overlay — just like a smartphone.",
+                "Lovelace Card battery bar animation: added matching proportional charging wave animation on the card's SOC progress bar."
+            ]
+        },
         {
             "version": "2.4.4",
             "title_hu": "Élő akkumulátor töltés/merítés kijelzés (előjeles W szenzorral vagy PV−Ház becsléssel) és kompakt SCADA elrendezés 6+ szobához",

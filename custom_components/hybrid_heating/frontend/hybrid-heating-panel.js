@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.4) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.5) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.4";
+    return this._data?.version || this._panel?.config?.version || "2.4.5";
   }
 
   _hasActiveInputFocus() {
@@ -2743,20 +2743,60 @@ class HybridHeatingPanel extends HTMLElement {
           <line x1="${p.x + 19}" y1="${p.y + 34}" x2="${p.x + 72}" y2="${p.y + 34}" stroke="${pvActive ? "#60a5fa" : "#475569"}" stroke-width="1"/>
           <text x="${p.x + 88}" y="${p.y + 26}" fill="#94a3b8" font-size="11" font-weight="600">${esc(this.t("scada.node_pv"))}</text>
           <text x="${p.x + 88}" y="${p.y + 46}" fill="#f8fafc" font-size="18" font-weight="800">${Math.round(s.pv_watts || 0)} W</text>
-          ${hasBatt ? `
-            <!-- 48V LFP Battery Module -->
-            <rect x="${p.x + 16}" y="${p.y + 62}" width="58" height="26" rx="4" fill="#1e293b" stroke="${battStroke}" stroke-width="1.7"/>
+          ${hasBatt ? (() => {
+            const bx = p.x + 19;
+            const by = p.y + 65;
+            const bw = 52;
+            const bh = 20;
+            const socPct = Math.max(0, Math.min(100, Number(soc || 0)));
+            const socW = Math.max(socPct > 0 ? 2 : 0, Math.round((socPct / 100) * bw * 10) / 10);
+            const boltCx = bx + bw / 2;
+            const boltCy = by + bh / 2;
+            return `
+            <!-- 48V LFP Battery Module (proportional smartphone-style level & charging animation) -->
+            <defs>
+              <clipPath id="hh-batt-inner-clip">
+                <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="2.5"/>
+              </clipPath>
+              <linearGradient id="hh-batt-sheen" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+                <stop offset="50%" stop-color="#dcfce7" stop-opacity="0.55"/>
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <rect x="${p.x + 16}" y="${p.y + 62}" width="58" height="26" rx="4" fill="#0f172a" stroke="${battStroke}" stroke-width="1.7"/>
             <rect x="${p.x + 74}" y="${p.y + 69}" width="4.5" height="12" rx="1.5" fill="${battStroke}"/>
-            ${[0, 1, 2, 3, 4].map((k) => {
-              const filled = k < segs;
-              const isNextChg = battCharging && k === Math.min(4, segs);
-              const fillC = filled ? battStroke : (isNextChg ? "#4ade80" : "#0f172a");
-              const cls = (battCharging && (filled || isNextChg)) ? ' class="scada-pulse"' : "";
-              return `<rect x="${p.x + 20 + k * 10.5}" y="${p.y + 66}" width="8" height="18" rx="1.5" fill="${fillC}"${cls}/>`;
-            }).join("")}
+            <g clip-path="url(#hh-batt-inner-clip)">
+              <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#0f172a"/>
+              <!-- Proportional solid base fill matching exact SOC% -->
+              <rect x="${bx}" y="${by}" width="${socW}" height="${bh}" fill="${battStroke}"/>
+              ${battCharging ? `
+                <!-- Smartphone-style animated charge fill growing from current SOC% up to 100% -->
+                <rect x="${bx}" y="${by}" width="${socW}" height="${bh}" fill="#4ade80" opacity="0.65">
+                  <animate attributeName="width" values="${socW};${bw};${bw}" keyTimes="0;0.78;1" dur="2.1s" repeatCount="indefinite"/>
+                  <animate attributeName="opacity" values="0.72;0.34;0" keyTimes="0;0.78;1" dur="2.1s" repeatCount="indefinite"/>
+                </rect>
+                <!-- Sweeping highlight sheen -->
+                <rect x="${bx - 16}" y="${by}" width="16" height="${bh}" fill="url(#hh-batt-sheen)">
+                  <animate attributeName="x" values="${bx - 16};${bx + bw + 4}" dur="2.1s" repeatCount="indefinite"/>
+                </rect>
+              ` : (battSupplying && socW > 4 ? `
+                <!-- Subtle right-to-left discharge flow inside proportional level -->
+                <rect x="${bx}" y="${by}" width="14" height="${bh}" fill="#bae6fd" opacity="0.35">
+                  <animate attributeName="x" values="${bx + socW};${bx - 14}" dur="2.2s" repeatCount="indefinite"/>
+                </rect>
+              ` : "")}
+              <!-- Subtle 20% scale dividers -->
+              ${[1, 2, 3, 4].map((t) => `<line x1="${bx + (bw * t) / 5}" y1="${by}" x2="${bx + (bw * t) / 5}" y2="${by + bh}" stroke="#0f172a" stroke-width="1.2" opacity="0.55"/>`).join("")}
+            </g>
+            ${battCharging ? `
+              <!-- Crisp charging bolt overlay -->
+              <path d="M ${boltCx + 1.5} ${boltCy - 7} L ${boltCx - 4.5} ${boltCy + 0.8} L ${boltCx - 0.5} ${boltCy + 0.8} L ${boltCx - 1.8} ${boltCy + 7} L ${boltCx + 4.5} ${boltCy - 0.8} L ${boltCx + 0.5} ${boltCy - 0.8} Z" fill="#fef08a" stroke="#0f172a" stroke-width="1.0" stroke-linejoin="round"/>
+            ` : ""}
             <text x="${p.x + 88}" y="${p.y + 73}" fill="${battCharging ? "#86efac" : "#94a3b8"}" font-size="10.5" font-weight="600">${esc(this.t("scada.node_battery"))}${battCharging ? ` · ${esc(this.t("scada.state_charging"))}` : ""}</text>
-            <text x="${p.x + 88}" y="${p.y + 91}" fill="${battTextCol}" font-size="${battPwrLabel ? "13.5" : "15.5"}" font-weight="800">${soc.toFixed(0)}%${battPwrLabel}${battLocked ? " 🔒" : ""}</text>
-          ` : `
+            <text x="${p.x + 88}" y="${p.y + 91}" fill="${battTextCol}" font-size="${battPwrLabel ? "13.5" : "15.5"}" font-weight="800">${socPct.toFixed(0)}%${battPwrLabel}${battLocked ? " 🔒" : ""}</text>
+          `;
+          })() : `
             <text x="${p.x + 88}" y="${p.y + 76}" fill="#94a3b8" font-size="11.5">${esc(this.t("scada.tt_pv_cov"))}: <tspan fill="#f8fafc" font-weight="700">${s.pv_coverage_pct ?? 0}%</tspan></text>
           `}
         </g>`);

@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.4) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.5) */
 
 (() => {
-  const CARD_VERSION = "2.4.4";
+  const CARD_VERSION = "2.4.5";
 
   const I18N = {
     hu: {
@@ -1246,7 +1246,7 @@
           label: this._t("battery"),
           value: soc !== null ? `${soc.toFixed(0)}%` : "—",
           subHtml: (soc !== null
-            ? `<div class="soc-bar"><div class="soc-fill" style="width:${soc}%;background:${barColor}"></div></div>`
+            ? `<div class="soc-bar${battChg ? " charging" : ""}" style="--soc:${soc}%"><div class="soc-fill" style="width:${soc}%;background:${barColor}"></div>${battChg ? `<div class="soc-charge-wave"></div>` : ""}</div>`
             : "") + pwrBadge,
           active: Boolean(st.battery_heating_active || battChg),
           accent: battChg ? "#22c55e" : "#2e7d32",
@@ -2302,10 +2302,22 @@
           .trend-cooling { color: #4fc3f7; }
           .trend-stagnating { opacity: 0.65; }
           .soc-bar {
-            height: 5px; width: 100%; border-radius: 999px; overflow: hidden;
+            position: relative;
+            height: 6px; width: 100%; border-radius: 999px; overflow: hidden;
             background: rgba(128,128,128,0.22); margin-top: 6px;
           }
-          .soc-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+          .soc-fill { position: relative; z-index: 2; height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+          .soc-charge-wave {
+            position: absolute; top: 0; bottom: 0; left: 0; z-index: 1;
+            width: var(--soc, 0%); border-radius: 999px;
+            background: linear-gradient(90deg, #22c55e, #86efac);
+            animation: hhSocCharge 2.1s ease-out infinite;
+          }
+          @keyframes hhSocCharge {
+            0% { width: var(--soc, 0%); opacity: 0.78; }
+            78% { width: 100%; opacity: 0.32; }
+            100% { width: 100%; opacity: 0; }
+          }
 
           .sec-title {
             font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
