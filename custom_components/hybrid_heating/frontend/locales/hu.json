@@ -724,7 +724,9 @@
     "gas_convector_heat_threshold": "Passzív gázkonvektor alapértelmezett fűtés-küszöb (°C)",
     "gas_convector_heat_threshold_help": "Felületi/közeli hőmérő esetén ennyi °C felett tekinti aktívan fűtőnek a kézi gázkonvektort (2 °C leállási hiszterézissel).",
     "gas_convector_min_switch_sec": "Okos gázkonvektor relé minimális kapcsolási idő (mp)",
-    "gas_convector_min_switch_sec_help": "Relés gázkonvektor-vezérlésnél két kapcsolás közötti védelmi idő (alap: 180 mp)."
+    "gas_convector_min_switch_sec_help": "Relés gázkonvektor-vezérlésnél két kapcsolás közötti védelmi idő (alap: 180 mp).",
+    "battery_power_sensor": "Akkumulátor teljesítmény szenzor (W, opcionális)",
+    "battery_power_invert_sign": "Akkumulátor teljesítmény előjelének megfordítása (pipáld be, ha negatív = töltés, pl. Deye)"
   },
   "modal": {
     "pause_title": "Hibrid Fűtés Automatika kikapcsolása",
@@ -1016,7 +1018,12 @@
     "drawer_aux_heaters_title": "Közvetlen elektromos / Gázkonvektor kézi vezérlés",
     "drawer_aux_manual_rem": "Kézi indítás aktív ({min} perc van hátra)",
     "emitter_radiant_heater": "Elektromos hősugárzó",
-    "emitter_radiant_heater_short": "Hősugárzó"
+    "emitter_radiant_heater_short": "Hősugárzó",
+    "state_charging": "Töltődik",
+    "state_discharging": "Merül",
+    "tt_batt_power": "Akku teljesítmény",
+    "estimated_short": "becsült",
+    "batt_charging_badge": "Akku töltés (+{w} W)"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

@@ -93,7 +93,8 @@
           "gas_boiler_switch": "Gas boiler relay / diverter valve switch",
           "gas_flow_sensor": "Gas boiler supply (flow) temperature",
           "gas_return_sensor": "Gas boiler return temperature",
-          "gas_buffer_sensor": "Gas boiler own buffer tank temperature"
+          "gas_buffer_sensor": "Gas boiler own buffer tank temperature",
+          "battery_power_sensor": "Battery power sensor (W, optional)"
         },
         "data_description": {
           "buffer_temp_sensor": "Measures buffer tank temperature (used for 40 °C min, 80 °C overheat dump, and fire detection).",
@@ -358,7 +359,8 @@
           "gas_boiler_switch": "Gas boiler relay / diverter valve switch",
           "gas_flow_sensor": "Gas boiler supply (flow) temperature",
           "gas_return_sensor": "Gas boiler return temperature",
-          "gas_buffer_sensor": "Gas boiler own buffer tank temperature"
+          "gas_buffer_sensor": "Gas boiler own buffer tank temperature",
+          "battery_power_sensor": "Battery power sensor (W, optional)"
         },
         "data_description": {
           "buffer_temp_sensor": "Measures buffer tank temperature (used for 40 °C min, 80 °C overheat dump, and fire detection).",

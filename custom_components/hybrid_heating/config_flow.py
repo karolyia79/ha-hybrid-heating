@@ -92,6 +92,7 @@ def _build_entities_schema(defaults: dict, subs: dict[str, bool]) -> vol.Schema:
 
     if subs.get(CONF_HAS_BATTERY):
         fields.update(_opt_entity(CONF_BATTERY_SOC, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="battery")))
+        fields.update(_opt_entity(CONF_BATTERY_POWER, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="power")))
 
     fields.update(_opt_entity(CONF_INDOOR_TEMP, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="temperature")))
     fields.update(_opt_entity(CONF_INDOOR_HUMIDITY, defaults, selector.EntitySelectorConfig(domain="sensor", device_class="humidity")))
@@ -312,6 +313,7 @@ def _merge_entity_step(base: dict, user_input: dict, subs: dict[str, bool]) -> d
         CONF_PV_POWER: subs.get(CONF_HAS_PV),
         CONF_LOAD_POWER: subs.get(CONF_HAS_PV),
         CONF_BATTERY_SOC: subs.get(CONF_HAS_BATTERY),
+        CONF_BATTERY_POWER: subs.get(CONF_HAS_BATTERY),
         CONF_SOLAR_THERMAL_FLOW: subs.get(CONF_HAS_SOLAR_THERMAL),
         CONF_SOLAR_THERMAL_RETURN: subs.get(CONF_HAS_SOLAR_THERMAL),
         CONF_SOLAR_THERMAL_PUMP: subs.get(CONF_HAS_SOLAR_THERMAL),

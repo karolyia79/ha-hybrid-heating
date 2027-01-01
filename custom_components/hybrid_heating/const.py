@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.3"
+VERSION = "2.4.4"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -62,6 +62,8 @@ CONF_GAS_CONVECTORS = "gas_convector_entities"
 CONF_PV_POWER = "pv_power_sensor"
 CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
+CONF_BATTERY_POWER = "battery_power_sensor"
+CONF_BATTERY_POWER_INVERT = "battery_power_invert_sign"
 CONF_PRESENCE_ENTITY = "presence_entity"
 
 # Solar Thermal entities & params
@@ -237,6 +239,7 @@ DEFAULT_PV_STOP_DELAY = 300
 DEFAULT_AC_STAGGER_SEC = 7
 DEFAULT_SOC_START = 35.0
 DEFAULT_SOC_STOP = 30.0
+DEFAULT_BATTERY_POWER_INVERT = False
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
 DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
 DEFAULT_PV_ALLOW_PARTIAL_STAGING = True
@@ -579,6 +582,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.4",
+            "title_hu": "Élő akkumulátor töltés/merítés kijelzés (előjeles W szenzorral vagy PV−Ház becsléssel) és kompakt SCADA elrendezés 6+ szobához",
+            "title_en": "Live Battery Charging/Discharging Display (Signed Watt Sensor or PV−Load Estimation) & Compact SCADA Layout for 6+ Rooms",
+            "changes_hu": [
+                "Akkumulátor töltés / merítés felismerés és kijelzés: opcionális előjeles akku teljesítményszenzor (battery_power_sensor) + Előjel megfordítása (battery_power_invert_sign, pl. Deye inverterekhez, ahol a negatív érték a töltés), szenzor nélkül pedig automatikus PV − Ház többlet-becslés.",
+                "SCADA & Lovelace kártya töltés-vizualizáció: aktív akkutöltésnél zöld, pulzáló akku-szegmensek, élő ⚡ +W felirat (retesz alatti visszatöltésnél is látszik a töltés a lakat mellett), „PV ingyenfűtés + akku töltés” fejléc-alcím, merítésnél pedig valós −W kijelzés.",
+                "Kompakt SCADA magasság 6+ szobánál: 6 vagy több helyiség esetén feszesebb függőleges kiosztás, így az utolsó szobakártya (pl. Konyha) sem csúszik ki a képernyő aljáról."
+            ],
+            "changes_en": [
+                "Live battery charging/discharging detection: optional signed battery power sensor (battery_power_sensor) with an Invert Sign toggle (battery_power_invert_sign, e.g. for Deye inverters where negative = charging), plus automatic PV − Load estimation when no dedicated sensor is configured.",
+                "SCADA & Lovelace Card charging visuals: green pulsing battery segments with live ⚡ +W readout (visible even while recharging under SOC latch), 'Direct PV Heating + Battery Charging' SCADA subtitle, and live −W discharge readout.",
+                "Compact SCADA vertical layout for 6+ rooms: tighter card spacing when 6 or more rooms exist so the bottom room card fits cleanly without clipping below the fold."
+            ]
+        },
         {
             "version": "2.4.3",
             "title_hu": "Tuya / heat_cool-only fűtők (pl. fali hőlégbefúvó) automatikus mód-kezelése és azonnali kézi BE/KI relékapcsolás",

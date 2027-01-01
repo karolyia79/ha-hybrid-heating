@@ -93,7 +93,8 @@
           "gas_boiler_switch": "Gázkazán indító relé / váltószelep",
           "gas_flow_sensor": "Gázkazán előremenő csőhőmérő",
           "gas_return_sensor": "Gázkazán visszatérő csőhőmérő",
-          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő"
+          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő",
+          "battery_power_sensor": "Akkumulátor teljesítmény szenzor (W, opcionális)"
         },
         "data_description": {
           "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",
@@ -358,7 +359,8 @@
           "gas_boiler_switch": "Gázkazán indító relé / váltószelep",
           "gas_flow_sensor": "Gázkazán előremenő csőhőmérő",
           "gas_return_sensor": "Gázkazán visszatérő csőhőmérő",
-          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő"
+          "gas_buffer_sensor": "Gázkazán saját puffer/tartály hőmérő",
+          "battery_power_sensor": "Akkumulátor teljesítmény szenzor (W, opcionális)"
         },
         "data_description": {
           "buffer_temp_sensor": "A puffertartály hőmérője (40 °C minimumhoz, 80 °C vészhűtéshez és begyújtás-érzékeléshez).",

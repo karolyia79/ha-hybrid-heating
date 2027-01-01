@@ -724,7 +724,9 @@
     "gas_convector_heat_threshold": "Passive gas convector default heat threshold (°C)",
     "gas_convector_heat_threshold_help": "Surface/proximity thermometer temperature above which a manual gas convector is considered actively heating (2 °C off hysteresis).",
     "gas_convector_min_switch_sec": "Smart gas convector relay min switch interval (sec)",
-    "gas_convector_min_switch_sec_help": "Anti-chatter delay for relay-switched smart gas convectors (default: 180s)."
+    "gas_convector_min_switch_sec_help": "Anti-chatter delay for relay-switched smart gas convectors (default: 180s).",
+    "battery_power_sensor": "Battery power sensor (W, optional)",
+    "battery_power_invert_sign": "Invert battery power sign (enable if negative = charging, e.g. Deye)"
   },
   "modal": {
     "pause_title": "Turn Off Hybrid Heating Automation",
@@ -1016,7 +1018,12 @@
     "drawer_aux_heaters_title": "Direct Electric / Gas Convector Manual Control",
     "drawer_aux_manual_rem": "Manual override active ({min} min left)",
     "emitter_radiant_heater": "Electric Radiant Heater",
-    "emitter_radiant_heater_short": "Radiant"
+    "emitter_radiant_heater_short": "Radiant",
+    "state_charging": "Charging",
+    "state_discharging": "Discharging",
+    "tt_batt_power": "Battery power",
+    "estimated_short": "est.",
+    "batt_charging_badge": "Battery charging (+{w} W)"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

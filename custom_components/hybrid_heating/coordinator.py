@@ -4221,6 +4221,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         pv_entity = self.cfg.get(CONF_PV_POWER) if has_pv else None
         load_entity = self.cfg.get(CONF_LOAD_POWER) if has_pv else None
         soc_entity = self.cfg.get(CONF_BATTERY_SOC) if has_battery else None
+        batt_power_entity = self.cfg.get(CONF_BATTERY_POWER) if has_battery else None
 
         buffer_temp = self._get_float(buffer_entity)
         flow_temp = self._get_float(flow_entity)
@@ -4230,6 +4231,31 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         load_watts = (self._get_float(load_entity) or 0.0) if load_entity else 0.0
         raw_soc = self._get_float(soc_entity) if soc_entity else None
         soc = raw_soc if raw_soc is not None else 0.0
+        raw_batt_power = self._get_float(batt_power_entity) if batt_power_entity else None
+        batt_power_invert = bool(self.cfg.get(CONF_BATTERY_POWER_INVERT, DEFAULT_BATTERY_POWER_INVERT))
+        battery_power_watts: float | None = None
+        battery_state: str = "idle"
+        battery_power_estimated: bool = False
+        if has_battery:
+            if raw_batt_power is not None:
+                norm_w = -raw_batt_power if batt_power_invert else raw_batt_power
+                battery_power_watts = round(norm_w, 0)
+                battery_power_estimated = False
+                if norm_w >= 50.0:
+                    battery_state = "charging"
+                elif norm_w <= -50.0:
+                    battery_state = "discharging"
+                else:
+                    battery_state = "idle"
+            else:
+                battery_power_estimated = True
+                est_surplus = (pv_watts - load_watts) if (has_pv and pv_entity) else 0.0
+                if est_surplus >= 80.0 and (raw_soc is None or raw_soc < 99.0):
+                    battery_power_watts = round(est_surplus, 0)
+                    battery_state = "charging"
+                else:
+                    battery_power_watts = 0.0
+                    battery_state = "idle"
 
         frost_temp = max(16.0, float(self.cfg.get(CONF_FROST_TEMP, DEFAULT_FROST_TEMP)))
         window_open_delay = min(600.0, max(0.0, float(self.cfg.get(CONF_WINDOW_DELAY_SEC, DEFAULT_WINDOW_OPEN_DELAY_SEC))))
@@ -6870,6 +6896,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         }
 
         self._last_extras = {
+            "battery_power_watts": battery_power_watts,
+            "battery_state": battery_state,
+            "battery_charging": battery_state == "charging",
+            "battery_power_estimated": battery_power_estimated,
             "cooling_mode_active": cooling_mode_active,
             "indoor_humidity": indoor_humidity,
             "indoor_dew_point": max_cooling_dew_point,
@@ -7392,6 +7422,34 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "pv_watts": round(pv_watts, 0),
             "load_watts": round(load_watts, 0),
             "soc": round(soc, 1),
+            "battery_power_watts": (
+                -round(max(0.0, load_watts - pv_watts), 0)
+                if (
+                    getattr(self, "_last_extras", {}).get("battery_power_estimated")
+                    and getattr(self, "_last_extras", {}).get("battery_state") == "idle"
+                    and (
+                        electric_source_tag == "electric_battery"
+                        or (electric_source_tag == "electric_pv_partial" and electric_backup == "battery")
+                    )
+                    and (load_watts - pv_watts) >= 50.0
+                )
+                else getattr(self, "_last_extras", {}).get("battery_power_watts")
+            ),
+            "battery_state": (
+                "discharging"
+                if (
+                    getattr(self, "_last_extras", {}).get("battery_power_estimated")
+                    and getattr(self, "_last_extras", {}).get("battery_state") == "idle"
+                    and (
+                        electric_source_tag == "electric_battery"
+                        or (electric_source_tag == "electric_pv_partial" and electric_backup == "battery")
+                    )
+                    and (load_watts - pv_watts) >= 50.0
+                )
+                else getattr(self, "_last_extras", {}).get("battery_state", "idle")
+            ),
+            "battery_charging": bool(getattr(self, "_last_extras", {}).get("battery_charging", False)),
+            "battery_power_estimated": bool(getattr(self, "_last_extras", {}).get("battery_power_estimated", False)),
             "pv_coverage_pct": pv_coverage_pct,
             "buffer_delta_t": buffer_delta_t,
             "buffer_trend": self._buffer_trend,

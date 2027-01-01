@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.3) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.4) */
 
 (() => {
-  const CARD_VERSION = "2.4.3";
+  const CARD_VERSION = "2.4.4";
 
   const I18N = {
     hu: {
@@ -1230,16 +1230,26 @@
 
       if (subs.has_battery) {
         const soc = st.soc !== null && st.soc !== undefined ? Math.max(0, Math.min(100, Number(st.soc))) : null;
-        const barColor = soc === null ? "#757575" : soc >= 50 ? "#2e7d32" : soc >= 25 ? "#f9a825" : "#c62828";
+        const battChg = Boolean(st.battery_charging || st.battery_state === "charging");
+        const battDis = Boolean(!battChg && (st.battery_state === "discharging" || st.battery_heating_active));
+        const battW = (st.battery_power_watts !== null && st.battery_power_watts !== undefined)
+          ? Math.round(Number(st.battery_power_watts))
+          : null;
+        const barColor = battChg ? "#22c55e" : (soc === null ? "#757575" : soc >= 50 ? "#2e7d32" : soc >= 25 ? "#f9a825" : "#c62828");
+        const pwrBadge = (battChg && battW != null && battW > 0)
+          ? `<div style="font-size:11px;font-weight:700;color:#22c55e;margin-top:2px">⚡ +${Math.abs(battW)} W</div>`
+          : (battDis && battW != null && Math.abs(battW) >= 50)
+            ? `<div style="font-size:11px;font-weight:700;color:#0288d1;margin-top:2px">🔋 −${Math.abs(battW)} W</div>`
+            : "";
         tiles.push({
-          icon: "🔋",
+          icon: battChg ? "⚡" : "🔋",
           label: this._t("battery"),
           value: soc !== null ? `${soc.toFixed(0)}%` : "—",
-          subHtml: soc !== null
+          subHtml: (soc !== null
             ? `<div class="soc-bar"><div class="soc-fill" style="width:${soc}%;background:${barColor}"></div></div>`
-            : "",
-          active: Boolean(st.battery_heating_active),
-          accent: "#2e7d32",
+            : "") + pwrBadge,
+          active: Boolean(st.battery_heating_active || battChg),
+          accent: battChg ? "#22c55e" : "#2e7d32",
         });
       }
 

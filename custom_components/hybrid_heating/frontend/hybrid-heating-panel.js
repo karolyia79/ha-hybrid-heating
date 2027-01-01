@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.3) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.4) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.3";
+    return this._data?.version || this._panel?.config?.version || "2.4.4";
   }
 
   _hasActiveInputFocus() {
@@ -1615,7 +1615,7 @@ class HybridHeatingPanel extends HTMLElement {
       const singleSysKeys = [
         "buffer_temp_sensor", "flow_temp_sensor", "return_temp_sensor", "indoor_temp_sensor", "indoor_humidity_sensor",
         "outdoor_temp_sensor", "pump_switch", "pv_power_sensor", "load_power_sensor",
-        "battery_soc_sensor", "presence_entity", "solar_thermal_flow_sensor", "solar_thermal_return_sensor",
+        "battery_soc_sensor", "battery_power_sensor", "presence_entity", "solar_thermal_flow_sensor", "solar_thermal_return_sensor",
         "solar_thermal_pump_switch", "solar_thermal_buffer_sensor", "a2w_climate", "a2w_switch",
         "a2w_flow_sensor", "a2w_return_sensor", "a2w_power_sensor", "a2w_buffer_sensor",
         "gas_boiler_climate", "gas_boiler_switch", "gas_flow_sensor", "gas_return_sensor", "gas_buffer_sensor",
@@ -1717,6 +1717,7 @@ class HybridHeatingPanel extends HTMLElement {
         ["pv_power_sensor", "available_power_sensors"],
         ["load_power_sensor", "available_power_sensors"],
         ["battery_soc_sensor", "available_battery_sensors"],
+        ["battery_power_sensor", "available_power_sensors"],
         ["presence_entity", "available_presence_entities"],
         ["solar_thermal_flow_sensor", "available_temp_sensors"],
         ["solar_thermal_return_sensor", "available_temp_sensors"],
@@ -2404,7 +2405,8 @@ class HybridHeatingPanel extends HTMLElement {
     const rightCount = Math.max(1, roomNodes.length);
     const leftCount = Math.max(1, leftNodes.length);
     const midMinH = (hasPv || hasBatt || hasAcs || hasDirectElectric ? 115 : 0) + (hasHydronic ? 125 : 0) + (showManifold ? 105 : 0) + 50;
-    const svgH = Math.max(410, midMinH, Math.max(leftCount * 130, rightCount * 116) + 56);
+    const roomSlotBase = rightCount >= 6 ? 94 : (rightCount === 5 ? 104 : 116);
+    const svgH = Math.max(410, midMinH, Math.max(leftCount * 130, rightCount * roomSlotBase) + 38);
     const svgW = 1080;
 
     const f1 = (v) => (v != null && Number.isFinite(Number(v))) ? Number(v).toFixed(1) : "—";
@@ -2439,10 +2441,10 @@ class HybridHeatingPanel extends HTMLElement {
 
     const roomX = 738;
     const roomW = 322;
-    const roomStep = (svgH - 36) / rightCount;
+    const roomStep = (svgH - 28) / rightCount;
     const roomPos = roomNodes.map((rm, idx) => {
-      const h = Math.min(104, Math.max(88, roomStep - 10));
-      const y = 18 + idx * roomStep + (roomStep - h) / 2;
+      const h = Math.min(102, Math.max(78, roomStep - 8));
+      const y = 14 + idx * roomStep + (roomStep - h) / 2;
       return { rm, x: roomX, y, w: roomW, h, cy: y + h / 2 };
     });
 
@@ -2475,9 +2477,15 @@ class HybridHeatingPanel extends HTMLElement {
     const pvActive = Number(s.pv_watts || 0) >= 100;
     const elecSrc = s.electric_power_source?.active ? s.electric_power_source.source : null;
     const elecBackup = s.electric_power_source?.backup || null;
+    const battCharging = Boolean(hasBatt && (s.battery_charging || s.battery_state === "charging"));
+    const battW = (s.battery_power_watts !== null && s.battery_power_watts !== undefined)
+      ? Math.round(Number(s.battery_power_watts))
+      : null;
+    const battEst = Boolean(s.battery_power_estimated);
     const battSupplying = Boolean(
-      hasBatt && (
+      hasBatt && !battCharging && (
         s.battery_heating_active
+        || s.battery_state === "discharging"
         || elecSrc === "electric_battery"
         || (elecSrc === "electric_pv_partial" && elecBackup === "battery")
       )
@@ -2691,16 +2699,29 @@ class HybridHeatingPanel extends HTMLElement {
         ? "#facc15"
         : (elecSrc === "electric_pv_partial"
             ? "#a3e635"
-            : (battSupplying ? "#38bdf8" : (battLocked ? "#f59e0b" : "#334155")));
-      const battStateTxt = battSupplying
-        ? this.t("scada.state_running")
-        : (battLocked ? this.t("scada.state_locked") : this.t("scada.state_ready"));
+            : (battCharging ? "#22c55e" : (battSupplying ? "#38bdf8" : (battLocked ? "#f59e0b" : "#334155"))));
+      const battStateTxt = battCharging
+        ? this.t("scada.state_charging")
+        : (battSupplying
+            ? this.t("scada.state_discharging")
+            : (battLocked ? this.t("scada.state_locked") : this.t("scada.state_ready")));
+      const battStroke = battCharging ? "#22c55e" : (battLocked && !battSupplying ? "#f59e0b" : "#38bdf8");
+      const battTextCol = battCharging ? "#4ade80" : (battLocked && !battSupplying ? "#fbbf24" : "#38bdf8");
+      const battPwrLabel = (battCharging && battW != null && battW > 0)
+        ? ` ⚡+${Math.abs(battW)}W`
+        : (battSupplying && battW != null && Math.abs(battW) >= 50)
+          ? ` −${Math.abs(battW)}W`
+          : "";
+      const battPwrTt = (battW != null && Math.abs(battW) >= 50)
+        ? `${battW > 0 ? "+" : "−"}${Math.abs(battW)} W (${battStateTxt}${battEst ? ` · ${this.t("scada.estimated_short")}` : ""})`
+        : battStateTxt;
       const tt = ttAttr(`${this.t("scada.node_pv")} & ${this.t("scada.node_battery")}`, [
         ["PV", `${Math.round(s.pv_watts || 0)} W`],
         [this.t("scada.tt_load"), `${Math.round(s.load_watts || 0)} W`],
         [this.t("scada.tt_pv_cov"), `${s.pv_coverage_pct ?? 0}%`],
         ["PV előrejelzés", smart.pv_forecast_watts != null ? `${Math.round(smart.pv_forecast_watts)} W` : "—"],
         hasBatt ? ["Akku SOC", `${soc.toFixed(0)}% (${battStateTxt})`] : null,
+        hasBatt ? [this.t("scada.tt_batt_power"), battPwrTt] : null,
         hasBatt ? [this.t("scada.tt_soc_band"), `${s.soc_stop_percent ?? 21}% → ${s.soc_start_percent ?? 35}%`] : null,
       ]);
       nodes.push(`
@@ -2724,11 +2745,17 @@ class HybridHeatingPanel extends HTMLElement {
           <text x="${p.x + 88}" y="${p.y + 46}" fill="#f8fafc" font-size="18" font-weight="800">${Math.round(s.pv_watts || 0)} W</text>
           ${hasBatt ? `
             <!-- 48V LFP Battery Module -->
-            <rect x="${p.x + 16}" y="${p.y + 62}" width="58" height="26" rx="4" fill="#1e293b" stroke="${battLocked ? "#f59e0b" : "#38bdf8"}" stroke-width="1.7"/>
-            <rect x="${p.x + 74}" y="${p.y + 69}" width="4.5" height="12" rx="1.5" fill="${battLocked ? "#f59e0b" : "#38bdf8"}"/>
-            ${[0, 1, 2, 3, 4].map((k) => `<rect x="${p.x + 20 + k * 10.5}" y="${p.y + 66}" width="8" height="18" rx="1.5" fill="${k < segs ? (battLocked ? "#f59e0b" : "#38bdf8") : "#0f172a"}"/>`).join("")}
-            <text x="${p.x + 88}" y="${p.y + 73}" fill="#94a3b8" font-size="10.5" font-weight="600">${esc(this.t("scada.node_battery"))}</text>
-            <text x="${p.x + 88}" y="${p.y + 91}" fill="${battLocked ? "#fbbf24" : "#38bdf8"}" font-size="15.5" font-weight="800">${soc.toFixed(0)}% ${battLocked ? "🔒" : ""}</text>
+            <rect x="${p.x + 16}" y="${p.y + 62}" width="58" height="26" rx="4" fill="#1e293b" stroke="${battStroke}" stroke-width="1.7"/>
+            <rect x="${p.x + 74}" y="${p.y + 69}" width="4.5" height="12" rx="1.5" fill="${battStroke}"/>
+            ${[0, 1, 2, 3, 4].map((k) => {
+              const filled = k < segs;
+              const isNextChg = battCharging && k === Math.min(4, segs);
+              const fillC = filled ? battStroke : (isNextChg ? "#4ade80" : "#0f172a");
+              const cls = (battCharging && (filled || isNextChg)) ? ' class="scada-pulse"' : "";
+              return `<rect x="${p.x + 20 + k * 10.5}" y="${p.y + 66}" width="8" height="18" rx="1.5" fill="${fillC}"${cls}/>`;
+            }).join("")}
+            <text x="${p.x + 88}" y="${p.y + 73}" fill="${battCharging ? "#86efac" : "#94a3b8"}" font-size="10.5" font-weight="600">${esc(this.t("scada.node_battery"))}${battCharging ? ` · ${esc(this.t("scada.state_charging"))}` : ""}</text>
+            <text x="${p.x + 88}" y="${p.y + 91}" fill="${battTextCol}" font-size="${battPwrLabel ? "13.5" : "15.5"}" font-weight="800">${soc.toFixed(0)}%${battPwrLabel}${battLocked ? " 🔒" : ""}</text>
           ` : `
             <text x="${p.x + 88}" y="${p.y + 76}" fill="#94a3b8" font-size="11.5">${esc(this.t("scada.tt_pv_cov"))}: <tspan fill="#f8fafc" font-weight="700">${s.pv_coverage_pct ?? 0}%</tspan></text>
           `}
@@ -3233,6 +3260,7 @@ class HybridHeatingPanel extends HTMLElement {
         ${boolF("buffer_priority_over_battery", true)}
         ${boolF("pv_allow_partial_staging", true)}
         ${boolF("pv_wait_battery_recharge", true)}
+        ${c.battery_power_sensor ? boolF("battery_power_invert_sign", false) : ""}
         ${boolF("solar_pause_min_outdoor_enabled", true)}`;
     } else {
       title = `🔥 ${this.t("settings_v2.cat_sources")}`;
@@ -3303,7 +3331,7 @@ class HybridHeatingPanel extends HTMLElement {
         <div class="scada-hdr">
           <div>
             <strong style="font-size:15px">${esc(this.t("scada.title"))}</strong>
-            <div style="font-size:12px;opacity:.75;margin-top:2px">${esc(modeLabel)} — ${esc(reasonLabel)}</div>
+            <div style="font-size:12px;opacity:.75;margin-top:2px">${esc(modeLabel)} — ${esc(reasonLabel)}${s.battery_charging ? ` · <span style="color:#4ade80;font-weight:700">⚡ ${esc(this.t("scada.batt_charging_badge", { w: Math.abs(Math.round(s.battery_power_watts || 0)) }))}</span>` : ""}</div>
           </div>
           <div class="row" style="gap:6px;align-items:center">
             <span class="badge badge-muted" style="font-size:11.5px">🌡 ${s.outdoor_temp != null ? `${this._f1(s.outdoor_temp)}°C` : "—"} / 🏠 ${s.indoor_temp != null ? `${this._f1(s.indoor_temp)}°C` : "—"}</span>
@@ -4943,6 +4971,7 @@ class HybridHeatingPanel extends HTMLElement {
           hasPv ? fSel("pv_power_sensor", this._renderSelectOptionList(powerSensors, c.pv_power_sensor, this.t("none"))) : null,
           hasPv ? fSel("load_power_sensor", this._renderSelectOptionList(powerSensors, c.load_power_sensor, this.t("none"))) : null,
           hasBattery ? fSel("battery_soc_sensor", this._renderSelectOptionList(batterySensors, c.battery_soc_sensor, this.t("none"))) : null,
+          hasBattery ? fSel("battery_power_sensor", this._renderSelectOptionList(powerSensors, c.battery_power_sensor, this.t("none"))) : null,
           hasSolarThermal ? fSel("solar_thermal_coupling", couplingOpts("solar_thermal_coupling", "main_buffer"), false, true) : null,
           hasSolarThermal ? fSel("solar_thermal_flow_sensor", this._renderSelectOptionList(tempSensors, c.solar_thermal_flow_sensor, this.t("none"))) : null,
           hasSolarThermal ? fSel("solar_thermal_return_sensor", this._renderSelectOptionList(tempSensors, c.solar_thermal_return_sensor, this.t("none"))) : null,
@@ -5048,6 +5077,7 @@ class HybridHeatingPanel extends HTMLElement {
           hasPv ? fNum("ac_unit_watts", 700, 200, 3500, 50) : null,
           hasBattery ? fNum("soc_start_percent", 35, 20, 98, 1) : null,
           hasBattery ? fNum("soc_stop_percent", 30, 10, 90, 1) : null,
+          hasBattery && c.battery_power_sensor ? fBool("battery_power_invert_sign", false) : null,
           fBool("solar_pauses_fancoil", true),
           hasBuffer && hasBattery ? fBool("buffer_priority_over_battery", true) : null,
           hasPv && hasAcs ? fBool("pv_allow_partial_staging", true) : null,
