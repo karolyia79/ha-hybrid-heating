@@ -569,7 +569,7 @@
       "schedule_template": {
         "name": "Aktív fűtési órarend",
         "state": {
-          "__normal_schedule__": "Normál órarend"
+          "normal_schedule": "Normál órarend"
         }
       }
     },

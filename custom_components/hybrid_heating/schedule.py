@@ -10,7 +10,7 @@ from homeassistant.helpers.storage import Store
 from .const import DIRECT_ELECTRIC_EMITTER_TYPES, DOMAIN, EMITTER_TYPES, FROST_BEHAVIOR_OPTIONS, GAS_CONVECTOR_EMITTER_TYPE, STORAGE_VERSION
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-NORMAL_SCHEDULE_OPTION = "__normal_schedule__"
+NORMAL_SCHEDULE_OPTION = "normal_schedule"
 
 HUNGARIAN_FIXED_HOLIDAYS = [
     {"id": "hu_01_01", "name_hu": "Újév", "name_en": "New Year's Day", "month": 1, "day": 1, "end_month": 1, "end_day": 1},
@@ -415,7 +415,7 @@ class ScheduleManager:
         return selected[1]["name"] if selected else None
 
     async def async_select_template_option(self, option: str) -> None:
-        if option == NORMAL_SCHEDULE_OPTION:
+        if option in (NORMAL_SCHEDULE_OPTION, "__normal_schedule__"):
             self.selected_template_id = None
         else:
             template_id = next(

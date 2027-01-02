@@ -569,7 +569,7 @@
       "schedule_template": {
         "name": "Active Heating Schedule",
         "state": {
-          "__normal_schedule__": "Normal schedule"
+          "normal_schedule": "Normal schedule"
         }
       }
     },

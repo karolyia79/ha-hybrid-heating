@@ -916,8 +916,8 @@
             boost_cool_delta_temp: res.config?.boost_cool_delta_temp ?? 1.0,
             override_min_temp: res.config?.manual_override_min_temp ?? 16.0,
             override_max_temp: res.config?.manual_override_max_temp ?? 30.0,
-            schedule_templates: ["__normal_schedule__", ...tplNames],
-            selected_schedule_template: res.status?.selected_template || "__normal_schedule__",
+            schedule_templates: ["normal_schedule", ...tplNames],
+            selected_schedule_template: res.status?.selected_template || "normal_schedule",
             active_season: res.status?.season_profile || res.schedule?.active_season || "winter",
             status: res.status || {},
           };
@@ -1131,9 +1131,9 @@
       };
       const scheduleTemplates = Array.isArray(this._payload.schedule_templates) && this._payload.schedule_templates.length
         ? this._payload.schedule_templates
-        : ["__normal_schedule__"];
-      const selectedTemplateOpt = this._payload.selected_schedule_template || "__normal_schedule__";
-      const isCustomTemplate = selectedTemplateOpt !== "__normal_schedule__";
+        : ["normal_schedule"];
+      const selectedTemplateOpt = this._payload.selected_schedule_template || "normal_schedule";
+      const isCustomTemplate = selectedTemplateOpt !== "normal_schedule" && selectedTemplateOpt !== "__normal_schedule__";
       const activeSeason = this._payload.active_season || st.season_profile || "winter";
 
       const cardMode = CARD_MODES.includes(cfg.card_mode) ? cfg.card_mode : "pro";
@@ -1851,7 +1851,7 @@
                 <select class="sched-select" id="sel-schedule-template">
                   ${scheduleTemplates.map((opt) => `
                     <option value="${esc(opt)}" ${opt === selectedTemplateOpt ? "selected" : ""}>
-                      ${esc(opt === "__normal_schedule__" ? this._t("normal_schedule") : opt)}
+                      ${esc((opt === "normal_schedule" || opt === "__normal_schedule__") ? this._t("normal_schedule") : opt)}
                     </option>
                   `).join("")}
                 </select>
