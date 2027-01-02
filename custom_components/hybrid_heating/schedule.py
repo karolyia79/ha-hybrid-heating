@@ -624,6 +624,14 @@ class ScheduleManager:
                     norm_pw = norm_stages[-1] if norm_stages else 1500
                 stage_ent = str(existing.get("power_stage_entity") or "").strip()
                 pwr_sensor = str(existing.get("power_sensor") or "").strip()
+            elif dev_type == "ac":
+                try:
+                    raw_pw = existing.get("power_watts", 0)
+                    norm_pw = max(0, min(15000, int(round(float(raw_pw or 0)))))
+                except (TypeError, ValueError):
+                    norm_pw = 0
+                stage_ent = ""
+                pwr_sensor = str(existing.get("power_sensor") or "").strip()
             else:
                 norm_pw = 0
                 stage_ent = ""

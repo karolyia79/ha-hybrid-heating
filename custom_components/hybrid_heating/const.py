@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.5"
+VERSION = "2.4.6"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -64,6 +64,12 @@ CONF_LOAD_POWER = "load_power_sensor"
 CONF_BATTERY_SOC = "battery_soc_sensor"
 CONF_BATTERY_POWER = "battery_power_sensor"
 CONF_BATTERY_POWER_INVERT = "battery_power_invert_sign"
+CONF_DC_INVERTER_BETA_ENABLED = "dc_inverter_beta_enabled"
+CONF_DC_INVERTER_COMPRESSOR_TYPE = "dc_inverter_compressor_type"
+CONF_DC_INVERTER_SHOW_POWER_FLOW = "dc_inverter_show_power_flow"
+CONF_DC_INVERTER_SHOW_WATTS = "dc_inverter_show_watts"
+CONF_DC_INVERTER_SHOW_PCT = "dc_inverter_show_pct"
+DC_INVERTER_COMPRESSOR_TYPES = ("ac", "ac_inverter", "dc_inverter")
 CONF_PRESENCE_ENTITY = "presence_entity"
 
 # Solar Thermal entities & params
@@ -240,6 +246,11 @@ DEFAULT_AC_STAGGER_SEC = 7
 DEFAULT_SOC_START = 35.0
 DEFAULT_SOC_STOP = 30.0
 DEFAULT_BATTERY_POWER_INVERT = False
+DEFAULT_DC_INVERTER_BETA_ENABLED = False
+DEFAULT_DC_INVERTER_COMPRESSOR_TYPE = "dc_inverter"
+DEFAULT_DC_INVERTER_SHOW_POWER_FLOW = False
+DEFAULT_DC_INVERTER_SHOW_WATTS = True
+DEFAULT_DC_INVERTER_SHOW_PCT = True
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
 DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
 DEFAULT_PV_ALLOW_PARTIAL_STAGING = True
@@ -582,6 +593,21 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.4.6",
+            "title_hu": "Opcionális BÉTA DC-inverter modulációbecslő (medián alapvonal + ΔW/ΔT/SCOP + tüskevédelem) a Működés és entitások fülön",
+            "title_en": "Optional BETA DC-Inverter Modulation Estimator (Median Baseline + ΔW/ΔT/SCOP + Spike Guard) on Operations & Entities Tab",
+            "changes_hu": [
+                "Kísérleti (BÉTA, alapból KI) DC-inverter modulációbecslő a Működés és entitások fülön: a külön fogyasztásmérő nélküli split klímáknál a ház-összterhelésből (load_power_sensor) levonja az ismert elektromos fűtéseket (SCOP 1, A2W, dedikált mérős klímák), gördülő medián alapvonallal kiszűri az állandó háttérterhelést (pl. 3D nyomtatók) és a tüskéket, külső hőmérséklet-alapú SCOP-pal és ΔT-súlyozással osztja el a többklímás terhelést, elkülöníti a ~10–30 W-os készenlétet a valódi kompresszor-üzemtől, és HA-újraindítás után is megőrzi a tanult adatokat.",
+                "Külön kapcsolható vizuális rétegek és kattintható BÉTA fejléc-jelvény: aktív BÉTA mellett a verziószám mellett megjelenik a „🧪 BÉTA aktív” jelvény; külön ki-/bekapcsolható a SCADA power-flow + klíma-ikon befolyásolása, a kalkulált ~W és a szobakártyás ~% kijelzése (SCADA-n és Lovelace kártyán egyaránt), élő eszközönkénti diagnosztikai táblával és 1 kattintásos nullázással.",
+                "Dokumentációk frissítve: README.md, docs/DOCUMENTATION_HU.md és docs/DOCUMENTATION_EN.md teljes leírással kibővítve v2.4.6-ra."
+            ],
+            "changes_en": [
+                "Experimental (BETA, OFF by default) DC-inverter modulation estimator on the Operations & Entities tab: for split ACs without a dedicated power sensor, subtracts known electric heating loads (SCOP 1, A2W, metered ACs) from load_power_sensor, uses a rolling-median baseline to absorb steady background loads (e.g. 3D printers) and reject spikes, allocates multi-AC load via ΔT weighting and outdoor-temperature SCOP, separates ~10–30 W standby from active compressor heating, and persists learned data across HA restarts.",
+                "Granular display toggles & clickable BETA header badge: shows a localized '🧪 BETA active' badge next to the version when enabled; independently toggle SCADA power-flow/icon gating, calculated ~W, and room-card ~% readouts (on both SCADA and Lovelace Card), complete with a live per-AC diagnostics table and 1-click reset.",
+                "Documentation updated: README.md, docs/DOCUMENTATION_HU.md, and docs/DOCUMENTATION_EN.md fully documented for v2.4.6."
+            ]
+        },
         {
             "version": "2.4.5",
             "title_hu": "Telefon-stílusú, arányos akkumulátor töltés-animáció a SCADA-n és a Lovelace kártyán",

@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.5) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.4.6) */
 
 (() => {
-  const CARD_VERSION = "2.4.5";
+  const CARD_VERSION = "2.4.6";
 
   const I18N = {
     hu: {
@@ -1944,6 +1944,22 @@
                   : rm.active_cooling
                   ? `<span class="src-chip cool">❄ ${esc(srcNames || this._t("cooling"))}</span>`
                   : `<span class="src-chip">${esc(this._t("standby"))}</span>`;
+                const betaSt = st.dc_inverter_beta || {};
+                const betaDevsCard = betaSt.devices || {};
+                const rmBetaChip = (() => {
+                  if (!betaSt.enabled || (!betaSt.show_pct && !betaSt.show_watts)) return "";
+                  const bl = (rm.devices || []).map((id) => betaDevsCard[id]).filter((b) => b && b.state !== "off");
+                  if (!bl.length) return "";
+                  const b = bl.find((x) => x.active_estimated) || bl[0];
+                  if (b.state === "calibrating") return "";
+                  const parts = [];
+                  if (betaSt.show_pct) parts.push(`~${b.active_estimated ? (b.modulation_pct ?? 0) : 0}%`);
+                  if (betaSt.show_watts && (b.active_estimated ? b.estimated_watts != null : b.raw_estimated_watts > 0)) {
+                    parts.push(`~${Math.round(b.active_estimated ? b.estimated_watts : b.raw_estimated_watts)}W`);
+                  }
+                  if (!parts.length) return "";
+                  return `<span class="src-chip" style="border:1px solid rgba(168,85,247,0.45);color:#c084fc">🧪 ${esc(parts.join(" · "))}</span>`;
+                })();
                 return `
                   <div class="room-tile ${stateCls}">
                     <div class="room-top">
@@ -1955,6 +1971,7 @@
                     </div>
                     <div class="room-meta">
                       ${srcChip}
+                      ${rmBetaChip}
                       ${rm.mirror_mode === "follow_active" && (rm.hybrid_mirror_thermostats || []).length ? `<span class="src-chip hybrid">⇄ ${esc(this._t("hybrid_short"))}</span>` : ""}
                       <button type="button" class="room-boost-btn ${rm.room_boost_active ? `on ${(rm.boost_delta ?? 0) < 0 || isCoolingBoost ? "cool" : ""}` : ""}" data-room-boost="${esc(rm.id)}" data-room-boost-on="${rm.room_boost_active ? "1" : "0"}">
                         🚀 ${rm.room_boost_active
