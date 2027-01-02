@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.4.6"
+VERSION = "2.5.0"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -69,6 +69,18 @@ CONF_DC_INVERTER_COMPRESSOR_TYPE = "dc_inverter_compressor_type"
 CONF_DC_INVERTER_SHOW_POWER_FLOW = "dc_inverter_show_power_flow"
 CONF_DC_INVERTER_SHOW_WATTS = "dc_inverter_show_watts"
 CONF_DC_INVERTER_SHOW_PCT = "dc_inverter_show_pct"
+CONF_DC_INVERTER_MANUAL_BASELINE_W = "dc_inverter_manual_baseline_w"
+CONF_DC_INVERTER_ROLLING_WINDOW_H = "dc_inverter_rolling_window_hours"
+CONF_DC_INVERTER_SAMPLING_MODE = "dc_inverter_sampling_mode"
+CONF_DC_INVERTER_OPT_DYNAMIC_PV = "dc_inverter_opt_dynamic_pv"
+CONF_DC_INVERTER_OPT_PROACTIVE_OFFSET = "dc_inverter_opt_proactive_offset"
+CONF_DC_INVERTER_OPT_SATURATION_BIVALENT = "dc_inverter_opt_saturation_bivalent"
+CONF_DC_INVERTER_OPT_COP_ZONE = "dc_inverter_opt_cop_zone"
+CONF_DC_INVERTER_OPT_DEFROST_GUARD = "dc_inverter_opt_defrost_guard"
+CONF_DC_INVERTER_OPT_BATTERY_ANALYTICS = "dc_inverter_opt_battery_analytics"
+CONF_BATTERY_CAPACITY_KWH = "battery_capacity_kwh"
+DC_INVERTER_ROLLING_WINDOWS = (24, 72, 168)
+DC_INVERTER_SAMPLING_MODES = ("event", "state_only", "hourly_only")
 DC_INVERTER_COMPRESSOR_TYPES = ("ac", "ac_inverter", "dc_inverter")
 CONF_PRESENCE_ENTITY = "presence_entity"
 
@@ -251,6 +263,16 @@ DEFAULT_DC_INVERTER_COMPRESSOR_TYPE = "dc_inverter"
 DEFAULT_DC_INVERTER_SHOW_POWER_FLOW = False
 DEFAULT_DC_INVERTER_SHOW_WATTS = True
 DEFAULT_DC_INVERTER_SHOW_PCT = True
+DEFAULT_DC_INVERTER_MANUAL_BASELINE_W = 0.0
+DEFAULT_DC_INVERTER_ROLLING_WINDOW_H = 72
+DEFAULT_DC_INVERTER_SAMPLING_MODE = "event"
+DEFAULT_DC_INVERTER_OPT_DYNAMIC_PV = False
+DEFAULT_DC_INVERTER_OPT_PROACTIVE_OFFSET = False
+DEFAULT_DC_INVERTER_OPT_SATURATION_BIVALENT = False
+DEFAULT_DC_INVERTER_OPT_COP_ZONE = False
+DEFAULT_DC_INVERTER_OPT_DEFROST_GUARD = False
+DEFAULT_DC_INVERTER_OPT_BATTERY_ANALYTICS = False
+DEFAULT_BATTERY_CAPACITY_KWH = 10.0
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
 DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
 DEFAULT_PV_ALLOW_PARTIAL_STAGING = True
@@ -593,6 +615,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.5.0",
+            "title_hu": "BÉTA Teljes Optimalizáló Csomag (6 modul), eseményalapú SQLite v2 adatbázis, Elemzés BÉTA grafikon & új BÉTA Dashboard kártya",
+            "title_en": "BETA Full Optimization Suite (6 Modules), Event-Driven SQLite v2 DB, Analytics BETA Chart & New BETA Dashboard Card",
+            "changes_hu": [
+                "Eseményalapú SQLite v2 (analytics.db) tárolás adatbázis-hízás ellen: új dc_beta_state (fix ~4 KB, újraindulás után 0 újrakalkulálás), dc_beta_events (csak állapot-, ±80 W / ±15%, ±0,5 °C, tálcafűtés- vagy leolvasztás-váltáskor ír, választható 24 / 72 / 168 órás gördülő ablakkal) és dc_beta_hourly óra-összesítő tábla.",
+                "6 külön ki-/bekapcsolható BÉTA optimalizáló modul (alapból mind KI): (1) Dinamikus PV-lépcsőzés & +1 °C termikus betárolás, (2) Proaktív dinamikus klíma-offset, (3) Telítődés-alapú valós bivalens váltás, (4) COP részterhelési zóna & rövid ciklus védelem, (5) Leolvasztás (defrost) & tálcafűtés felismerés + hibadetektor-védelem, (6) Valós akku-üzemidő becslés (battery_capacity_kwh) & szobánkénti kWh analitika.",
+                "Elemzés fül BÉTA KPI + grafikon + szobánkénti tábla (csak ha a BÉTA aktív), valamint új, csak aktív BÉTA esetén a HA kártyaválasztóban megjelenő custom:hybrid-heating-beta-card Dashboard kártya (élő BÉTA mód, tanult minták, 24 órás és totál megtakarított kWh).",
+                "Különálló BÉTA dokumentációk (docs/BETA_DC_INVERTER_HU.md & EN.md), míg a fő kézikönyvek tiszták maradnak."
+            ],
+            "changes_en": [
+                "Event-driven SQLite v2 (analytics.db) storage preventing DB bloat: new dc_beta_state (fixed ~4 KB, zero recalculation after HA restart), dc_beta_events (writes only on state, ±80 W / ±15%, ±0.5 °C, tray-heater, or defrost transitions with selectable 24 / 72 / 168h rolling pruning), and dc_beta_hourly rollup table.",
+                "6 independently toggleable BETA optimization modules (all OFF by default): (1) Dynamic PV staging & +1 °C thermal storage, (2) Proactive dynamic AC offset, (3) Saturation-based real bivalent switchover, (4) COP partial-load zone & short-cycle guard, (5) Defrost & tray-heater detection + watchdog guard, (6) Real battery autonomy forecast (battery_capacity_kwh) & per-room kWh analytics.",
+                "Analytics tab BETA KPI + SVG chart + per-AC table (shown when BETA is active) plus a brand-new custom:hybrid-heating-beta-card Dashboard card (auto-listed in the HA card picker only when BETA is enabled, displaying live mode, learned samples, 24h & all-time saved kWh).",
+                "Dedicated BETA manuals (docs/BETA_DC_INVERTER_HU.md & EN.md) keeping the main documentation clean."
+            ]
+        },
         {
             "version": "2.4.6",
             "title_hu": "Opcionális BÉTA DC-inverter modulációbecslő (medián alapvonal + ΔW/ΔT/SCOP + tüskevédelem) a Működés és entitások fülön",

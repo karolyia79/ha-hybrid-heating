@@ -224,10 +224,45 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._source_faults: dict[str, dict[str, Any]] = {}
         self._dc_beta_samples: dict[str, list[float]] = {}
         self._dc_beta_base_ring: list[float] = []
+        self._dc_beta_valley_ring: list[float] = []
+        self._dc_beta_recent_net: list[float] = []
         self._dc_beta_baseline_w: float | None = None
+        self._dc_beta_baseline_source: str = "none"
+        self._dc_beta_last_net_load: float | None = None
+        self._dc_beta_last_active_unmonitored: int = 0
         self._dc_beta_prev_on: dict[str, bool] = {}
         self._dc_beta_step_watch: dict[str, dict[str, Any]] = {}
         self._dc_beta_last_estimates: dict[str, dict[str, Any]] = {}
+        self._dc_beta_last_tick_ts: float | None = None
+        self._dc_beta_last_state: dict[str, str] = {}
+        self._dc_beta_last_target: dict[str, float | None] = {}
+        self._dc_beta_last_ev_w: dict[str, float] = {}
+        self._dc_beta_last_ev_pct: dict[str, float] = {}
+        self._dc_beta_pending_jump: dict[str, int] = {}
+        self._dc_beta_room_hist: dict[str, list[tuple[float, float]]] = {}
+        self._dc_beta_defrost_watch: dict[str, dict[str, Any]] = {}
+        self._dc_beta_sat_watch: dict[str, dict[str, Any]] = {}
+        self._dc_beta_standby_since: dict[str, float] = {}
+        self._dc_beta_heat_since: dict[str, float] = {}
+        self._dc_beta_starts_30m: dict[str, list[float]] = {}
+        self._dc_beta_proactive_ts: dict[str, float] = {}
+        self._dc_beta_pending_offset_adj: dict[str, int] = {}
+        self._dc_beta_pending_saved_kwh: dict[str, float] = {}
+        self._dc_beta_pending_pv_harvest_kwh: dict[str, float] = {}
+        self._dc_beta_totals: dict[str, Any] = {
+            "saved_24h_kwh": 0.0,
+            "pv_harvest_24h_kwh": 0.0,
+            "real_24h_kwh": 0.0,
+            "nominal_24h_kwh": 0.0,
+            "saved_total_kwh": 0.0,
+            "pv_harvest_total_kwh": 0.0,
+            "real_total_kwh": 0.0,
+            "nominal_total_kwh": 0.0,
+            "offset_total_cnt": 0,
+            "defrost_total_cnt": 0,
+            "tray_total_cnt": 0,
+            "events_count": 0,
+        }
         self._source_heat_watch: dict[str, dict[str, Any]] = {}
         self._solar_thermal_last_switch_ts: float = 0.0
         self._circuit_dew_guards: dict[str, bool] = {}
@@ -290,7 +325,17 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self._started_at_mono = time.monotonic()
         await self.schedule.async_load()
         await self.learner.async_load()
+        self.analytics.set_dc_beta_rolling_window_hours(
+            int(self.cfg.get(CONF_DC_INVERTER_ROLLING_WINDOW_H, DEFAULT_DC_INVERTER_ROLLING_WINDOW_H) or 72)
+        )
         await self.analytics.async_initialize()
+        db_beta = await self.analytics.async_load_dc_beta_state()
+        if isinstance(db_beta, dict):
+            self._hydrate_dc_beta_state(db_beta)
+        try:
+            self._dc_beta_totals = await self.analytics.async_get_dc_beta_totals()
+        except Exception:
+            pass
         saved = await self._state_store.async_load()
         if isinstance(saved, dict):
             self.automation_enabled = bool(saved.get("automation_enabled", True))
@@ -452,13 +497,27 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 ][-288:]
 
             raw_dc_beta = saved.get("dc_inverter_beta")
-            if isinstance(raw_dc_beta, dict):
+            if isinstance(raw_dc_beta, dict) and self._dc_beta_baseline_w is None and not self._dc_beta_samples:
                 try:
                     bw = raw_dc_beta.get("baseline_w")
                     if bw is not None:
                         self._dc_beta_baseline_w = max(0.0, float(bw))
+                    bsrc = raw_dc_beta.get("baseline_source")
+                    if isinstance(bsrc, str) and bsrc:
+                        self._dc_beta_baseline_source = bsrc
                 except (TypeError, ValueError):
                     pass
+                vring = raw_dc_beta.get("valley_ring")
+                if isinstance(vring, list):
+                    cleaned_v: list[float] = []
+                    for v in vring[-180:]:
+                        try:
+                            fv = float(v)
+                            if 0.0 <= fv <= 30000.0:
+                                cleaned_v.append(round(fv, 1))
+                        except (TypeError, ValueError):
+                            continue
+                    self._dc_beta_valley_ring = cleaned_v
                 ring = raw_dc_beta.get("base_ring")
                 if isinstance(ring, list):
                     cleaned_ring: list[float] = []
@@ -671,7 +730,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "timeline_24h": self._timeline_24h[-288:],
             "dc_inverter_beta": {
                 "baseline_w": round(self._dc_beta_baseline_w, 1) if self._dc_beta_baseline_w is not None else None,
+                "baseline_source": self._dc_beta_baseline_source,
                 "base_ring": [round(float(v), 1) for v in self._dc_beta_base_ring[-24:]],
+                "valley_ring": [round(float(v), 1) for v in self._dc_beta_valley_ring[-180:]],
                 "samples": {
                     str(eid): [round(float(v), 1) for v in arr[-48:]]
                     for eid, arr in self._dc_beta_samples.items()
@@ -1930,6 +1991,39 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             desired_room = desired_room_targets.get(ac)
             if room_temp is None or desired_room is None:
                 continue
+            beta_on = bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
+            opt_proactive = bool(beta_on and self.cfg.get(CONF_DC_INVERTER_OPT_PROACTIVE_OFFSET, DEFAULT_DC_INVERTER_OPT_PROACTIVE_OFFSET))
+            opt_defrost_g = bool(beta_on and self.cfg.get(CONF_DC_INVERTER_OPT_DEFROST_GUARD, DEFAULT_DC_INVERTER_OPT_DEFROST_GUARD))
+            b_est = self._dc_beta_last_estimates.get(ac) if beta_on else None
+            if opt_defrost_g and b_est and b_est.get("defrosting"):
+                continue
+
+            cur_dyn = self._dynamic_offsets.get(ac, 0.0)
+            diff = room_temp - desired_room
+
+            if opt_proactive and b_est and b_est.get("confidence") not in ("calibrating", "low"):
+                last_p = self._dc_beta_proactive_ts.get(ac, 0.0)
+                if (now - last_p) >= 180.0:
+                    b_state = b_est.get("state")
+                    b_pct = int(b_est.get("raw_modulation_pct") or 0)
+                    sb_since = self._dc_beta_standby_since.get(ac)
+                    sb_dur = (now - sb_since) if sb_since is not None else 0.0
+                    pro_dyn = cur_dyn
+                    if diff <= -0.4 and b_state == "standby" and sb_dur >= 180.0:
+                        pro_dyn = min(3.0, round((cur_dyn + 0.5) * 2) / 2)
+                    elif diff >= 0.4 and b_state == "heating" and b_pct >= 40:
+                        pro_dyn = max(-3.0, round((cur_dyn - 0.5) * 2) / 2)
+                        est_w = float(b_est.get("raw_estimated_watts") or 250.0)
+                        self._dc_beta_pending_saved_kwh[ac] = self._dc_beta_pending_saved_kwh.get(ac, 0.0) + (est_w * 0.25 / 1000.0) * 0.35
+                    if pro_dyn != cur_dyn:
+                        self._dc_beta_proactive_ts[ac] = now
+                        self._dynamic_calib_ts[ac] = now
+                        self._dynamic_offsets[ac] = pro_dyn
+                        self._last_applied_key.pop(ac, None)
+                        self._dc_beta_pending_offset_adj[ac] = self._dc_beta_pending_offset_adj.get(ac, 0) + 1
+                        self._log_decision("dynamic_calib_adjusted", {"entity": ac, "offset": pro_dyn, "proactive_beta": True})
+                        continue
+
             last_t = self._dynamic_calib_ts.get(ac)
             if last_t is None:
                 self._dynamic_calib_ts[ac] = now
@@ -1937,8 +2031,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             if (now - last_t) < interval_sec:
                 continue
             self._dynamic_calib_ts[ac] = now
-            cur_dyn = self._dynamic_offsets.get(ac, 0.0)
-            diff = room_temp - desired_room
             new_dyn = cur_dyn
             if diff > 0.6:
                 new_dyn = max(-3.0, round((cur_dyn - 0.5) * 2) / 2)
@@ -3321,11 +3413,24 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         # starting new ACs or stepping down to partial staging requires full coverage_pct (e.g. 100%).
         ratio_hold = max(0.35, (coverage_pct - 3.0) / 100.0)
 
+        use_beta_pv = bool(
+            self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+            and self.cfg.get(CONF_DC_INVERTER_OPT_DYNAMIC_PV, DEFAULT_DC_INVERTER_OPT_DYNAMIC_PV)
+        )
+        learned_step_w = ac_unit_watts
+        if use_beta_pv:
+            cand_ws = [
+                self._median_float(self._dc_beta_samples[ac])
+                for ac in ordered_candidate_acs
+                if ac in self._dc_beta_samples and len(self._dc_beta_samples[ac]) >= 2
+            ]
+            if cand_ws:
+                learned_step_w = max(220.0, min(ac_unit_watts * 1.15, sum(cand_ws) / len(cand_ws)))
+
         supported = 0
         for count in range(1, len(ordered_candidate_acs) + 1):
             if count > running_cnt:
-                # Real current load already includes running_cnt ACs; add nominal watts for each additional AC
-                expected_load = load_watts + ((count - running_cnt) * ac_unit_watts)
+                expected_load = load_watts + ((count - running_cnt) * learned_step_w)
                 req = ratio_req
             elif count == running_cnt:
                 # Exact real-time measured load for the currently running ACs
@@ -3509,21 +3614,110 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self.reset_applied_keys()
         self._log_decision("source_faults_cleared", {"source": source or "all"})
 
+    def _hydrate_dc_beta_state(self, data: dict[str, Any]) -> None:
+        """Restores learned BETA baseline, rings & per-AC samples from analytics.db (0 recalculation on restart)."""
+        try:
+            bw = data.get("baseline_w")
+            if bw is not None:
+                self._dc_beta_baseline_w = max(0.0, float(bw))
+            bsrc = data.get("baseline_source")
+            if isinstance(bsrc, str) and bsrc:
+                self._dc_beta_baseline_source = bsrc
+        except (TypeError, ValueError):
+            pass
+        for field_name, attr_name, limit in (
+            ("base_ring", "_dc_beta_base_ring", 24),
+            ("valley_ring", "_dc_beta_valley_ring", 180),
+        ):
+            raw_r = data.get(field_name)
+            if isinstance(raw_r, list):
+                cleaned: list[float] = []
+                for v in raw_r[-limit:]:
+                    try:
+                        fv = float(v)
+                        if 0.0 <= fv <= 30000.0:
+                            cleaned.append(round(fv, 1))
+                    except (TypeError, ValueError):
+                        continue
+                setattr(self, attr_name, cleaned)
+        raw_smap = data.get("samples")
+        if isinstance(raw_smap, dict):
+            for eid, arr in raw_smap.items():
+                if isinstance(arr, list):
+                    cleaned_a: list[float] = []
+                    for v in arr[-48:]:
+                        try:
+                            fv = float(v)
+                            if 20.0 <= fv <= 10000.0:
+                                cleaned_a.append(round(fv, 1))
+                        except (TypeError, ValueError):
+                            continue
+                    if cleaned_a:
+                        self._dc_beta_samples[str(eid)] = cleaned_a
+
+    def _export_dc_beta_state_dict(self) -> dict[str, Any]:
+        return {
+            "baseline_w": round(self._dc_beta_baseline_w, 1) if self._dc_beta_baseline_w is not None else None,
+            "baseline_source": self._dc_beta_baseline_source,
+            "base_ring": [round(float(v), 1) for v in self._dc_beta_base_ring[-24:]],
+            "valley_ring": [round(float(v), 1) for v in self._dc_beta_valley_ring[-180:]],
+            "samples": {
+                str(eid): [round(float(v), 1) for v in arr[-48:]]
+                for eid, arr in self._dc_beta_samples.items()
+                if arr
+            },
+        }
+
     def reset_dc_inverter_beta(self) -> None:
-        """Clears learned DC-inverter BETA modulation samples, baseline ring, and step watchers."""
+        """Clears learned DC-inverter BETA modulation samples, baseline rings, and phase watchers."""
         self._dc_beta_samples.clear()
         self._dc_beta_base_ring.clear()
+        self._dc_beta_valley_ring.clear()
+        self._dc_beta_recent_net.clear()
         self._dc_beta_baseline_w = None
+        self._dc_beta_baseline_source = "none"
         self._dc_beta_prev_on.clear()
         self._dc_beta_step_watch.clear()
         self._dc_beta_last_estimates.clear()
+        self._dc_beta_last_state.clear()
+        self._dc_beta_last_target.clear()
+        self._dc_beta_last_ev_w.clear()
+        self._dc_beta_last_ev_pct.clear()
+        self._dc_beta_pending_jump.clear()
+        self._dc_beta_room_hist.clear()
+        self._dc_beta_defrost_watch.clear()
+        self._dc_beta_sat_watch.clear()
+        self._dc_beta_standby_since.clear()
+        self._dc_beta_heat_since.clear()
+        self._dc_beta_starts_30m.clear()
+        self._dc_beta_proactive_ts.clear()
+        self._dc_beta_pending_offset_adj.clear()
+        self._dc_beta_pending_saved_kwh.clear()
+        self._dc_beta_pending_pv_harvest_kwh.clear()
+        self._dc_beta_totals["events_count"] = 0
         self._log_decision("dc_inverter_beta_reset", {})
+
+    def capture_dc_inverter_beta_baseline(self) -> float | None:
+        """1-click anchor: locks current net house load (minus ~12 W standby per ON AC) as idle baseline."""
+        net_load = self._dc_beta_last_net_load
+        if net_load is None:
+            load_ent = self.cfg.get(CONF_LOAD_POWER)
+            raw_l = self._get_float(load_ent) if load_ent else None
+            if raw_l is None:
+                return None
+            net_load = max(0.0, float(raw_l))
+        standby_overhead = max(0, int(self._dc_beta_last_active_unmonitored)) * 12.0
+        captured = round(max(0.0, float(net_load) - standby_overhead), 1)
+        self._dc_beta_base_ring = [captured, captured, captured]
+        self._dc_beta_baseline_w = captured
+        self._dc_beta_baseline_source = "captured"
+        self.analytics.stage_dc_beta_state(self._export_dc_beta_state_dict())
+        self._log_decision("dc_inverter_beta_baseline_captured", {"baseline_w": captured})
+        return captured
 
     @staticmethod
     def _estimate_ac_scop(outdoor_temp: float | None, ctype: str) -> float:
-        """Returns a physical air-to-air heat pump SCOP estimate based on outdoor temperature and compressor type."""
         t_out = 4.0 if outdoor_temp is None else float(outdoor_temp)
-        # Piecewise linear physical SCOP curve for modern inverter split ACs
         if t_out >= 12.0:
             base = 4.5
         elif t_out >= 7.0:
@@ -3546,6 +3740,43 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         mid = n // 2
         return s[mid] if (n % 2 == 1) else (s[mid - 1] + s[mid]) / 2.0
 
+    @staticmethod
+    def _quantile_float(values: list[float], q: float) -> float:
+        s = sorted(values)
+        n = len(s)
+        if n == 0:
+            return 0.0
+        idx = max(0, min(n - 1, int(round((n - 1) * q))))
+        return s[idx]
+
+    def _compute_dc_beta_battery_autonomy(
+        self,
+        soc: float,
+        load_watts: float,
+        pv_watts: float,
+        battery_power_watts: float | None,
+    ) -> float | None:
+        if not self.subsystems.get(CONF_HAS_BATTERY):
+            return None
+        cap_kwh = max(1.0, float(self.cfg.get(CONF_BATTERY_CAPACITY_KWH, DEFAULT_BATTERY_CAPACITY_KWH) or 10.0))
+        soc_stop = float(self.cfg.get(CONF_SOC_STOP, DEFAULT_SOC_STOP))
+        usable_pct = max(0.0, float(soc) - soc_stop)
+        usable_kwh = cap_kwh * (usable_pct / 100.0)
+        if usable_kwh <= 0.01:
+            return 0.0
+        if battery_power_watts is not None and battery_power_watts < -40.0:
+            draw_w = abs(float(battery_power_watts))
+        else:
+            draw_w = max(0.0, float(load_watts) - max(0.0, float(pv_watts)))
+            if draw_w < 50.0:
+                est_ac_w = sum(
+                    float(b.get("raw_estimated_watts") or 0.0)
+                    for b in self._dc_beta_last_estimates.values()
+                    if b.get("active_estimated")
+                )
+                draw_w = max(100.0, float(self._dc_beta_baseline_w or 300.0) + est_ac_w)
+        return round(min(99.9, usable_kwh / (draw_w / 1000.0)), 1)
+
     def _eval_dc_inverter_beta(
         self,
         acs: list[str],
@@ -3557,14 +3788,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         slots: dict[str, dict[str, Any]],
         room_active_targets: dict[str, float],
     ) -> dict[str, dict[str, Any]]:
-        """Optional, diagnostic-only BETA modulation estimator for split ACs without dedicated power sensors.
-        - Subtracts known electric heat loads (SCOP 1, A2W power sensor, metered ACs) from house load.
-        - Tracks a spike-resistant rolling-median baseline ONLY when all unmonitored ACs are OFF (no baseline poisoning).
-        - Tracks OFF->ON (+20..180s) step transitions to learn real compressor power jumps.
-        - Allocates multi-AC load proportionally by room thermal demand (ΔT) and nominal power, never evenly across overheated rooms.
-        - Separates ~10–30 W DC-inverter standby from active heating, and guards against unrelated big-appliance spikes (oven/kettle).
-        - NEVER blocks or alters physical climate.* control commands.
-        """
+        """Full v2.5.0 BETA DC-inverter estimator + phase recognizer + event-driven analytics.db logger."""
         enabled = bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
         ctype = str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter")
         if ctype not in DC_INVERTER_COMPRESSOR_TYPES:
@@ -3572,16 +3796,31 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         show_pf = bool(self.cfg.get(CONF_DC_INVERTER_SHOW_POWER_FLOW, DEFAULT_DC_INVERTER_SHOW_POWER_FLOW))
         show_w = bool(self.cfg.get(CONF_DC_INVERTER_SHOW_WATTS, DEFAULT_DC_INVERTER_SHOW_WATTS))
         show_pct = bool(self.cfg.get(CONF_DC_INVERTER_SHOW_PCT, DEFAULT_DC_INVERTER_SHOW_PCT))
+        manual_bl = float(self.cfg.get(CONF_DC_INVERTER_MANUAL_BASELINE_W, DEFAULT_DC_INVERTER_MANUAL_BASELINE_W) or 0.0)
+        rolling_h = int(self.cfg.get(CONF_DC_INVERTER_ROLLING_WINDOW_H, DEFAULT_DC_INVERTER_ROLLING_WINDOW_H) or 72)
+        if rolling_h not in DC_INVERTER_ROLLING_WINDOWS:
+            rolling_h = 72
+        self.analytics.set_dc_beta_rolling_window_hours(rolling_h)
+        sampling_mode = str(self.cfg.get(CONF_DC_INVERTER_SAMPLING_MODE, DEFAULT_DC_INVERTER_SAMPLING_MODE) or "event")
+        if sampling_mode not in DC_INVERTER_SAMPLING_MODES:
+            sampling_mode = "event"
+
+        opt_cop = bool(self.cfg.get(CONF_DC_INVERTER_OPT_COP_ZONE, DEFAULT_DC_INVERTER_OPT_COP_ZONE))
+        opt_defrost = bool(self.cfg.get(CONF_DC_INVERTER_OPT_DEFROST_GUARD, DEFAULT_DC_INVERTER_OPT_DEFROST_GUARD))
 
         if not enabled:
+            self._dc_beta_last_tick_ts = None
             return {}
+
+        ts_now = time.time()
+        dt_sec = 30.0 if self._dc_beta_last_tick_ts is None else max(1.0, min(180.0, ts_now - self._dc_beta_last_tick_ts))
+        self._dc_beta_last_tick_ts = ts_now
 
         idle_floor = {"ac": 35.0, "ac_inverter": 40.0, "dc_inverter": 45.0}[ctype]
         min_active_w = {"ac": 240.0, "ac_inverter": 130.0, "dc_inverter": 95.0}[ctype]
         standby_weight = {"ac": 0.0, "ac_inverter": 0.05, "dc_inverter": 0.08}[ctype]
         scop_est = self._estimate_ac_scop(outdoor_temp, ctype)
 
-        # Partition ACs: dedicated power sensor vs unmonitored
         metered_ac_w = 0.0
         unmonitored_acs: list[str] = []
         active_unmonitored: list[str] = []
@@ -3603,48 +3842,34 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 active_unmonitored.append(ac)
 
         net_load = max(0.0, float(load_watts) - max(0.0, float(known_other_heat_w)) - metered_ac_w)
+        self._dc_beta_last_net_load = round(net_load, 1)
+        self._dc_beta_last_active_unmonitored = len(active_unmonitored)
 
-        # 1) Rolling-median baseline update ONLY when all unmonitored ACs are OFF (no poisoning!)
-        if not active_unmonitored and net_load >= 0.0:
-            if len(self._dc_beta_base_ring) >= 3:
-                cur_med = self._median_float(self._dc_beta_base_ring)
-                # Reject sudden transient kettle/oven spikes (>900 W above established baseline)
-                if net_load <= cur_med + 900.0:
-                    self._dc_beta_base_ring.append(round(net_load, 1))
-            else:
-                self._dc_beta_base_ring.append(round(net_load, 1))
-            if len(self._dc_beta_base_ring) > 24:
-                del self._dc_beta_base_ring[:-24]
-            self._dc_beta_baseline_w = round(self._median_float(self._dc_beta_base_ring), 1)
-
-        # 2) Track OFF -> ON (+20..180s) step windows to learn clean compressor ramp jumps
-        for ac in unmonitored_acs:
-            is_on, _, _ = ac_states[ac]
-            prev_on = self._dc_beta_prev_on.get(ac)
-            if prev_on is False and is_on:
-                self._dc_beta_step_watch[ac] = {
-                    "started_mono": now_mono,
-                    "pre_load": net_load,
-                    "captured": False,
-                }
-            elif not is_on:
-                self._dc_beta_step_watch.pop(ac, None)
-            self._dc_beta_prev_on[ac] = is_on
-
-        base_w = self._dc_beta_baseline_w
-        has_baseline = base_w is not None
-        total_delta = max(0.0, net_load - base_w) if has_baseline else 0.0
-
-        # 3) Gather per-AC thermal demand (ΔT) & weights for ΔT-weighted multi-AC allocation
         ac_meta: dict[str, dict[str, Any]] = {}
         total_weight = 0.0
         total_nominal_on = 0.0
+        all_on_satisfied = bool(active_unmonitored)
 
         for ac in unmonitored_acs:
             is_on, st, dcfg = ac_states[ac]
             room = self.schedule.get_room_for_device(ac)
             rid = room["id"] if room else None
+            room_name = room["name"] if room else (st.attributes.get("friendly_name") if st else ac)
             room_t = frost_info.get(ac, {}).get("temp")
+            if room_t is not None:
+                rh = self._dc_beta_room_hist.setdefault(ac, [])
+                rh.append((now_mono, float(room_t)))
+                while len(rh) > 2 and (now_mono - rh[0][0]) > 300.0:
+                    rh.pop(0)
+            room_trend = 0.0
+            rh_cur = self._dc_beta_room_hist.get(ac) or []
+            if len(rh_cur) >= 2:
+                # Compare latest sample against the oldest sample within the last 180s (if >= 60s apart)
+                ref_pts = [p for p in rh_cur if (rh_cur[-1][0] - p[0]) <= 180.0]
+                ref_p = ref_pts[0] if (len(ref_pts) >= 2 and (rh_cur[-1][0] - ref_pts[0][0]) >= 60.0) else rh_cur[0]
+                if (rh_cur[-1][0] - ref_p[0]) >= 60.0:
+                    room_trend = rh_cur[-1][1] - ref_p[1]
+
             target_t: float | None = None
             if rid and rid in room_active_targets:
                 target_t = float(room_active_targets[rid])
@@ -3658,9 +3883,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 except (TypeError, ValueError):
                     target_t = None
             delta_t = round(max(0.0, target_t - room_t), 2) if (target_t is not None and room_t is not None) else 0.0
+            hvac_act = str(st.attributes.get("hvac_action") or "").lower() if st is not None else ""
+            explicit_idle = (hvac_act == "idle")
             nominal_w = float(dcfg.get("power_watts") or self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS) or 700.0)
-            if is_on:
+            if is_on and not explicit_idle:
                 total_nominal_on += nominal_w
+                if delta_t > 0.15 or target_t is None or room_t is None:
+                    all_on_satisfied = False
                 if delta_t <= 0.05:
                     w = standby_weight * (nominal_w / 700.0)
                 else:
@@ -3670,30 +3899,106 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 w = 0.0
             ac_meta[ac] = {
                 "is_on": is_on,
+                "explicit_idle": explicit_idle,
+                "room_name": str(room_name or ac),
                 "room_t": room_t,
+                "room_trend": room_trend,
                 "target_t": target_t,
                 "delta_t": delta_t,
                 "nominal_w": nominal_w,
                 "weight": w,
             }
 
-        # Big unrelated appliance spike guard (e.g. 2500 W oven/kettle while ACs are running)
+        self._dc_beta_recent_net.append(round(net_load, 1))
+        if len(self._dc_beta_recent_net) > 4:
+            del self._dc_beta_recent_net[:-4]
+        standby_overhead = len(active_unmonitored) * 12.0
+        net_minus_standby = round(max(0.0, net_load - standby_overhead), 1)
+        self._dc_beta_valley_ring.append(net_minus_standby)
+        if len(self._dc_beta_valley_ring) > 180:
+            del self._dc_beta_valley_ring[:-180]
+
+        if manual_bl > 0.0:
+            base_w: float | None = round(manual_bl, 1)
+            eff_bl_source = "manual"
+        else:
+            if not active_unmonitored and net_load >= 0.0:
+                if len(self._dc_beta_base_ring) >= 3:
+                    cur_med = self._median_float(self._dc_beta_base_ring)
+                    if net_load <= cur_med + 900.0:
+                        self._dc_beta_base_ring.append(round(net_load, 1))
+                else:
+                    self._dc_beta_base_ring.append(round(net_load, 1))
+                if len(self._dc_beta_base_ring) > 24:
+                    del self._dc_beta_base_ring[:-24]
+                self._dc_beta_baseline_w = round(self._median_float(self._dc_beta_base_ring), 1)
+                self._dc_beta_baseline_source = "off_idle"
+            elif all_on_satisfied and len(self._dc_beta_recent_net) >= 3:
+                last3 = self._dc_beta_recent_net[-3:]
+                steady = (max(last3) - min(last3)) <= 65.0
+                cand = net_minus_standby
+                is_freezing_tray = (
+                    outdoor_temp is not None and outdoor_temp <= 3.0
+                    and self._dc_beta_baseline_w is not None
+                    and 55.0 <= (cand - self._dc_beta_baseline_w) <= 145.0
+                )
+                plausible_floor = (
+                    self._dc_beta_baseline_w is None
+                    or (cand <= self._dc_beta_baseline_w + 140.0 and not is_freezing_tray)
+                )
+                if steady and plausible_floor:
+                    self._dc_beta_base_ring.append(cand)
+                    if len(self._dc_beta_base_ring) > 24:
+                        del self._dc_beta_base_ring[:-24]
+                    self._dc_beta_baseline_w = round(self._median_float(self._dc_beta_base_ring), 1)
+                    if self._dc_beta_baseline_source not in ("off_idle", "captured"):
+                        self._dc_beta_baseline_source = "thermal_plateau"
+
+            if len(self._dc_beta_valley_ring) >= 8:
+                p10 = round(self._quantile_float(self._dc_beta_valley_ring, 0.10), 1)
+                if self._dc_beta_baseline_w is None:
+                    self._dc_beta_baseline_w = p10
+                    self._dc_beta_baseline_source = "valley_p10"
+                elif p10 < self._dc_beta_baseline_w - 60.0 and self._dc_beta_baseline_source != "captured":
+                    recent_p10 = round(self._quantile_float(self._dc_beta_valley_ring[-24:], 0.10), 1)
+                    if recent_p10 < self._dc_beta_baseline_w - 60.0:
+                        self._dc_beta_baseline_w = round(0.5 * self._dc_beta_baseline_w + 0.5 * recent_p10, 1)
+                        self._dc_beta_baseline_source = "valley_p10"
+
+            base_w = self._dc_beta_baseline_w
+            eff_bl_source = self._dc_beta_baseline_source
+
+        for ac in unmonitored_acs:
+            is_on, _, _ = ac_states[ac]
+            prev_on = self._dc_beta_prev_on.get(ac)
+            if prev_on is False and is_on:
+                self._dc_beta_step_watch[ac] = {"started_mono": now_mono, "pre_load": net_load, "captured": False}
+            elif not is_on:
+                self._dc_beta_step_watch.pop(ac, None)
+            self._dc_beta_prev_on[ac] = is_on
+
+        has_baseline = base_w is not None
+        total_delta = max(0.0, net_load - base_w - standby_overhead) if has_baseline else 0.0
+        net_spread_3 = (max(self._dc_beta_recent_net[-3:]) - min(self._dc_beta_recent_net[-3:])) if len(self._dc_beta_recent_net) >= 3 else 999.0
+
         spike_detected = bool(
             has_baseline
             and active_unmonitored
             and total_delta > max(1200.0, total_nominal_on * 1.65 + 350.0)
         )
 
-        # 4) Compute per-AC estimates
         out: dict[str, dict[str, Any]] = {}
         for ac in unmonitored_acs:
             m = ac_meta[ac]
             is_on = m["is_on"]
+            explicit_idle = m["explicit_idle"]
             delta_t = m["delta_t"]
+            room_t = m["room_t"]
+            room_trend = m["room_trend"]
+            target_t = m["target_t"]
             nominal_w = m["nominal_w"]
             samples = self._dc_beta_samples.get(ac) or []
 
-            # Capture OFF->ON step jump inside 20..180s window if clean
             sw = self._dc_beta_step_watch.get(ac)
             step_delta_w: float | None = None
             if sw and is_on:
@@ -3711,12 +4016,31 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif age > 180.0:
                     self._dc_beta_step_watch.pop(ac, None)
 
+            defrosting = False
+            saturated = False
+            short_cycling = False
+            cop_optimal = False
+            tray_event_inc = 0
+            defrost_event_inc = 0
+
             if not is_on:
                 est_w = 0.0
                 pct = 0
                 active_est = False
                 state_lbl = "off"
                 confidence = "idle"
+                self._dc_beta_standby_since.pop(ac, None)
+                self._dc_beta_heat_since.pop(ac, None)
+                self._dc_beta_sat_watch.pop(ac, None)
+                self._dc_beta_defrost_watch.pop(ac, None)
+            elif explicit_idle:
+                est_w = 12.0
+                pct = 0
+                active_est = False
+                state_lbl = "standby"
+                confidence = "high"
+                self._dc_beta_standby_since.setdefault(ac, now_mono)
+                self._dc_beta_sat_watch.pop(ac, None)
             elif (not has_baseline) and (step_delta_w is None):
                 est_w = 0.0
                 pct = 0
@@ -3728,7 +4052,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if total_weight > 1e-6:
                         alloc_w = total_delta * (m["weight"] / total_weight)
                     elif len(active_unmonitored) == 1 and delta_t <= 0.05:
-                        # Single ON AC whose room is already satisfied: cap plausible maintenance share
                         alloc_w = min(total_delta, nominal_w * 0.45) if not spike_detected else 0.0
                     else:
                         alloc_w = 0.0
@@ -3736,7 +4059,6 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     alloc_w = float(step_delta_w or 0.0)
 
                 if spike_detected:
-                    # Do NOT attribute oven/kettle spike to AC; fall back gently to learned/thermal bound with low confidence
                     if delta_t <= 0.05:
                         alloc_w = 0.0
                     else:
@@ -3745,19 +4067,82 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 alloc_w = min(alloc_w, nominal_w * 1.35)
 
-                if alloc_w < idle_floor:
+                dw = self._dc_beta_defrost_watch.get(ac)
+                if outdoor_temp is not None and outdoor_temp <= 5.0:
+                    prev_st = self._dc_beta_last_state.get(ac)
+                    if dw is None:
+                        h_since = self._dc_beta_heat_since.get(ac)
+                        heated_long_enough = (h_since is not None and (now_mono - float(h_since)) >= 600.0)
+                        if prev_st in ("heating", "saturated") and heated_long_enough and alloc_w < 90.0:
+                            self._dc_beta_defrost_watch[ac] = {"phase": "dip", "ts": now_mono}
+                    else:
+                        age_dw = now_mono - float(dw["ts"])
+                        if dw["phase"] == "dip":
+                            if 120.0 <= alloc_w <= 600.0 and room_trend <= 0.05 and age_dw <= 240.0:
+                                dw["phase"] = "active"
+                                dw["ts"] = now_mono
+                                defrosting = True
+                                defrost_event_inc = 1
+                            elif age_dw > 240.0:
+                                self._dc_beta_defrost_watch.pop(ac, None)
+                        elif dw["phase"] == "active":
+                            if age_dw <= 600.0 and room_trend <= 0.1 and alloc_w >= 80.0:
+                                defrosting = True
+                            else:
+                                self._dc_beta_defrost_watch.pop(ac, None)
+                else:
+                    self._dc_beta_defrost_watch.pop(ac, None)
+
+                is_tray_heater = bool(
+                    not defrosting
+                    and not spike_detected
+                    and outdoor_temp is not None
+                    and outdoor_temp <= 3.0
+                    and delta_t <= 0.15
+                    and room_trend <= 0.05
+                    and 55.0 <= alloc_w <= 140.0
+                    and net_spread_3 <= 15.0
+                )
+
+                eff_min_active_w = min_active_w * 1.45 if delta_t <= 0.05 else min_active_w
+
+                if defrosting:
+                    est_w = round(max(120.0, alloc_w), 0)
+                    pct = 0
+                    active_est = False
+                    state_lbl = "defrost"
+                    confidence = "medium"
+                    self._dc_beta_sat_watch.pop(ac, None)
+                elif is_tray_heater:
+                    est_w = round(alloc_w, 0)
+                    pct = 0
+                    active_est = False
+                    state_lbl = "tray_heater"
+                    confidence = "medium"
+                    if self._dc_beta_last_state.get(ac) != "tray_heater":
+                        tray_event_inc = 1
+                    self._dc_beta_sat_watch.pop(ac, None)
+                elif alloc_w < idle_floor:
                     est_w = 0.0
                     pct = 0
                     active_est = False
                     state_lbl = "standby"
-                    confidence = "low" if spike_detected else ("high" if len(self._dc_beta_base_ring) >= 3 else "medium")
-                elif alloc_w < min_active_w:
+                    confidence = "low" if spike_detected else ("high" if (eff_bl_source in ("manual", "captured", "off_idle") or len(self._dc_beta_base_ring) >= 3) else "medium")
+                    self._dc_beta_standby_since.setdefault(ac, now_mono)
+                    self._dc_beta_heat_since.pop(ac, None)
+                    self._dc_beta_sat_watch.pop(ac, None)
+                elif alloc_w < eff_min_active_w:
                     est_w = round(alloc_w, 0)
                     pct = 0
                     active_est = False
                     state_lbl = "standby"
                     confidence = "low" if spike_detected else "medium"
+                    self._dc_beta_standby_since.setdefault(ac, now_mono)
+                    self._dc_beta_heat_since.pop(ac, None)
+                    self._dc_beta_sat_watch.pop(ac, None)
                 else:
+                    self._dc_beta_standby_since.pop(ac, None)
+                    self._dc_beta_heat_since.setdefault(ac, now_mono)
                     plausible_thermal = (delta_t >= 0.15) or (alloc_w <= nominal_w * 1.25)
                     if (not spike_detected) and plausible_thermal and alloc_w <= nominal_w * 1.35:
                         samples = self._dc_beta_samples.setdefault(ac, [])
@@ -3766,26 +4151,129 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             del samples[:-48]
                     med_w = self._median_float(samples) if samples else alloc_w
                     thermal_hint = min(nominal_w, max(min_active_w, delta_t * 260.0 * (3.2 / scop_est))) if delta_t > 0.05 else med_w
-                    # Blend measured delta with thermal/learned plausibility (75% live delta, 25% smoothed prior)
                     prior_w = min(nominal_w, 0.6 * med_w + 0.4 * thermal_hint)
                     est_w = round(max(min_active_w, min(nominal_w * 1.25, 0.75 * alloc_w + 0.25 * prior_w)), 0)
                     pct = int(max(5, min(100, round((est_w / max(200.0, nominal_w)) * 100.0))))
                     active_est = True
+                    cop_optimal = (25 <= pct <= 55)
                     state_lbl = "heating"
+
+                    if pct >= 90 and not (opt_defrost and defrosting):
+                        satw = self._dc_beta_sat_watch.get(ac)
+                        if satw is None:
+                            self._dc_beta_sat_watch[ac] = {"start_mono": now_mono, "base_temp": room_t}
+                        else:
+                            bt = satw.get("base_temp")
+                            if room_t is not None and bt is not None and room_t >= (float(bt) + 0.2):
+                                satw["start_mono"] = now_mono
+                                satw["base_temp"] = room_t
+                            elif (now_mono - float(satw["start_mono"])) >= 1500.0:
+                                saturated = True
+                                state_lbl = "saturated"
+                    else:
+                        self._dc_beta_sat_watch.pop(ac, None)
+
                     if spike_detected:
                         confidence = "low"
-                    elif len(samples) >= 6 and plausible_thermal and len(self._dc_beta_base_ring) >= 2:
+                    elif len(samples) >= 6 and plausible_thermal and (eff_bl_source in ("manual", "captured", "off_idle") or len(self._dc_beta_base_ring) >= 2):
                         confidence = "high"
                     elif len(samples) >= 1 and plausible_thermal:
                         confidence = "medium"
                     else:
                         confidence = "low"
 
+            prev_st_for_cycle = self._dc_beta_last_state.get(ac)
+            starts = self._dc_beta_starts_30m.setdefault(ac, [])
+            starts[:] = [t for t in starts if (now_mono - t) <= 1800.0]
+            if prev_st_for_cycle in ("off", "standby", "tray_heater") and state_lbl in ("heating", "saturated"):
+                starts.append(now_mono)
+            short_cycling = len(starts) >= 3
+
+            saved_inc = self._dc_beta_pending_saved_kwh.pop(ac, 0.0)
+            pv_harv_inc = self._dc_beta_pending_pv_harvest_kwh.pop(ac, 0.0)
+            off_adj_inc = self._dc_beta_pending_offset_adj.pop(ac, 0)
+            if opt_cop and cop_optimal and state_lbl == "heating":
+                saved_inc += (est_w * dt_sec / 3_600_000.0) * 0.12
+
+            self.analytics.record_dc_beta_tick(
+                ts_now,
+                ac,
+                m["room_name"],
+                dt_sec,
+                state=state_lbl,
+                raw_watts=est_w,
+                nominal_watts=nominal_w,
+                mod_pct=pct,
+                scop_est=scop_est,
+                defrosting=defrosting,
+                saturated=saturated,
+                saved_kwh_inc=saved_inc,
+                pv_harvest_kwh_inc=pv_harv_inc,
+                offset_adj_inc=off_adj_inc,
+                defrost_event_inc=defrost_event_inc,
+                tray_event_inc=tray_event_inc,
+            )
+
+            if saved_inc > 0:
+                self._dc_beta_totals["saved_24h_kwh"] = round(float(self._dc_beta_totals.get("saved_24h_kwh", 0.0)) + saved_inc, 3)
+                self._dc_beta_totals["saved_total_kwh"] = round(float(self._dc_beta_totals.get("saved_total_kwh", 0.0)) + saved_inc, 3)
+            if pv_harv_inc > 0:
+                self._dc_beta_totals["pv_harvest_24h_kwh"] = round(float(self._dc_beta_totals.get("pv_harvest_24h_kwh", 0.0)) + pv_harv_inc, 3)
+                self._dc_beta_totals["pv_harvest_total_kwh"] = round(float(self._dc_beta_totals.get("pv_harvest_total_kwh", 0.0)) + pv_harv_inc, 3)
+            if off_adj_inc > 0:
+                self._dc_beta_totals["offset_total_cnt"] = int(self._dc_beta_totals.get("offset_total_cnt", 0)) + off_adj_inc
+            if defrost_event_inc > 0:
+                self._dc_beta_totals["defrost_total_cnt"] = int(self._dc_beta_totals.get("defrost_total_cnt", 0)) + defrost_event_inc
+            if tray_event_inc > 0:
+                self._dc_beta_totals["tray_total_cnt"] = int(self._dc_beta_totals.get("tray_total_cnt", 0)) + tray_event_inc
+
+            prev_st = self._dc_beta_last_state.get(ac)
+            prev_tgt = self._dc_beta_last_target.get(ac)
+            prev_ew = self._dc_beta_last_ev_w.get(ac, 0.0)
+            prev_ep = self._dc_beta_last_ev_pct.get(ac, 0.0)
+            ev_type: str | None = None
+            if sampling_mode != "hourly_only":
+                if prev_st is not None and state_lbl != prev_st:
+                    ev_type = f"state:{prev_st}->{state_lbl}"
+                elif prev_tgt is not None and target_t is not None and abs(target_t - prev_tgt) >= 0.5:
+                    ev_type = "target_change"
+                elif sampling_mode == "event" and (abs(est_w - prev_ew) >= 80.0 or abs(pct - prev_ep) >= 15.0):
+                    cnt_j = self._dc_beta_pending_jump.get(ac, 0) + 1
+                    self._dc_beta_pending_jump[ac] = cnt_j
+                    if cnt_j >= 2:
+                        ev_type = "power_step"
+                        self._dc_beta_pending_jump[ac] = 0
+                else:
+                    self._dc_beta_pending_jump[ac] = 0
+
+                if ev_type is not None:
+                    self.analytics.record_dc_beta_event(
+                        ts_now,
+                        ac,
+                        ev_type,
+                        state_lbl,
+                        est_w,
+                        pct,
+                        delta_t,
+                        outdoor_temp,
+                        {"confidence": confidence, "scop": scop_est, "spike": spike_detected},
+                    )
+                    self._dc_beta_last_ev_w[ac] = est_w
+                    self._dc_beta_last_ev_pct[ac] = pct
+                    self._dc_beta_totals["events_count"] = int(self._dc_beta_totals.get("events_count", 0)) + 1
+
+            self._dc_beta_last_state[ac] = state_lbl
+            self._dc_beta_last_target[ac] = target_t
+
             out[ac] = {
                 "enabled": True,
                 "compressor_type": ctype,
                 "state": state_lbl,
                 "active_estimated": active_est,
+                "defrosting": defrosting,
+                "saturated": saturated,
+                "short_cycling": short_cycling,
+                "cop_optimal": cop_optimal,
                 "estimated_watts": est_w if show_w else None,
                 "raw_estimated_watts": est_w,
                 "modulation_pct": pct if show_pct else None,
@@ -3796,12 +4284,14 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "confidence": confidence,
                 "samples": len(self._dc_beta_samples.get(ac, [])),
                 "baseline_watts": round(base_w, 0) if base_w is not None else None,
+                "baseline_source": eff_bl_source,
                 "show_power_flow": show_pf,
                 "show_watts": show_w,
                 "show_pct": show_pct,
                 "updated_mono": now_mono,
             }
 
+        self.analytics.stage_dc_beta_state(self._export_dc_beta_state_dict())
         self._dc_beta_last_estimates = out
         return out
 
@@ -4565,7 +5055,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         return_entity = self.cfg.get(CONF_RETURN_TEMP) if (has_buffer or has_fancoils) else None
         pump_id: str | None = self.cfg.get(CONF_PUMP_SWITCH) if (has_buffer or has_fancoils) else None
         pv_entity = self.cfg.get(CONF_PV_POWER) if has_pv else None
-        load_entity = self.cfg.get(CONF_LOAD_POWER) if has_pv else None
+        load_entity = self.cfg.get(CONF_LOAD_POWER) if (has_pv or self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED)) else None
         soc_entity = self.cfg.get(CONF_BATTERY_SOC) if has_battery else None
         batt_power_entity = self.cfg.get(CONF_BATTERY_POWER) if has_battery else None
 
@@ -5480,6 +5970,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif (not self._outdoor_is_mild) and outdoor_temp >= (outdoor_bivalent + 1.5):
                     self._outdoor_is_mild = True
                 is_mild_outside = self._outdoor_is_mild
+            if (
+                self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+                and self.cfg.get(CONF_DC_INVERTER_OPT_SATURATION_BIVALENT, DEFAULT_DC_INVERTER_OPT_SATURATION_BIVALENT)
+                and any(
+                    bool(self._dc_beta_last_estimates.get(ac, {}).get("saturated"))
+                    and not bool(self._dc_beta_last_estimates.get(ac, {}).get("defrosting"))
+                    for ac in scheduled_acs
+                )
+            ):
+                is_mild_outside = False
 
             if fancoil_was_running and buffer_temp is not None:
                 self._buffer_min_since_stop = None
@@ -6788,7 +7288,24 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if ac in allowed_pv_acs:
                         want_on = True
                         room_target_used = slot["temp"]
-                        cmd_key = f"ac_pv:{slot['slot_key']}"
+                        pv_boost_applied = False
+                        if (
+                            self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+                            and self.cfg.get(CONF_DC_INVERTER_OPT_DYNAMIC_PV, DEFAULT_DC_INVERTER_OPT_DYNAMIC_PV)
+                            and (pv_watts - load_watts) >= 300.0
+                        ):
+                            _be_pv = self._dc_beta_last_estimates.get(ac) or {}
+                            _rm_t_pv = frost_info.get(ac, {}).get("temp")
+                            if (
+                                int(_be_pv.get("raw_modulation_pct") or 0) < 65
+                                and (_rm_t_pv is None or _rm_t_pv < (slot["temp"] + 1.0))
+                            ):
+                                room_target_used = min(26.5, round((slot["temp"] + 1.0) * 2) / 2)
+                                pv_boost_applied = True
+                                self._dc_beta_pending_pv_harvest_kwh[ac] = self._dc_beta_pending_pv_harvest_kwh.get(ac, 0.0) + (
+                                    min(450.0, max(150.0, (pv_watts - load_watts) * 0.45)) * 30.0 / 3_600_000.0
+                                )
+                        cmd_key = f"ac_pv:{slot['slot_key']}{':th' if pv_boost_applied else ''}"
                     elif slot["on"] and not hydronic_carrying_load:
                         # No alternative heat source available -> do NOT shut off remaining scheduled ACs!
                         want_on = True
@@ -7618,11 +8135,23 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._pending_electric_source_since = 0.0
 
         a2w_w = float(_a2w_live_info.get("power_watts") or 0.0) if a2w_active else 0.0
-        active_elec_watts = (
-            active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
-            + a2w_w
-            + active_de_watts
-        )
+        _beta_live_devs = getattr(self, "_last_extras", {}).get("dc_inverter_beta", {})
+        if (
+            self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+            and self.cfg.get(CONF_DC_INVERTER_OPT_BATTERY_ANALYTICS, DEFAULT_DC_INVERTER_OPT_BATTERY_ANALYTICS)
+            and _beta_live_devs
+        ):
+            _ac_elec_w = 0.0
+            for eid_x, d_x in devices_live.items():
+                if d_x["type"] == "ac" and (d_x["active_heating"] or d_x["active_cooling"]):
+                    b_x = _beta_live_devs.get(eid_x)
+                    if b_x and b_x.get("confidence") != "calibrating":
+                        _ac_elec_w += float(b_x.get("raw_estimated_watts") or 12.0)
+                    else:
+                        _ac_elec_w += float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+        else:
+            _ac_elec_w = active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+        active_elec_watts = _ac_elec_w + a2w_w + active_de_watts
         runtime_mode = None
         estimated_watts = 0.0
         if electric_active and active_elec_watts > 0.0:
@@ -7837,11 +8366,82 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             "dc_inverter_beta": {
                 "enabled": bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)),
                 "compressor_type": str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter"),
+                "rolling_window_hours": int(self.cfg.get(CONF_DC_INVERTER_ROLLING_WINDOW_H, DEFAULT_DC_INVERTER_ROLLING_WINDOW_H) or 72),
+                "sampling_mode": str(self.cfg.get(CONF_DC_INVERTER_SAMPLING_MODE, DEFAULT_DC_INVERTER_SAMPLING_MODE) or "event"),
                 "show_power_flow": bool(self.cfg.get(CONF_DC_INVERTER_SHOW_POWER_FLOW, DEFAULT_DC_INVERTER_SHOW_POWER_FLOW)),
                 "show_watts": bool(self.cfg.get(CONF_DC_INVERTER_SHOW_WATTS, DEFAULT_DC_INVERTER_SHOW_WATTS)),
                 "show_pct": bool(self.cfg.get(CONF_DC_INVERTER_SHOW_PCT, DEFAULT_DC_INVERTER_SHOW_PCT)),
-                "baseline_watts": round(self._dc_beta_baseline_w, 0) if self._dc_beta_baseline_w is not None else None,
+                "active_modules": [
+                    k for k, ck in (
+                        ("dynamic_pv", CONF_DC_INVERTER_OPT_DYNAMIC_PV),
+                        ("proactive_offset", CONF_DC_INVERTER_OPT_PROACTIVE_OFFSET),
+                        ("saturation_bivalent", CONF_DC_INVERTER_OPT_SATURATION_BIVALENT),
+                        ("cop_zone", CONF_DC_INVERTER_OPT_COP_ZONE),
+                        ("defrost_guard", CONF_DC_INVERTER_OPT_DEFROST_GUARD),
+                        ("battery_analytics", CONF_DC_INVERTER_OPT_BATTERY_ANALYTICS),
+                    )
+                    if bool(self.cfg.get(ck, False))
+                ],
+                "engine_mode": (
+                    "disabled"
+                    if not bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
+                    else (
+                        "defrost"
+                        if any(b.get("state") == "defrost" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                        else (
+                            "saturated"
+                            if any(b.get("state") == "saturated" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                            else (
+                                "heating"
+                                if any(b.get("state") == "heating" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                                else (
+                                    "tray_heater"
+                                    if any(b.get("state") == "tray_heater" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                                    else (
+                                        "standby"
+                                        if any(b.get("state") == "standby" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                                        else (
+                                            "calibrating"
+                                            if any(b.get("state") == "calibrating" for b in getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}).values())
+                                            else "off"
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                ),
+                "baseline_watts": (
+                    round(float(self.cfg.get(CONF_DC_INVERTER_MANUAL_BASELINE_W)), 0)
+                    if float(self.cfg.get(CONF_DC_INVERTER_MANUAL_BASELINE_W, 0.0) or 0.0) > 0.0
+                    else (round(self._dc_beta_baseline_w, 0) if self._dc_beta_baseline_w is not None else None)
+                ),
+                "baseline_source": (
+                    "manual"
+                    if float(self.cfg.get(CONF_DC_INVERTER_MANUAL_BASELINE_W, 0.0) or 0.0) > 0.0
+                    else self._dc_beta_baseline_source
+                ),
+                "net_load_watts": round(self._dc_beta_last_net_load, 0) if self._dc_beta_last_net_load is not None else None,
                 "baseline_samples": len(self._dc_beta_base_ring),
+                "valley_samples": len(self._dc_beta_valley_ring),
+                "learned_samples_total": (
+                    sum(len(v) for v in self._dc_beta_samples.values())
+                    + int(self._dc_beta_totals.get("events_count", 0))
+                ),
+                "battery_autonomy_hours": (
+                    self._compute_dc_beta_battery_autonomy(
+                        soc, load_watts, pv_watts, getattr(self, "_last_extras", {}).get("battery_power_watts")
+                    )
+                    if bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
+                    else None
+                ),
+                "saved_24h_kwh": round(float(self._dc_beta_totals.get("saved_24h_kwh", 0.0)), 3),
+                "saved_total_kwh": round(float(self._dc_beta_totals.get("saved_total_kwh", 0.0)), 3),
+                "pv_harvest_24h_kwh": round(float(self._dc_beta_totals.get("pv_harvest_24h_kwh", 0.0)), 3),
+                "pv_harvest_total_kwh": round(float(self._dc_beta_totals.get("pv_harvest_total_kwh", 0.0)), 3),
+                "real_24h_kwh": round(float(self._dc_beta_totals.get("real_24h_kwh", 0.0)), 3),
+                "nominal_24h_kwh": round(float(self._dc_beta_totals.get("nominal_24h_kwh", 0.0)), 3),
+                "events_count": int(self._dc_beta_totals.get("events_count", 0)),
                 "scop_est": self._estimate_ac_scop(
                     outdoor_temp,
                     str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter"),

@@ -22,8 +22,10 @@ async def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
 
     if not domain_data.get("card_registered"):
         card_url = f"{STATIC_URL_PATH}/hybrid-heating-card.js?v={VERSION}"
+        beta_card_url = f"{STATIC_URL_PATH}/hybrid-heating-beta-card.js?v={VERSION}"
         if hasattr(frontend, "add_extra_js_url"):
             frontend.add_extra_js_url(hass, card_url)
+            frontend.add_extra_js_url(hass, beta_card_url)
         domain_data["card_registered"] = True
 
     lang = (hass.config.language or "en").split("-")[0].lower()

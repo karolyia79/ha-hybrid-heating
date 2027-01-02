@@ -26,7 +26,7 @@ from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
 
-ANALYTICS_SCHEMA_VERSION = 1
+ANALYTICS_SCHEMA_VERSION = 2
 FLUSH_INTERVAL_SEC = 300.0
 EVENT_FLUSH_INTERVAL_SEC = 60.0
 MAX_ZIP_BYTES = 16 * 1024 * 1024        # 16 MB compressed limit
@@ -195,6 +195,10 @@ class HybridHeatingAnalyticsDB:
         self._last_tick_ts: float | None = None
         self._pending_hours: dict[int, dict[str, float]] = {}
         self._pending_events: list[tuple[float, str, str, str]] = []
+        self._pending_dc_beta_hours: dict[tuple[int, str], dict[str, Any]] = {}
+        self._pending_dc_beta_events: list[tuple[float, str, str, str, float, float, float, float | None, str]] = []
+        self._pending_dc_beta_state: dict[str, str] = {}
+        self._dc_beta_rolling_window_hours: int = 72
         self._last_flush_mono: float = time.monotonic()
         self._last_flush_ts: float | None = None
         self._last_retention_ts: float = 0.0
@@ -207,6 +211,12 @@ class HybridHeatingAnalyticsDB:
 
     def set_retention_days(self, days: int) -> None:
         self._retention_days = max(0, int(days))
+
+    def set_dc_beta_rolling_window_hours(self, hours: int) -> None:
+        h = int(hours)
+        if h not in (24, 72, 168):
+            h = 72
+        self._dc_beta_rolling_window_hours = h
 
     async def _run_db(self, func, *args):
         executor = getattr(self.hass, "async_add_executor_job", None)
@@ -301,7 +311,71 @@ class HybridHeatingAnalyticsDB:
             "CREATE INDEX IF NOT EXISTS idx_source_events_ts ON source_events(ts)"
         )
         cur.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
+            """
+            CREATE TABLE IF NOT EXISTS dc_beta_state (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at REAL NOT NULL DEFAULT 0.0
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dc_beta_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                entity_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                state TEXT NOT NULL,
+                watts REAL NOT NULL DEFAULT 0.0,
+                mod_pct REAL NOT NULL DEFAULT 0.0,
+                delta_t REAL NOT NULL DEFAULT 0.0,
+                outdoor_temp REAL,
+                details_json TEXT NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_dc_beta_events_ts ON dc_beta_events(ts)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_dc_beta_events_ent_ts ON dc_beta_events(entity_id, ts)"
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dc_beta_hourly (
+                hour_ts INTEGER NOT NULL,
+                entity_id TEXT NOT NULL,
+                room_name TEXT NOT NULL DEFAULT '',
+                sample_count INTEGER NOT NULL DEFAULT 0,
+                active_sec REAL NOT NULL DEFAULT 0.0,
+                standby_sec REAL NOT NULL DEFAULT 0.0,
+                tray_sec REAL NOT NULL DEFAULT 0.0,
+                defrost_sec REAL NOT NULL DEFAULT 0.0,
+                saturated_sec REAL NOT NULL DEFAULT 0.0,
+                mod_pct_sum REAL NOT NULL DEFAULT 0.0,
+                mod_pct_cnt INTEGER NOT NULL DEFAULT 0,
+                watts_sum REAL NOT NULL DEFAULT 0.0,
+                watts_cnt INTEGER NOT NULL DEFAULT 0,
+                scop_sum REAL NOT NULL DEFAULT 0.0,
+                scop_cnt INTEGER NOT NULL DEFAULT 0,
+                real_kwh REAL NOT NULL DEFAULT 0.0,
+                nominal_kwh REAL NOT NULL DEFAULT 0.0,
+                saved_kwh REAL NOT NULL DEFAULT 0.0,
+                pv_harvest_kwh REAL NOT NULL DEFAULT 0.0,
+                offset_adj_cnt INTEGER NOT NULL DEFAULT 0,
+                defrost_cnt INTEGER NOT NULL DEFAULT 0,
+                tray_cnt INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL DEFAULT 0.0,
+                PRIMARY KEY (hour_ts, entity_id)
+            )
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_dc_beta_hourly_ts ON dc_beta_hourly(hour_ts)"
+        )
+        cur.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
             (str(ANALYTICS_SCHEMA_VERSION),),
         )
         self._conn.commit()
@@ -455,6 +529,251 @@ class HybridHeatingAnalyticsDB:
             if len(self._pending_events) > 200:
                 self._pending_events = self._pending_events[-200:]
 
+
+    def record_dc_beta_tick(
+        self,
+        ts: float,
+        entity_id: str,
+        room_name: str,
+        dt_sec: float,
+        *,
+        state: str,
+        raw_watts: float,
+        nominal_watts: float,
+        mod_pct: float,
+        scop_est: float | None,
+        defrosting: bool = False,
+        saturated: bool = False,
+        saved_kwh_inc: float = 0.0,
+        pv_harvest_kwh_inc: float = 0.0,
+        offset_adj_inc: int = 0,
+        defrost_event_inc: int = 0,
+        tray_event_inc: int = 0,
+    ) -> None:
+        """Accumulates per-AC BETA real energy, modulation & savings in RAM; flushed in batches."""
+        hour_ts = int(ts // 3600) * 3600
+        dt = max(0.0, min(300.0, float(dt_sec)))
+        key = (hour_ts, str(entity_id))
+        with self._lock:
+            b = self._pending_dc_beta_hours.get(key)
+            if b is None:
+                b = {
+                    "room_name": str(room_name or entity_id),
+                    "sample_count": 0,
+                    "active_sec": 0.0,
+                    "standby_sec": 0.0,
+                    "tray_sec": 0.0,
+                    "defrost_sec": 0.0,
+                    "saturated_sec": 0.0,
+                    "mod_pct_sum": 0.0,
+                    "mod_pct_cnt": 0,
+                    "watts_sum": 0.0,
+                    "watts_cnt": 0,
+                    "scop_sum": 0.0,
+                    "scop_cnt": 0,
+                    "real_kwh": 0.0,
+                    "nominal_kwh": 0.0,
+                    "saved_kwh": 0.0,
+                    "pv_harvest_kwh": 0.0,
+                    "offset_adj_cnt": 0,
+                    "defrost_cnt": 0,
+                    "tray_cnt": 0,
+                    "updated_at": ts,
+                }
+                self._pending_dc_beta_hours[key] = b
+            if room_name:
+                b["room_name"] = str(room_name)
+            b["sample_count"] += 1
+            b["updated_at"] = ts
+            if state in ("heating", "saturated"):
+                b["active_sec"] += dt
+                b["mod_pct_sum"] += float(mod_pct or 0.0)
+                b["mod_pct_cnt"] += 1
+                b["watts_sum"] += float(raw_watts or 0.0)
+                b["watts_cnt"] += 1
+            elif state == "standby":
+                b["standby_sec"] += dt
+            elif state == "tray_heater":
+                b["tray_sec"] += dt
+            if defrosting or state == "defrost":
+                b["defrost_sec"] += dt
+            if saturated or state == "saturated":
+                b["saturated_sec"] += dt
+            if scop_est is not None and scop_est > 0:
+                b["scop_sum"] += float(scop_est)
+                b["scop_cnt"] += 1
+            if dt > 0 and state in ("heating", "standby", "tray_heater", "defrost", "saturated"):
+                if state in ("heating", "saturated"):
+                    eff_real_w = float(raw_watts)
+                elif state in ("tray_heater", "defrost"):
+                    eff_real_w = float(raw_watts or 85.0)
+                else:
+                    eff_real_w = min(float(raw_watts or 12.0), 35.0)
+                b["real_kwh"] += (max(0.0, eff_real_w) * dt) / 3_600_000.0
+                b["nominal_kwh"] += (max(0.0, float(nominal_watts)) * dt) / 3_600_000.0
+            if saved_kwh_inc > 0:
+                b["saved_kwh"] += float(saved_kwh_inc)
+            if pv_harvest_kwh_inc > 0:
+                b["pv_harvest_kwh"] += float(pv_harvest_kwh_inc)
+            if offset_adj_inc > 0:
+                b["offset_adj_cnt"] += int(offset_adj_inc)
+            if defrost_event_inc > 0:
+                b["defrost_cnt"] += int(defrost_event_inc)
+            if tray_event_inc > 0:
+                b["tray_cnt"] += int(tray_event_inc)
+
+    def record_dc_beta_event(
+        self,
+        ts: float,
+        entity_id: str,
+        event_type: str,
+        state: str,
+        watts: float,
+        mod_pct: float,
+        delta_t: float,
+        outdoor_temp: float | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Queues a compact event-driven sample (state/watt/ΔT/tray/defrost change only)."""
+        try:
+            d_json = json.dumps(details or {}, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            d_json = "{}"
+        with self._lock:
+            self._pending_dc_beta_events.append((
+                float(ts),
+                str(entity_id),
+                str(event_type),
+                str(state),
+                round(float(watts or 0.0), 1),
+                round(float(mod_pct or 0.0), 1),
+                round(float(delta_t or 0.0), 2),
+                round(float(outdoor_temp), 1) if outdoor_temp is not None else None,
+                d_json,
+            ))
+            if len(self._pending_dc_beta_events) > 500:
+                del self._pending_dc_beta_events[:-500]
+
+    def stage_dc_beta_state(self, state_dict: dict[str, Any]) -> None:
+        """Stages learned DC-inverter BETA model state for batched SQLite persistence."""
+        try:
+            payload = json.dumps(state_dict, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            return
+        with self._lock:
+            self._pending_dc_beta_state["model"] = payload
+
+    async def async_load_dc_beta_state(self) -> dict[str, Any] | None:
+        return await self._run_db(self._load_dc_beta_state_sync)
+
+    def _load_dc_beta_state_sync(self) -> dict[str, Any] | None:
+        with self._lock:
+            if not self._initialized:
+                self._init_sync()
+            assert self._conn is not None
+            row = self._conn.execute(
+                "SELECT value_json FROM dc_beta_state WHERE key = 'model'"
+            ).fetchone()
+            if not row or not row[0]:
+                return None
+            try:
+                data = json.loads(row[0])
+                return data if isinstance(data, dict) else None
+            except Exception:
+                return None
+
+    async def async_get_dc_beta_totals(self) -> dict[str, Any]:
+        return await self._run_db(self._get_dc_beta_totals_sync)
+
+    def _get_dc_beta_totals_sync(self) -> dict[str, Any]:
+        with self._lock:
+            if not self._initialized:
+                self._init_sync()
+            assert self._conn is not None
+            cur = self._conn.cursor()
+            since_24h = int((time.time() - 86400.0) // 3600) * 3600
+            r24 = cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM(saved_kwh), 0.0),
+                    COALESCE(SUM(pv_harvest_kwh), 0.0),
+                    COALESCE(SUM(real_kwh), 0.0),
+                    COALESCE(SUM(nominal_kwh), 0.0),
+                    COALESCE(SUM(offset_adj_cnt), 0),
+                    COALESCE(SUM(defrost_cnt), 0),
+                    COALESCE(SUM(tray_cnt), 0)
+                FROM dc_beta_hourly WHERE hour_ts >= ?
+                """,
+                (since_24h,),
+            ).fetchone()
+            rtot = cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM(saved_kwh), 0.0),
+                    COALESCE(SUM(pv_harvest_kwh), 0.0),
+                    COALESCE(SUM(real_kwh), 0.0),
+                    COALESCE(SUM(nominal_kwh), 0.0),
+                    COALESCE(SUM(offset_adj_cnt), 0),
+                    COALESCE(SUM(defrost_cnt), 0),
+                    COALESCE(SUM(tray_cnt), 0)
+                FROM dc_beta_hourly
+                """
+            ).fetchone()
+            ev_cnt = cur.execute("SELECT COUNT(*) FROM dc_beta_events").fetchone()
+            p_s24 = p_p24 = p_r24 = p_n24 = 0.0
+            p_st = p_pt = p_rt = p_nt = 0.0
+            p_o24 = p_d24 = p_ot = p_dt = p_tt = 0
+            for (h_ts, _eid), b in self._pending_dc_beta_hours.items():
+                p_st += float(b["saved_kwh"])
+                p_pt += float(b["pv_harvest_kwh"])
+                p_rt += float(b["real_kwh"])
+                p_nt += float(b["nominal_kwh"])
+                p_ot += int(b["offset_adj_cnt"])
+                p_dt += int(b["defrost_cnt"])
+                p_tt += int(b["tray_cnt"])
+                if h_ts >= since_24h:
+                    p_s24 += float(b["saved_kwh"])
+                    p_p24 += float(b["pv_harvest_kwh"])
+                    p_r24 += float(b["real_kwh"])
+                    p_n24 += float(b["nominal_kwh"])
+                    p_o24 += int(b["offset_adj_cnt"])
+                    p_d24 += int(b["defrost_cnt"])
+            return {
+                "saved_24h_kwh": round(float(r24[0] or 0.0) + p_s24, 3),
+                "pv_harvest_24h_kwh": round(float(r24[1] or 0.0) + p_p24, 3),
+                "real_24h_kwh": round(float(r24[2] or 0.0) + p_r24, 3),
+                "nominal_24h_kwh": round(float(r24[3] or 0.0) + p_n24, 3),
+                "offset_24h_cnt": int(r24[4] or 0) + p_o24,
+                "defrost_24h_cnt": int(r24[5] or 0) + p_d24,
+                "saved_total_kwh": round(float(rtot[0] or 0.0) + p_st, 3),
+                "pv_harvest_total_kwh": round(float(rtot[1] or 0.0) + p_pt, 3),
+                "real_total_kwh": round(float(rtot[2] or 0.0) + p_rt, 3),
+                "nominal_total_kwh": round(float(rtot[3] or 0.0) + p_nt, 3),
+                "offset_total_cnt": int(rtot[4] or 0) + p_ot,
+                "defrost_total_cnt": int(rtot[5] or 0) + p_dt,
+                "tray_total_cnt": int(rtot[6] or 0) + p_tt,
+                "events_count": int(ev_cnt[0] or 0) + len(self._pending_dc_beta_events),
+            }
+
+    async def async_clear_dc_beta_data(self, clear_hourly: bool = False) -> None:
+        await self._run_db(self._clear_dc_beta_data_sync, clear_hourly)
+
+    def _clear_dc_beta_data_sync(self, clear_hourly: bool = False) -> None:
+        with self._lock:
+            self._pending_dc_beta_state.clear()
+            self._pending_dc_beta_events.clear()
+            if clear_hourly:
+                self._pending_dc_beta_hours.clear()
+            if not self._initialized:
+                self._init_sync()
+            assert self._conn is not None
+            cur = self._conn.cursor()
+            cur.execute("DELETE FROM dc_beta_state;")
+            cur.execute("DELETE FROM dc_beta_events;")
+            if clear_hourly:
+                cur.execute("DELETE FROM dc_beta_hourly;")
+            self._conn.commit()
+
     async def _async_background_flush(self) -> None:
         try:
             await self.async_flush()
@@ -476,8 +795,14 @@ class HybridHeatingAnalyticsDB:
 
             hours_batch = self._pending_hours
             events_batch = self._pending_events
+            dc_hours_batch = self._pending_dc_beta_hours
+            dc_events_batch = self._pending_dc_beta_events
+            dc_state_batch = self._pending_dc_beta_state
             self._pending_hours = {}
             self._pending_events = []
+            self._pending_dc_beta_hours = {}
+            self._pending_dc_beta_events = []
+            self._pending_dc_beta_state = {}
             self._last_flush_mono = time.monotonic()
 
             now_ts = time.time()
@@ -565,10 +890,81 @@ class HybridHeatingAnalyticsDB:
                     )
                     did_write = True
 
+                for (h_ts, eid), db_row in dc_hours_batch.items():
+                    cur.execute(
+                        """
+                        INSERT INTO dc_beta_hourly (
+                            hour_ts, entity_id, room_name, sample_count,
+                            active_sec, standby_sec, tray_sec, defrost_sec, saturated_sec,
+                            mod_pct_sum, mod_pct_cnt, watts_sum, watts_cnt,
+                            scop_sum, scop_cnt, real_kwh, nominal_kwh,
+                            saved_kwh, pv_harvest_kwh, offset_adj_cnt, defrost_cnt, tray_cnt, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(hour_ts, entity_id) DO UPDATE SET
+                            room_name = CASE WHEN excluded.room_name != '' THEN excluded.room_name ELSE dc_beta_hourly.room_name END,
+                            sample_count = dc_beta_hourly.sample_count + excluded.sample_count,
+                            active_sec = dc_beta_hourly.active_sec + excluded.active_sec,
+                            standby_sec = dc_beta_hourly.standby_sec + excluded.standby_sec,
+                            tray_sec = dc_beta_hourly.tray_sec + excluded.tray_sec,
+                            defrost_sec = dc_beta_hourly.defrost_sec + excluded.defrost_sec,
+                            saturated_sec = dc_beta_hourly.saturated_sec + excluded.saturated_sec,
+                            mod_pct_sum = dc_beta_hourly.mod_pct_sum + excluded.mod_pct_sum,
+                            mod_pct_cnt = dc_beta_hourly.mod_pct_cnt + excluded.mod_pct_cnt,
+                            watts_sum = dc_beta_hourly.watts_sum + excluded.watts_sum,
+                            watts_cnt = dc_beta_hourly.watts_cnt + excluded.watts_cnt,
+                            scop_sum = dc_beta_hourly.scop_sum + excluded.scop_sum,
+                            scop_cnt = dc_beta_hourly.scop_cnt + excluded.scop_cnt,
+                            real_kwh = dc_beta_hourly.real_kwh + excluded.real_kwh,
+                            nominal_kwh = dc_beta_hourly.nominal_kwh + excluded.nominal_kwh,
+                            saved_kwh = dc_beta_hourly.saved_kwh + excluded.saved_kwh,
+                            pv_harvest_kwh = dc_beta_hourly.pv_harvest_kwh + excluded.pv_harvest_kwh,
+                            offset_adj_cnt = dc_beta_hourly.offset_adj_cnt + excluded.offset_adj_cnt,
+                            defrost_cnt = dc_beta_hourly.defrost_cnt + excluded.defrost_cnt,
+                            tray_cnt = dc_beta_hourly.tray_cnt + excluded.tray_cnt,
+                            updated_at = MAX(dc_beta_hourly.updated_at, excluded.updated_at)
+                        """,
+                        (
+                            int(h_ts), str(eid), str(db_row["room_name"]), int(db_row["sample_count"]),
+                            float(db_row["active_sec"]), float(db_row["standby_sec"]),
+                            float(db_row["tray_sec"]), float(db_row["defrost_sec"]), float(db_row["saturated_sec"]),
+                            float(db_row["mod_pct_sum"]), int(db_row["mod_pct_cnt"]),
+                            float(db_row["watts_sum"]), int(db_row["watts_cnt"]),
+                            float(db_row["scop_sum"]), int(db_row["scop_cnt"]),
+                            float(db_row["real_kwh"]), float(db_row["nominal_kwh"]),
+                            float(db_row["saved_kwh"]), float(db_row["pv_harvest_kwh"]),
+                            int(db_row["offset_adj_cnt"]), int(db_row["defrost_cnt"]), int(db_row["tray_cnt"]),
+                            float(db_row["updated_at"]),
+                        ),
+                    )
+                    did_write = True
+
+                if dc_events_batch:
+                    cur.executemany(
+                        """
+                        INSERT INTO dc_beta_events (
+                            ts, entity_id, event_type, state, watts, mod_pct, delta_t, outdoor_temp, details_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        dc_events_batch,
+                    )
+                    ev_cutoff = now_ts - (max(24, int(self._dc_beta_rolling_window_hours)) * 3600.0)
+                    cur.execute("DELETE FROM dc_beta_events WHERE ts < ?", (float(ev_cutoff),))
+                    did_write = True
+
+                for skey, sval in dc_state_batch.items():
+                    cur.execute(
+                        "INSERT OR REPLACE INTO dc_beta_state (key, value_json, updated_at) VALUES (?, ?, ?)",
+                        (str(skey), str(sval), float(now_ts)),
+                    )
+                    did_write = True
+
                 if self._retention_days > 0 and (now_ts - self._last_retention_ts) >= 86400.0:
                     cutoff = now_ts - (self._retention_days * 86400.0)
                     cur.execute("DELETE FROM hourly_metrics WHERE hour_ts < ?", (int(cutoff),))
                     cur.execute("DELETE FROM source_events WHERE ts < ?", (float(cutoff),))
+                    cur.execute("DELETE FROM dc_beta_hourly WHERE hour_ts < ?", (int(cutoff),))
+                    ev_cutoff = now_ts - (max(24, int(self._dc_beta_rolling_window_hours)) * 3600.0)
+                    cur.execute("DELETE FROM dc_beta_events WHERE ts < ?", (float(ev_cutoff),))
                     self._last_retention_ts = now_ts
                     did_write = True
 
@@ -580,6 +976,13 @@ class HybridHeatingAnalyticsDB:
                     if h_ts not in self._pending_hours:
                         self._pending_hours[h_ts] = b
                 self._pending_events = events_batch + self._pending_events
+                for k_dc, v_dc in dc_hours_batch.items():
+                    if k_dc not in self._pending_dc_beta_hours:
+                        self._pending_dc_beta_hours[k_dc] = v_dc
+                self._pending_dc_beta_events = dc_events_batch + self._pending_dc_beta_events
+                for sk_dc, sv_dc in dc_state_batch.items():
+                    if sk_dc not in self._pending_dc_beta_state:
+                        self._pending_dc_beta_state[sk_dc] = sv_dc
                 raise
 
     async def async_close(self) -> None:
@@ -848,11 +1251,127 @@ class HybridHeatingAnalyticsDB:
                     "details": det,
                 })
 
+            dc_dev_rows = cur.execute(
+                """
+                SELECT
+                    entity_id,
+                    MAX(room_name) AS room_name,
+                    SUM(active_sec), SUM(standby_sec), SUM(tray_sec), SUM(defrost_sec), SUM(saturated_sec),
+                    SUM(mod_pct_sum), SUM(mod_pct_cnt),
+                    SUM(watts_sum), SUM(watts_cnt),
+                    SUM(scop_sum), SUM(scop_cnt),
+                    SUM(real_kwh), SUM(nominal_kwh),
+                    SUM(saved_kwh), SUM(pv_harvest_kwh),
+                    SUM(offset_adj_cnt), SUM(defrost_cnt), SUM(tray_cnt)
+                FROM dc_beta_hourly
+                WHERE hour_ts >= ?
+                GROUP BY entity_id
+                ORDER BY SUM(real_kwh) DESC
+                """,
+                (int(since_ts),),
+            ).fetchall()
+            dc_devices = []
+            tot_real = tot_nom = tot_saved = tot_pv_harv = 0.0
+            tot_off_adj = tot_defrosts = tot_trays = 0
+            for dr in dc_dev_rows:
+                rkwh = float(dr[13] or 0.0)
+                nkwh = float(dr[14] or 0.0)
+                skwh = float(dr[15] or 0.0)
+                pkwh = float(dr[16] or 0.0)
+                tot_real += rkwh
+                tot_nom += nkwh
+                tot_saved += skwh
+                tot_pv_harv += pkwh
+                tot_off_adj += int(dr[17] or 0)
+                tot_defrosts += int(dr[18] or 0)
+                tot_trays += int(dr[19] or 0)
+                dc_devices.append({
+                    "entity_id": dr[0],
+                    "room_name": dr[1] or dr[0],
+                    "active_h": round(float(dr[2] or 0.0) / 3600.0, 2),
+                    "standby_h": round(float(dr[3] or 0.0) / 3600.0, 2),
+                    "tray_min": round(float(dr[4] or 0.0) / 60.0, 1),
+                    "defrost_min": round(float(dr[5] or 0.0) / 60.0, 1),
+                    "saturated_min": round(float(dr[6] or 0.0) / 60.0, 1),
+                    "avg_mod_pct": round(float(dr[7]) / float(dr[8]), 0) if (dr[8] or 0) > 0 else None,
+                    "avg_watts": round(float(dr[9]) / float(dr[10]), 0) if (dr[10] or 0) > 0 else None,
+                    "avg_scop": round(float(dr[11]) / float(dr[12]), 2) if (dr[12] or 0) > 0 else None,
+                    "real_kwh": round(rkwh, 3),
+                    "nominal_kwh": round(nkwh, 3),
+                    "saved_kwh": round(skwh, 3),
+                    "pv_harvest_kwh": round(pkwh, 3),
+                    "offset_adj_cnt": int(dr[17] or 0),
+                    "defrost_cnt": int(dr[18] or 0),
+                    "tray_cnt": int(dr[19] or 0),
+                })
+
+            dc_hr_rows = cur.execute(
+                """
+                SELECT hour_ts, SUM(saved_kwh), SUM(pv_harvest_kwh), SUM(real_kwh), SUM(nominal_kwh)
+                FROM dc_beta_hourly
+                WHERE hour_ts >= ?
+                GROUP BY hour_ts
+                ORDER BY hour_ts ASC
+                """,
+                (int(since_ts),),
+            ).fetchall()
+            dc_grouped: dict[str, dict[str, Any]] = {}
+            for hr in dc_hr_rows:
+                h_dt = _to_local_dt(float(hr[0]))
+                if bucket_unit == "hour":
+                    gkey = h_dt.strftime("%Y-%m-%d %H:00")
+                    glbl = h_dt.strftime("%H:%M")
+                else:
+                    gkey = h_dt.strftime("%Y-%m-%d")
+                    glbl = h_dt.strftime("%m.%d")
+                g = dc_grouped.get(gkey)
+                if g is None:
+                    g = {
+                        "label": glbl,
+                        "saved_kwh": 0.0,
+                        "pv_harvest_kwh": 0.0,
+                        "real_kwh": 0.0,
+                        "nominal_kwh": 0.0,
+                    }
+                    dc_grouped[gkey] = g
+                g["saved_kwh"] += float(hr[1] or 0.0)
+                g["pv_harvest_kwh"] += float(hr[2] or 0.0)
+                g["real_kwh"] += float(hr[3] or 0.0)
+                g["nominal_kwh"] += float(hr[4] or 0.0)
+            dc_beta_buckets = [
+                {
+                    "label": g["label"],
+                    "saved_kwh": round(g["saved_kwh"], 3),
+                    "pv_harvest_kwh": round(g["pv_harvest_kwh"], 3),
+                    "real_kwh": round(g["real_kwh"], 3),
+                    "nominal_kwh": round(g["nominal_kwh"], 3),
+                }
+                for g in dc_grouped.values()
+            ]
+
+            all_totals = self._get_dc_beta_totals_sync()
+
             return {
                 "range": rk,
                 "bucket_unit": bucket_unit,
                 "buckets": buckets,
                 "kpi": kpi,
+                "dc_beta_summary": {
+                    "range_real_kwh": round(tot_real, 3),
+                    "range_nominal_kwh": round(tot_nom, 3),
+                    "range_saved_kwh": round(tot_saved, 3),
+                    "range_pv_harvest_kwh": round(tot_pv_harv, 3),
+                    "range_offset_adj": tot_off_adj,
+                    "range_defrosts": tot_defrosts,
+                    "range_trays": tot_trays,
+                    "saved_24h_kwh": all_totals["saved_24h_kwh"],
+                    "saved_total_kwh": all_totals["saved_total_kwh"],
+                    "pv_harvest_24h_kwh": all_totals["pv_harvest_24h_kwh"],
+                    "pv_harvest_total_kwh": all_totals["pv_harvest_total_kwh"],
+                    "events_count": all_totals["events_count"],
+                    "devices": dc_devices,
+                },
+                "dc_beta_buckets": dc_beta_buckets,
                 "recent_events": recent_events,
                 "stats": self._get_stats_locked(),
             }
@@ -872,6 +1391,8 @@ class HybridHeatingAnalyticsDB:
             "SELECT COUNT(*), MIN(hour_ts), MAX(hour_ts) FROM hourly_metrics"
         ).fetchone()
         e_row = cur.execute("SELECT COUNT(*), MIN(ts), MAX(ts) FROM source_events").fetchone()
+        b_row = cur.execute("SELECT COUNT(*), COALESCE(SUM(saved_kwh), 0.0), COALESCE(SUM(real_kwh), 0.0) FROM dc_beta_hourly").fetchone()
+        be_row = cur.execute("SELECT COUNT(*) FROM dc_beta_events").fetchone()
         db_size, wal_size = self._file_sizes_locked()
         oldest_candidates = [
             x for x in (
@@ -895,6 +1416,10 @@ class HybridHeatingAnalyticsDB:
             "total_size_bytes": db_size + wal_size,
             "hourly_rows": int(h_row[0] or 0) if h_row else 0,
             "event_rows": int(e_row[0] or 0) if e_row else 0,
+            "dc_beta_hourly_rows": int(b_row[0] or 0) if b_row else 0,
+            "dc_beta_event_rows": int(be_row[0] or 0) if be_row else 0,
+            "dc_beta_saved_kwh": round(float(b_row[1] or 0.0), 3) if b_row else 0.0,
+            "dc_beta_real_kwh": round(float(b_row[2] or 0.0), 3) if b_row else 0.0,
             "pending_hours": len(self._pending_hours),
             "pending_events": len(self._pending_events),
             "oldest_ts": min(oldest_candidates) if oldest_candidates else None,
@@ -925,6 +1450,8 @@ class HybridHeatingAnalyticsDB:
             cur.execute("DELETE FROM hourly_metrics WHERE hour_ts < ?", (int(cutoff),))
             del_h = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
             cur.execute("DELETE FROM source_events WHERE ts < ?", (float(cutoff),))
+            cur.execute("DELETE FROM dc_beta_hourly WHERE hour_ts < ?", (int(cutoff),))
+            cur.execute("DELETE FROM dc_beta_events WHERE ts < ?", (float(cutoff),))
             del_e = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
             self._conn.commit()
             return {
@@ -986,8 +1513,14 @@ class HybridHeatingAnalyticsDB:
             self._pending_events = []
             self._last_tick_ts = None
             cur = self._conn.cursor()
+            self._pending_dc_beta_hours.clear()
+            self._pending_dc_beta_events.clear()
+            self._pending_dc_beta_state.clear()
             cur.execute("DELETE FROM hourly_metrics;")
             cur.execute("DELETE FROM source_events;")
+            cur.execute("DELETE FROM dc_beta_hourly;")
+            cur.execute("DELETE FROM dc_beta_events;")
+            cur.execute("DELETE FROM dc_beta_state;")
             self._conn.commit()
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             self._conn.execute("VACUUM;")

@@ -1,4 +1,4 @@
-/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.4.6) */
+/* Hybrid Heating Controller — Multilanguage Native Home Assistant Sidebar Panel (v2.5.0) */
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -152,7 +152,7 @@ class HybridHeatingPanel extends HTMLElement {
   }
 
   _versionTag() {
-    return this._data?.version || this._panel?.config?.version || "2.4.6";
+    return this._data?.version || this._panel?.config?.version || "2.5.0";
   }
 
   _hasActiveInputFocus() {
@@ -257,6 +257,9 @@ class HybridHeatingPanel extends HTMLElement {
         return;
       }
       this._data = res;
+      if (typeof window.__hhSyncBetaCardPicker === "function") {
+        window.__hhSyncBetaCardPicker(Boolean(res?.config?.dc_inverter_beta_enabled || res?.status?.dc_inverter_beta?.enabled), this._lang);
+      }
       if (!this._configDraft || discardDraft || !this._configDirty) {
         this._configDraft = JSON.parse(JSON.stringify(res.config || {}));
         this._configDirty = false;
@@ -5606,6 +5609,16 @@ class HybridHeatingPanel extends HTMLElement {
 
     const pvShareTxt = kpi.pv_free_share_pct != null ? `${kpi.pv_free_share_pct}%` : "—";
     const dtTxt = kpi.avg_delta_t != null ? `${kpi.avg_delta_t} °C` : "—";
+    const betaCfgOn = Boolean(this._data?.config?.dc_inverter_beta_enabled || status?.dc_inverter_beta?.enabled);
+    const betaAn = ad?.dc_beta_summary || null;
+    const betaBuckets = ad?.dc_beta_buckets || [];
+    const showBetaAn = Boolean(betaCfgOn || (betaAn && (betaAn.saved_total_kwh > 0 || (betaAn.devices || []).length > 0)));
+    const betaChartSeries = [
+      { key: "saved_kwh", color: "#a855f7", label: this.t("analytics.beta_series_saved") },
+      { key: "pv_harvest_kwh", color: "#facc15", label: this.t("analytics.beta_series_pv") },
+      { key: "real_kwh", color: "#38bdf8", label: this.t("analytics.beta_series_real") },
+      { key: "nominal_kwh", color: "#94a3b8", label: this.t("analytics.beta_series_nom"), dash: "5,3" },
+    ];
 
     return `
       <div class="card" style="padding:12px 16px">
@@ -5649,6 +5662,19 @@ class HybridHeatingPanel extends HTMLElement {
           <div class="an-kpi-val">${esc(kpi.active_heating_h ?? 0)} h</div>
           <div class="an-kpi-sub">${esc(this.t("analytics.kpi_hours_sub", { fc: kpi.fancoil_h ?? 0, el: kpi.electric_total_h ?? 0, eco: kpi.eco_standby_h ?? 0 }))}</div>
         </div>
+        ${showBetaAn ? `
+          <div class="an-kpi">
+            <div class="an-kpi-bar" style="background:#a855f7"></div>
+            <div class="an-kpi-lbl">🧪 ${esc(this.t("analytics.kpi_beta_title"))}</div>
+            <div class="an-kpi-val">${esc(betaAn?.range_saved_kwh ?? status?.dc_inverter_beta?.saved_24h_kwh ?? 0)} kWh</div>
+            <div class="an-kpi-sub">${esc(this.t("analytics.kpi_beta_sub", {
+              pv: betaAn?.range_pv_harvest_kwh ?? 0,
+              tot: betaAn?.saved_total_kwh ?? status?.dc_inverter_beta?.saved_total_kwh ?? 0,
+              real: betaAn?.range_real_kwh ?? 0,
+              nom: betaAn?.range_nominal_kwh ?? 0,
+            }))}</div>
+          </div>
+        ` : ""}
       </div>
 
       <div class="card">
@@ -5670,6 +5696,50 @@ class HybridHeatingPanel extends HTMLElement {
           ? `${this._renderAnalyticsSvgLines(buckets, tempSeries)}${renderLegend(tempSeries)}`
           : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this._analyticsLoading ? this.t("loading_data") : this.t("analytics.empty_hint"))}</p>`}
       </div>
+
+      ${showBetaAn ? `
+        <div class="card" style="border-color:rgba(168,85,247,0.4)">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">
+            <h3 style="margin:0;font-size:14px">🧪 ${esc(this.t("analytics.beta_chart_title"))}</h3>
+            <span style="font-size:11.5px;opacity:.75">${esc(this.t("analytics.beta_chart_sub", {
+              s24: betaAn?.saved_24h_kwh ?? status?.dc_inverter_beta?.saved_24h_kwh ?? 0,
+              stot: betaAn?.saved_total_kwh ?? status?.dc_inverter_beta?.saved_total_kwh ?? 0,
+            }))}</span>
+          </div>
+          ${betaBuckets.length
+            ? `${this._renderAnalyticsSvgLines(betaBuckets, betaChartSeries)}${renderLegend(betaChartSeries)}`
+            : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this.t("analytics.beta_no_data"))}</p>`}
+          ${(betaAn?.devices || []).length ? `
+            <div style="overflow-x:auto;margin-top:12px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>${esc(this.t("help.beta_col_dev"))}</th>
+                    <th>${esc(this.t("analytics.beta_col_hours"))}</th>
+                    <th>${esc(this.t("analytics.beta_col_mod"))}</th>
+                    <th>SCOP</th>
+                    <th>${esc(this.t("analytics.beta_col_kwh"))}</th>
+                    <th>${esc(this.t("analytics.beta_col_saved"))}</th>
+                    <th>${esc(this.t("analytics.beta_col_events"))}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${(betaAn.devices || []).map((d) => `
+                    <tr>
+                      <td><strong>${esc(d.room_name || d.entity_id)}</strong><br><small style="opacity:.65"><code>${esc(d.entity_id)}</code></small></td>
+                      <td>${d.active_h}h / ${d.standby_h}h</td>
+                      <td>${d.avg_mod_pct != null ? `~${Math.round(d.avg_mod_pct)}%` : "—"}${d.avg_watts != null ? ` (~${Math.round(d.avg_watts)}W)` : ""}</td>
+                      <td>${d.avg_scop ?? "—"}</td>
+                      <td><strong>${d.real_kwh}</strong> / ${d.nominal_kwh} kWh</td>
+                      <td style="color:#c084fc;font-weight:700">+${d.saved_kwh} kWh${d.pv_harvest_kwh > 0 ? ` <small style="color:#facc15">(☀ +${d.pv_harvest_kwh})</small>` : ""}</td>
+                      <td>❄ ${d.defrost_cnt || 0} · 🌡 ${d.tray_cnt || 0} · 🎯 ${d.offset_adj_cnt || 0}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+        </div>
+      ` : ""}
 
       <div class="card">
         <h3 style="margin:0 0 8px 0;font-size:14px">🧠 ${esc(this.t("analytics.eco_health_title"))}</h3>
@@ -5757,11 +5827,15 @@ class HybridHeatingPanel extends HTMLElement {
         const c = this._configDraft || this._data?.config || {};
         const bEnabled = Boolean(c.dc_inverter_beta_enabled);
         const bType = c.dc_inverter_compressor_type || "dc_inverter";
+        const bWin = Number(c.dc_inverter_rolling_window_hours || 72);
+        const bSamp = c.dc_inverter_sampling_mode || "event";
         const bStatus = status.dc_inverter_beta || {};
         const bDevs = bStatus.devices || {};
         const devsMap = status.devices || {};
         const bEntries = Object.entries(bDevs);
-        const sampleTotal = bEntries.reduce((acc, [, d]) => acc + (Number(d?.samples) || 0), 0);
+        const sampleTotal = bStatus.learned_samples_total ?? bEntries.reduce((acc, [, d]) => acc + (Number(d?.samples) || 0), 0);
+        const betaDocFile = (this._lang || "en").startsWith("hu") ? "BETA_DC_INVERTER_HU.md" : "BETA_DC_INVERTER_EN.md";
+        const betaDocUrl = `https://github.com/karolyia79/ha-hybrid-heating/blob/main/docs/${betaDocFile}`;
         return `
       <div class="card" id="beta-dc-inverter-card" style="${bEnabled ? "border-color:rgba(168,85,247,0.45)" : ""}">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
@@ -5769,8 +5843,13 @@ class HybridHeatingPanel extends HTMLElement {
             <h2 style="margin:0 0 4px 0">🧪 ${esc(this.t("help.beta_title"))} <span class="badge badge-purple">${esc(this.t("help.beta_tag"))}</span></h2>
             <p style="font-size:13px;opacity:.85;margin:0">${esc(this.t("help.beta_desc"))}</p>
           </div>
-          <button type="button" class="btn btn-sm" id="btn-reset-dc-beta">${esc(this.t("help.beta_reset"))}</button>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <a class="doc-btn-link" href="${esc(betaDocUrl)}" target="_blank" rel="noopener">📘 ${esc(this.t("help.beta_doc_link"))}</a>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-capture-dc-beta-bl" title="${esc(this.t("help.beta_capture_hint"))}">🎯 ${esc(this.t("help.beta_capture_bl"))}</button>
+            <button type="button" class="btn btn-sm" id="btn-reset-dc-beta">${esc(this.t("help.beta_reset"))}</button>
+          </div>
         </div>
+
         <div class="grid-form" style="margin-top:12px">
           <label class="inline-check">
             <input type="checkbox" data-cfg-bool="dc_inverter_beta_enabled" data-cfg-structural="1" ${bEnabled ? "checked" : ""}>
@@ -5784,29 +5863,93 @@ class HybridHeatingPanel extends HTMLElement {
               <option value="dc_inverter" ${bType === "dc_inverter" ? "selected" : ""}>DC-Inverter</option>
             </select>
           </label>
-          <label class="inline-check">
-            <input type="checkbox" data-cfg-bool="dc_inverter_show_power_flow" ${(c.dc_inverter_show_power_flow ?? false) ? "checked" : ""}>
-            <span>${esc(this.t("help.beta_show_pf"))}</span>
+          <label title="${esc(this.t("help.beta_window_hint"))}">
+            <span>${esc(this.t("help.beta_window"))}</span>
+            <select data-cfg-num-sel="dc_inverter_rolling_window_hours">
+              <option value="24" ${bWin === 24 ? "selected" : ""}>24 h</option>
+              <option value="72" ${bWin === 72 ? "selected" : ""}>72 h (${esc(this.t("help.beta_recommended"))})</option>
+              <option value="168" ${bWin === 168 ? "selected" : ""}>168 h (7 d)</option>
+            </select>
           </label>
-          <label class="inline-check">
-            <input type="checkbox" data-cfg-bool="dc_inverter_show_watts" ${(c.dc_inverter_show_watts ?? true) ? "checked" : ""}>
-            <span>${esc(this.t("help.beta_show_w"))}</span>
+          <label title="${esc(this.t("help.beta_sampling_hint"))}">
+            <span>${esc(this.t("help.beta_sampling"))}</span>
+            <select data-cfg-str="dc_inverter_sampling_mode">
+              <option value="event" ${bSamp === "event" ? "selected" : ""}>${esc(this.t("help.beta_samp_event"))}</option>
+              <option value="state_only" ${bSamp === "state_only" ? "selected" : ""}>${esc(this.t("help.beta_samp_state"))}</option>
+              <option value="hourly_only" ${bSamp === "hourly_only" ? "selected" : ""}>${esc(this.t("help.beta_samp_hourly"))}</option>
+            </select>
           </label>
-          <label class="inline-check">
-            <input type="checkbox" data-cfg-bool="dc_inverter_show_pct" ${(c.dc_inverter_show_pct ?? true) ? "checked" : ""}>
-            <span>${esc(this.t("help.beta_show_pct"))}</span>
+          <label title="${esc(this.t("help.beta_manual_bl_hint"))}">
+            <span>${esc(this.t("help.beta_manual_bl"))}</span>
+            <input type="number" min="0" max="10000" step="10" data-cfg-num="dc_inverter_manual_baseline_w" value="${Number(c.dc_inverter_manual_baseline_w || 0)}">
+          </label>
+          <label title="${esc(this.t("help.beta_batt_cap_hint"))}">
+            <span>${esc(this.t("help.beta_batt_cap"))}</span>
+            <input type="number" min="1" max="200" step="0.5" data-cfg-num="battery_capacity_kwh" value="${Number(c.battery_capacity_kwh ?? 10)}">
           </label>
         </div>
+
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16)">
+          <div style="font-size:12px;font-weight:700;opacity:.85;margin-bottom:6px">👁 ${esc(this.t("help.beta_visual_hdr"))}</div>
+          <div class="grid-form">
+            <label class="inline-check">
+              <input type="checkbox" data-cfg-bool="dc_inverter_show_power_flow" ${(c.dc_inverter_show_power_flow ?? false) ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_show_pf"))}</span>
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" data-cfg-bool="dc_inverter_show_watts" ${(c.dc_inverter_show_watts ?? true) ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_show_w"))}</span>
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" data-cfg-bool="dc_inverter_show_pct" ${(c.dc_inverter_show_pct ?? true) ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_show_pct"))}</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16)">
+          <div style="font-size:12px;font-weight:700;opacity:.85;margin-bottom:6px">⚡ ${esc(this.t("help.beta_opt_hdr"))}</div>
+          <div class="grid-form">
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_pv_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_dynamic_pv" ${c.dc_inverter_opt_dynamic_pv ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_pv"))}</span>
+            </label>
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_offset_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_proactive_offset" ${c.dc_inverter_opt_proactive_offset ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_offset"))}</span>
+            </label>
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_biv_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_saturation_bivalent" ${c.dc_inverter_opt_saturation_bivalent ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_biv"))}</span>
+            </label>
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_cop_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_cop_zone" ${c.dc_inverter_opt_cop_zone ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_cop"))}</span>
+            </label>
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_defrost_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_defrost_guard" ${c.dc_inverter_opt_defrost_guard ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_defrost"))}</span>
+            </label>
+            <label class="inline-check" title="${esc(this.t("help.beta_opt_batt_hint"))}">
+              <input type="checkbox" data-cfg-bool="dc_inverter_opt_battery_analytics" ${c.dc_inverter_opt_battery_analytics ? "checked" : ""}>
+              <span>${esc(this.t("help.beta_opt_batt"))}</span>
+            </label>
+          </div>
+        </div>
+
         <div class="row" style="justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px">
-          <div style="font-size:12px;opacity:.85">
+          <div style="font-size:12px;opacity:.88">
             ${esc(this.t("help.beta_stats", {
-              base: bStatus.baseline_watts != null ? `${Math.round(bStatus.baseline_watts)} W` : this.t("help.beta_cal_short"),
+              net: bStatus.net_load_watts != null ? `${Math.round(bStatus.net_load_watts)} W` : "—",
+              base: bStatus.baseline_watts != null ? `${Math.round(bStatus.baseline_watts)} W (${this.t(`help.beta_src_${bStatus.baseline_source || "none"}`)})` : this.t("help.beta_cal_short"),
               scop: bStatus.scop_est ?? "—",
               samples: sampleTotal,
             }))}
+            ${bEnabled ? `<div style="margin-top:3px;color:#c084fc;font-weight:600">💾 24h: +${Number(bStatus.saved_24h_kwh || 0).toFixed(2)} kWh · ${esc(this.t("help.beta_total_short"))}: +${Number(bStatus.saved_total_kwh || 0).toFixed(2)} kWh${bStatus.battery_autonomy_hours != null ? ` · 🔋 ~${bStatus.battery_autonomy_hours} h` : ""}</div>` : ""}
           </div>
           <button type="button" class="btn btn-ok btn-sm" id="btn-save-beta-cfg">${esc(this.t("buttons.save_settings"))}</button>
         </div>
+
         ${bEnabled && bEntries.length ? `
           <div style="overflow-x:auto;margin-top:12px">
             <table>
@@ -5825,16 +5968,23 @@ class HybridHeatingPanel extends HTMLElement {
                   const dName = devsMap[eid]?.friendly_name || eid;
                   const stLbl = this.t(`help.beta_state_${bd.state || "off"}`);
                   const confLbl = this.t(`help.beta_conf_${bd.confidence || "idle"}`);
-                  const estTxt = bd.state === "heating"
+                  const estTxt = (bd.state === "heating" || bd.state === "saturated")
                     ? `~${bd.raw_modulation_pct ?? 0}% / ~${Math.round(bd.raw_estimated_watts || 0)} W`
-                    : (bd.state === "standby" ? `~0% (~${Math.round(bd.raw_estimated_watts || 0)} W)` : "—");
+                    : (bd.state === "standby" || bd.state === "tray_heater" || bd.state === "defrost"
+                        ? `~${Math.round(bd.raw_estimated_watts || 0)} W`
+                        : "—");
+                  const extraFlags = [
+                    bd.cop_optimal ? "🌿 COP" : "",
+                    bd.short_cycling ? "🔁" : "",
+                    bd.spike_guarded ? "⚠" : "",
+                  ].filter(Boolean).join(" ");
                   return `
                     <tr>
                       <td><strong>${esc(dName)}</strong><br><small style="opacity:.65"><code>${esc(eid)}</code></small></td>
-                      <td><span class="badge ${bd.active_estimated ? "badge-ok" : "badge-muted"}">${esc(stLbl)}</span></td>
-                      <td>${esc(estTxt)}</td>
+                      <td><span class="badge ${bd.active_estimated ? "badge-ok" : (bd.state === "defrost" ? "badge-info" : (bd.state === "tray_heater" ? "badge-warn" : "badge-muted"))}">${esc(stLbl)}</span></td>
+                      <td>${esc(estTxt)} ${extraFlags ? `<small style="opacity:.8">${esc(extraFlags)}</small>` : ""}</td>
                       <td>${bd.delta_t != null ? `${Number(bd.delta_t).toFixed(1)} °C` : "—"}</td>
-                      <td>${esc(confLbl)}${bd.spike_guarded ? " ⚠" : ""}</td>
+                      <td>${esc(confLbl)}</td>
                       <td>${bd.samples ?? 0}</td>
                     </tr>`;
                 }).join("")}
@@ -5844,7 +5994,6 @@ class HybridHeatingPanel extends HTMLElement {
         ` : ""}
       </div>`;
       })()}
-
       <div class="card ${isDry ? "card-warn" : ""}">
         <div class="row" style="justify-content:space-between">
           <div>
@@ -6465,6 +6614,7 @@ class HybridHeatingPanel extends HTMLElement {
     });
     on("#btn-help-toggle-dry", "click", () => this._runAction("toggle_dry_run"));
     on("#btn-save-beta-cfg", "click", () => this._saveConfig());
+    on("#btn-capture-dc-beta-bl", "click", () => this._runAction("set_dc_inverter_beta_baseline"));
     on("#btn-reset-dc-beta", "click", () => this._runAction("reset_dc_inverter_beta"));
     r.querySelectorAll("[data-doc-download-gh]").forEach((btn) =>
       btn.addEventListener("click", () => this._downloadDocFromGithub(btn.dataset.docDownloadGh))
@@ -6588,6 +6738,15 @@ class HybridHeatingPanel extends HTMLElement {
           this._configDraft[sel.dataset.cfgStr] = e.target.value || null;
           this._markConfigDirty();
           if (sel.dataset.cfgStructural === "1") this._render();
+        })
+      );
+      r.querySelectorAll("[data-cfg-num-sel]").forEach((sel) =>
+        sel.addEventListener("change", (e) => {
+          const v = parseInt(e.target.value, 10);
+          if (!Number.isNaN(v)) {
+            this._configDraft[sel.dataset.cfgNumSel] = v;
+            this._markConfigDirty();
+          }
         })
       );
       r.querySelectorAll("[data-cfg-text]").forEach((inp) =>
