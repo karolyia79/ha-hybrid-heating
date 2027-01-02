@@ -121,6 +121,7 @@ class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
         self.coordinator.set_room_manual_override(
             self._room_id, mode=mode_str, temp=float(temp), source="virtual_room_climate"
         )
+        await self.coordinator._async_persist_runtime()
         await self.coordinator.async_request_refresh()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
@@ -137,6 +138,7 @@ class HybridHeatingRoomClimate(CoordinatorEntity, ClimateEntity):
             temp=cur_t if mode_str != "off" else None,
             source="virtual_room_climate",
         )
+        await self.coordinator._async_persist_runtime()
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:

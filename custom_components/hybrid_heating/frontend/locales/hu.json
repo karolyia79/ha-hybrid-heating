@@ -1094,7 +1094,18 @@
     "state_discharging": "Merül",
     "tt_batt_power": "Akku teljesítmény",
     "estimated_short": "becsült",
-    "batt_charging_badge": "Akku töltés (+{w} W)"
+    "batt_charging_badge": "Akku töltés (+{w} W)",
+    "tt_thermal_state": "Hőállapot",
+    "tt_inertia": "Tehetetlenség (utóhő)",
+    "thermal_state_active": "Aktív fűtés (ventilátor BE)",
+    "thermal_state_cooling": "Aktív hűtés",
+    "thermal_state_passive_flow": "Passzív átfolyás (ventilátor KI, nyitott kör)",
+    "thermal_state_inertia": "Tehetetlenségi utóhő (leállás utáni túllendülés)",
+    "thermal_state_valve_closed": "Szelep zárva (nincs átfolyás)",
+    "thermal_state_idle": "Készenlét",
+    "thermal_state_passive_short": "Passzív átfolyás",
+    "thermal_state_inertia_short": "Utóhő",
+    "thermal_state_valve_closed_short": "Szelep zárva"
   },
   "settings_v2": {
     "search_placeholder": "Keresés a 140+ beállítás között (pl. akku, felhő, PIN, görbe, Eco, gáz)…",

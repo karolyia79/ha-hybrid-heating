@@ -1,8 +1,8 @@
-/* Hybrid Heating Controller — Optional BETA Monitor Lovelace Card (v2.5.1)
+/* Hybrid Heating Controller — Optional BETA Monitor Lovelace Card (v2.5.2)
  * Registered in HA's card picker ONLY while the BETA DC-Inverter engine is enabled.
  */
 (() => {
-  const BETA_CARD_VERSION = "2.5.1";
+  const BETA_CARD_VERSION = "2.5.2";
   const BETA_CARD_TYPE = "hybrid-heating-beta-card";
 
   const I18N = {

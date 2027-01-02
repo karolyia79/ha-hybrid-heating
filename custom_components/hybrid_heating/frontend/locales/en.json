@@ -1094,7 +1094,18 @@
     "state_discharging": "Discharging",
     "tt_batt_power": "Battery power",
     "estimated_short": "est.",
-    "batt_charging_badge": "Battery charging (+{w} W)"
+    "batt_charging_badge": "Battery charging (+{w} W)",
+    "tt_thermal_state": "Thermal state",
+    "tt_inertia": "Thermal inertia (overshoot)",
+    "thermal_state_active": "Active heating (fan ON)",
+    "thermal_state_cooling": "Active cooling",
+    "thermal_state_passive_flow": "Passive flow (fan OFF, open loop)",
+    "thermal_state_inertia": "Thermal inertia (post-stop coasting)",
+    "thermal_state_valve_closed": "Valve closed (no flow)",
+    "thermal_state_idle": "Standby",
+    "thermal_state_passive_short": "Passive flow",
+    "thermal_state_inertia_short": "Inertia",
+    "thermal_state_valve_closed_short": "Valve closed"
   },
   "settings_v2": {
     "search_placeholder": "Search across 140+ settings (e.g. battery, cloud, PIN, curve, Eco, gas)…",

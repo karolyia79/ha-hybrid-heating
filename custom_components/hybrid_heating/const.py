@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.5.1"
+VERSION = "2.5.2"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -369,7 +369,7 @@ DEFAULT_WINDOW_OPEN_DELAY_SEC = 30
 DEFAULT_WINDOW_CLOSE_DELAY_SEC = 10
 DEFAULT_MANUAL_OVERRIDE_MIN = 120
 DEFAULT_STARTUP_GRACE_SEC = 120
-DEFAULT_CLEAR_OVERRIDES_ON_RESTART = True
+DEFAULT_CLEAR_OVERRIDES_ON_RESTART = False
 DEFAULT_OVERRIDE_MIN_TEMP = 17.0
 DEFAULT_OVERRIDE_MAX_TEMP = 26.0
 DEFAULT_NIGHT_FAN_START_HOUR = 21
@@ -693,6 +693,23 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.5.2",
+            "title_hu": "3-állapotú Fancoil/Tehetetlenség & Szelepzárás Kezelés + Teljes Újraindítási Perzisztencia",
+            "title_en": "3-State Fancoil/Thermal Inertia & Valve-Closure Handling + Full Restart Persistence",
+            "changes_hu": [
+                "Teljes újraindítási perzisztencia: a puffer hőmérséklet-trendje (buffer_trend, buffer_rate_c_per_h és az elmúlt 20 perc mintasora epoch-időbélyeggel) mentésre kerül és HA újraindítás / integráció-újratöltés után az első másodperctől pontos marad.",
+                "Kézi felülírások és Boost megőrzése újraindításkor: a clear_overrides_on_restart alapértéke False lett; a HA szolgáltatások, a virtuális szobatermosztátok (climate.py) és az integráció leállási ága (async_unload_entry) azonnal mentik a futó Boostot, kézi felülírásokat és puffer-trendet.",
+                "3-állapotú fancoil / vizes kör hőállapot és tehetetlenség-kezelés: a rendszer külön választja az Aktív fűtést (ventilátor BE / nyitott radiátor), a Passzív átfolyást (fancoil ventilátor KI, de meleg víz kering nyitott körön), a Tehetetlenségi utóhőt (leállás / szelepzárás utáni 15 perces túllendülés tanult overshoot_c méréssel) és a Zárt szelep / Készenlét állapotot.",
+                "Jövőbiztos kör- és fancoil-szintű szelepzárás kezelése: körönkénti osztószelep és közös körön lévő több fancoil egyedi elzárószelepe (isolation_valve) esetén is intelligensen zárja a kielégített fancoil/kör szelepét (hiszterézissel és szivattyú-védelemmel), elkerüli a hamis passzív jelzést a SCADA-n és a kártyán, a szobai hőtani modell (heat_rate / cool_rate) pedig kizárja a passzív és tehetetlenségi ablakokat.",
+            ],
+            "changes_en": [
+                "Full restart persistence: buffer temperature trend (buffer_trend, buffer_rate_c_per_h, and rolling 20-min epoch sample history) is persisted and hydrated immediately on HA restart or integration reload.",
+                "Preserved manual overrides & Boost across restarts: clear_overrides_on_restart now defaults to False; HA services, virtual room climates (climate.py), and integration unload (async_unload_entry) immediately persist active Boost, overrides, and buffer trend.",
+                "3-state fancoil / hydronic thermal state & thermal inertia tracking: cleanly separates Active Heating (fan ON / open radiator), Passive Flow (fancoil fan OFF with hot water circulating through an open loop), Thermal Inertia (15-min post-stop / post-valve-close coasting with learned overshoot_c), and Valve Closed / Standby.",
+                "Future-proof per-circuit & per-fancoil valve closure handling: intelligently closes satisfied circuit valves and per-emitter isolation valves (even with multiple fancoils on one shared circuit, with hysteresis & pump relief safety), removes false active/passive visuals on SCADA & Lovelace Card, and excludes passive/inertia windows from room heat_rate/cool_rate learning.",
+            ],
+        },
         {
             "version": "2.5.1",
             "title_hu": "BÉTA Teljes Leválasztás, 4 Logikai Javítás, Puffer/HX Szétválasztás, Külön ML-DB & AI–ML Híd + Anomália-kezelő UI",

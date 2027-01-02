@@ -1,7 +1,7 @@
-/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.5.1) */
+/* Hybrid Heating Controller — Built-in Lovelace Dashboard Card & Visual Editor (v2.5.2) */
 
 (() => {
-  const CARD_VERSION = "2.5.1";
+  const CARD_VERSION = "2.5.2";
 
   const I18N = {
     hu: {
@@ -52,6 +52,9 @@
       hybrid_short: "Hibrid",
       heating: "Fűtés",
       cooling: "Hűtés",
+      passive_flow: "Passzív átfolyás",
+      thermal_inertia: "Utóhő (tehetetl.)",
+      valve_closed: "Szelep zárva",
       active: "Aktív",
       idle: "Készenlét",
       min_short: "p",
@@ -193,6 +196,9 @@
         waiting_heat: "Fűtésre vár",
         heating_now: "Fűtés folyamatban",
         cooling_now: "Hűtés folyamatban",
+        passive_now: "Passzív átfolyás",
+        inertia_now: "Utóhő (tehetetlenség)",
+        valve_closed_now: "Szelep zárva",
         manual_until: "Kézi · {min}p múlva visszaáll",
         target_lbl: "Célhőmérséklet",
         simple_heat: "Fűtés",
@@ -275,6 +281,9 @@
       hybrid_short: "Hybrid",
       heating: "Heating",
       cooling: "Cooling",
+      passive_flow: "Passive flow",
+      thermal_inertia: "Thermal inertia",
+      valve_closed: "Valve closed",
       active: "Active",
       idle: "Standby",
       min_short: "m",
@@ -416,6 +425,9 @@
         waiting_heat: "Waiting for heat",
         heating_now: "Heating now",
         cooling_now: "Cooling now",
+        passive_now: "Passive flow",
+        inertia_now: "Thermal inertia",
+        valve_closed_now: "Valve closed",
         manual_until: "Manual · resets in {min}m",
         target_lbl: "Target",
         simple_heat: "Heat",
@@ -1132,9 +1144,14 @@
         const dst = liveStates[eid];
         if (dst && dst.state !== "unavailable" && dst.state !== "unknown") {
           const isSw = eid.startsWith("switch.") || eid.startsWith("input_boolean.");
-          const liveHeat = isSw
+          const rawLiveHeat = isSw
             ? dst.state === "on"
             : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "heating" : (dst.state === "heat" || dst.state === "heat_cool" || dst.state === "auto"));
+          const liveHeat = (rawDev.type === "fancoil")
+            ? (rawDev.hydronic_valve_closed
+                ? false
+                : ((rawDev.emitter_type && rawDev.emitter_type !== "fancoil") ? (rawLiveHeat || Boolean(rawDev.hydronic_flow_open)) : rawLiveHeat))
+            : rawLiveHeat;
           const liveCool = isSw
             ? false
             : ("hvac_action" in (dst.attributes || {}) ? dst.attributes.hvac_action === "cooling" : dst.state === "cool");
@@ -1414,6 +1431,7 @@
               background: rgba(76, 175, 80, 0.18); color: #81c784; white-space: nowrap;
             }
             .fam-pill.heat { background: rgba(239, 108, 0, 0.22); color: #ffb74d; }
+            .fam-pill.passive { background: rgba(217, 119, 6, 0.16); color: #fbbf24; border: 1px dashed rgba(245, 158, 11, 0.45); }
             .fam-pill.cool { background: rgba(0, 172, 193, 0.22); color: #4dd0e1; }
             .dial-wrap {
               position: relative; width: ${compact ? "190px" : "216px"}; height: ${compact ? "190px" : "216px"};
@@ -1523,6 +1541,12 @@
                   ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.priming_now"))}</span>`
                   : roomLaggingHeat
                   ? `<span class="fam-pill heat">⏳ ${esc(this._t("family.waiting_heat"))}</span>`
+                  : rm.thermal_state === "passive_flow"
+                  ? `<span class="fam-pill passive">~ ${esc(this._t("family.passive_now"))}</span>`
+                  : rm.thermal_state === "inertia"
+                  ? `<span class="fam-pill passive">〰 ${esc(this._t("family.inertia_now"))}</span>`
+                  : rm.thermal_state === "valve_closed"
+                  ? `<span class="fam-pill">⊗ ${esc(this._t("family.valve_closed_now"))}</span>`
                   : `<span class="fam-pill">✓ ${esc(this._t("family.ok"))}</span>`;
                 return `
                   <div class="fam-room ${stateCls}">
@@ -1943,6 +1967,12 @@
                   ? `<span class="src-chip heat">🔥 ${esc(srcNames || this._t("heating"))}</span>`
                   : rm.active_cooling
                   ? `<span class="src-chip cool">❄ ${esc(srcNames || this._t("cooling"))}</span>`
+                  : rm.thermal_state === "passive_flow"
+                  ? `<span class="src-chip passive">~ ${esc(this._t("passive_flow"))}</span>`
+                  : rm.thermal_state === "inertia"
+                  ? `<span class="src-chip passive">〰 ${esc(this._t("thermal_inertia"))}</span>`
+                  : rm.thermal_state === "valve_closed"
+                  ? `<span class="src-chip">⊗ ${esc(this._t("valve_closed"))}</span>`
                   : `<span class="src-chip">${esc(this._t("standby"))}</span>`;
                 const betaSt = st.dc_inverter_beta || {};
                 const betaDevsCard = betaSt.devices || {};
@@ -2370,6 +2400,7 @@
             background: rgba(128,128,128,0.16); color: var(--secondary-text-color, #aaa);
           }
           .src-chip.heat { background: rgba(239,108,0,0.22); color: #ffb74d; }
+          .src-chip.passive { background: rgba(217,119,6,0.16); color: #fbbf24; border: 1px dashed rgba(245,158,11,0.45); }
           .src-chip.cool { background: rgba(0,172,193,0.22); color: #4dd0e1; }
           .src-chip.hybrid { background: rgba(106,27,154,0.22); color: #ce93d8; }
           .ov-chip {

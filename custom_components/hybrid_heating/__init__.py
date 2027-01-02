@@ -37,6 +37,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             coord.activate_room_boost(str(room_id), minutes=minutes, delta=delta)
         else:
             coord.activate_boost(minutes=minutes, delta=delta)
+        await coord._async_persist_runtime()
         await coord.async_request_refresh()
 
     async def _srv_cancel_boost(call: ServiceCall) -> None:
@@ -48,6 +49,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             coord.cancel_room_boost(str(room_id))
         else:
             coord.cancel_boost()
+        await coord._async_persist_runtime()
         await coord.async_request_refresh()
 
     async def _srv_set_room_override(call: ServiceCall) -> None:
@@ -58,6 +60,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         mode = str(call.data.get("hvac_mode", "heat"))
         temp = float(call.data["temp"]) if mode != "off" and call.data.get("temp") is not None else None
         coord.set_room_manual_override(room_id, mode=mode, temp=temp, source="ha_service")
+        await coord._async_persist_runtime()
         await coord.async_request_refresh()
 
     async def _srv_clear_overrides(_call: ServiceCall) -> None:
@@ -65,6 +68,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         if coord is None:
             return
         coord.clear_manual_override(None)
+        await coord._async_persist_runtime()
         await coord.async_request_refresh()
 
     async def _srv_set_control_mode(call: ServiceCall) -> None:
@@ -174,6 +178,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domain_data = hass.data.get(DOMAIN, {})
         coord = domain_data.pop(entry.entry_id, None)
         if coord is not None:
+            if hasattr(coord, "_async_persist_runtime"):
+                try:
+                    await coord._async_persist_runtime()
+                except Exception:
+                    pass
             if hasattr(coord, "async_shutdown"):
                 coord.async_shutdown()
             if hasattr(coord, "async_close_analytics"):

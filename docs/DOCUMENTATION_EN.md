@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.5.1`  
+> **Version:** `v2.5.2`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -312,6 +312,7 @@ Starting pipe priming on a cooling buffer near `buffer_min_temp` (e.g., `40 °C`
 
 * **Full System Awareness (`hydronic_carrying_load`):** On a viable (unlatched) buffer, `eco_standby`, `overrun`, `min_off_hold`, `preheat`, and `active_demand` are all recognized as active warm-buffer hydronic operation — so parking or waking the pump **never falsely triggers split ACs**. When `depletion_latch` engages, hydronic load is released immediately to backup heating.
 * **External Room Sensor Priority:** Once the room thermometer reaches `target + 0.1 °C`, room demand immediately clears even if a fancoil's cooler internal sensor still reports `hvac_action: heating`.
+* **3-State Fancoil / Thermal Inertia & Circuit/Per-Fancoil Valve Closure (`v2.5.2`):** While the pump runs, the engine cleanly separates **Active Heating** (fancoil fan ON / open radiator — vivid orange), **Passive Flow** (fancoil fan OFF on an open loop — thin amber dashed pipe & `~ Passive flow`), **Thermal Inertia** (15-min post-stop / post-valve-close coasting that learns per-room `overshoot_c` and excludes inertia from `cool_rate` learning), and **Valve Closed**. Both manifold circuit valves and per-fancoil isolation valves (`isolation_valve`, even with multiple fancoils on one shared circuit) close automatically with anti-chatter hysteresis once satisfied, eliminating false passive-flow indicators on SCADA and Lovelace cards.
 
 ---
 
@@ -537,7 +538,7 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Window open pause delay (s) | `window_open_delay_sec` | `30` | Advanced | Ignores brief door/window openings (`0–600 s`) |
 | Window close resume delay (s) | `window_close_delay_sec` | `10` | Advanced | Resumes heating after all windows stay closed for this long (`0–600 s`) |
 | Startup grace window (s) | `startup_grace_sec` | `120` | Advanced | Ignores external thermostat state spikes right after HA restarts |
-| Clear old manual overrides on HA restart | `clear_overrides_on_restart` | `true` | Advanced | Starts cleanly on schedule after HA reboot |
+| Clear old manual overrides on HA restart | `clear_overrides_on_restart` | `false` (`v2.5.2`) | Advanced | Defaults to **`false`** — preserves unexpired manual thermostat overrides and active Boost across HA restarts; check to reset cleanly on reboot |
 | Manual override min / max temp (°C) | `manual_override_min_temp` / `manual_override_max_temp` | `17.0` / `26.0` | Advanced | Rejects out-of-range glitch values from external thermostats |
 | Permanently unlock Kids card | `kids_control_enabled` | `false` | Simple | When `false`, Kids card stays locked until enabled or unlocked via PIN |
 | Kids card min / max temperature (°C) | `kids_min_temp` / `kids_max_temp` | `19.5` / `23.0` | Simple | Hard temperature band enforced in both UI and backend |
@@ -1312,7 +1313,7 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 | :--- | :--- |
 | `/config/.storage/core.config_entries` | All parameters and entity mappings from the **Settings** tab (v2.0 Category Menu) |
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Complete **Winter & Summer Master Schedule (`master_weeks`)** and per-device custom schedules (1–4 weeks), 24h templates, special days, rooms, heating circuits, passive gas convectors, SCOP 1 wattage/stages & `frost_only` flags, mirror thermostats, window sensors, offsets, and hysteresis |
-| `/config/.storage/hybrid_heating_runtime_<entry_id>` | Runtime state: master switch, control mode, battery depletion latch (`battery_can_discharge`), **Pump Eco learned pipe constant (`k_factor`)** & saved runtime counters, persistent dynamic AC offsets, PV/battery runtime & kWh totals, pre-startup snapshot |
+| `/config/.storage/hybrid_heating_runtime_<entry_id>` | Runtime state: master switch, control mode, battery depletion latch (`battery_can_discharge`), **buffer trend & 20-min rolling epoch history (`buffer_trend`, `buffer_rate_c_per_h`, `buffer_history_epoch`, `v2.5.2`)**, **active Boost & manual overrides** (flushed on unload), **Pump Eco learned pipe constant (`k_factor`)**, per-room **thermal inertia overshoot (`overshoot_c`)**, persistent dynamic AC offsets, PV/battery runtime & kWh totals, pre-startup snapshot |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Active **Self-Learning** recorder state and collected hourly sample buckets |
 | `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Standalone WAL-mode local **SQLite analytics database** (`v2.3.0+`): `hourly_metrics` (extended in `v2.5.1` with dedicated `priming_sec`, `antiseize_sec`, `stagnant_buf_sec`, and `hx_drop_priming` columns) & `source_events` tables flushed every 5 minutes with zero HA Recorder bloat; managed under *Settings → Database Maintenance* |
 | `/config/.storage/hybrid_heating_ml_<entry_id>.db` | Standalone WAL-mode local **SQLite ML numerical database** (`v2.5.1+`): `ml_samples` (5/10-min grid), `ml_interventions`, and `ai_proposal_reviews` (`pending_review` quarantine with `ml`/`ai` source tagging); managed from the topbar **`🤖 AI`** modal, completely isolated from `analytics.db` |
@@ -1320,7 +1321,7 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.5.1-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.5.2-YYYY-MM-DD.json`):
 
 * **Unified ZIP Archive & Optional SQLite Restore (`v2.3.0`):** **Full Backup (ZIP)** packages `config.json` together with an optional transactionally consistent `sqlite3.backup()` snapshot of `analytics.db` in a single `.zip` file. The restore wizard accepts both legacy `.json` and `.zip` backups, validating ZIP member safety and `PRAGMA integrity_check` before optionally restoring analytics history. Under **Settings → Database Maintenance**, you can configure automatic retention (`analytics_retention_days`, default `180` days, `0` = unlimited) and run manual `Purge`, `VACUUM`, `Integrity Check`, or `Full Reset`.
 * **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 153 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
@@ -1374,4 +1375,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.5.1`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.5.2`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*

@@ -1192,6 +1192,7 @@ class HybridHeatingPanel extends HTMLElement {
         .scada-flow { stroke-dasharray: 10 8; animation: hhFlow 1.2s linear infinite; }
         .scada-flow-slow { stroke-dasharray: 8 10; animation: hhFlow 2.2s linear infinite; }
         .scada-flow-rev { stroke-dasharray: 10 8; animation: hhFlowRev 1.2s linear infinite; }
+        .scada-flow-passive { stroke-dasharray: 4 7; animation: hhFlow 3.0s linear infinite; opacity: 0.72; }
         .scada-spin { transform-box: fill-box; transform-origin: center; animation: hhSpin 1.8s linear infinite; }
         .scada-pulse { animation: hhPulse 1.6s ease-in-out infinite; }
         @keyframes hhFlow { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
@@ -2593,15 +2594,23 @@ class HybridHeatingPanel extends HTMLElement {
     return out;
   }
 
-  _renderScadaEmitterBadge(d, bx, by, bw, bh, isCoolGlobal, forceHeat = false) {
+  _renderScadaEmitterBadge(d, bx, by, bw, bh, isCoolGlobal, roomPassiveMode = "") {
     const et = d.emitter_type || (d.type === "ac" ? "ac" : "fancoil");
     const isWarn = Boolean(d.unmonitored || d.missing_indicator);
-    const isHeat = Boolean(!isWarn && (d.active_heating || (forceHeat && d.type === "fancoil" && !d.active_cooling)));
+    const isValveClosed = Boolean(d.hydronic_valve_closed);
     const isCool = Boolean(!isWarn && d.active_cooling);
+    const isHeat = Boolean(!isWarn && !isValveClosed && d.active_heating);
+    const isPassive = Boolean(
+      !isWarn && !isHeat && !isCool && !isValveClosed && d.type === "fancoil" && (
+        d.thermal_state === "passive_flow"
+        || roomPassiveMode === "passive_flow"
+        || roomPassiveMode === "inertia"
+      )
+    );
     const on = isHeat || isCool;
-    const col = isWarn ? "#f59e0b" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#64748b"));
-    const bg = isWarn ? "rgba(245,158,11,0.18)" : (isCool ? "rgba(56,189,248,0.14)" : (isHeat ? "rgba(249,115,22,0.16)" : "rgba(30,41,59,0.85)"));
-    const stroke = isWarn ? "#ef4444" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : "#334155"));
+    const col = isWarn ? "#f59e0b" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : (isPassive ? "#d97706" : "#64748b")));
+    const bg = isWarn ? "rgba(245,158,11,0.18)" : (isCool ? "rgba(56,189,248,0.14)" : (isHeat ? "rgba(249,115,22,0.18)" : (isPassive ? "rgba(217,119,6,0.12)" : "rgba(30,41,59,0.85)")));
+    const stroke = isWarn ? "#ef4444" : (isCool ? "#38bdf8" : (isHeat ? "#f97316" : (isPassive ? "rgba(245,158,11,0.55)" : "#334155")));
     const hasValve = Boolean(d.isolation_valve);
     const ix = bx + Math.round((bw - 30) / 2);
     const iy = by + 4;
@@ -2739,14 +2748,16 @@ class HybridHeatingPanel extends HTMLElement {
         <line x1="${ix + 6}" y1="${iy + 9.5}" x2="${ix + 24}" y2="${iy + 9.5}" stroke="${col}" stroke-width="1.1"/>
         <line x1="${ix + 6}" y1="${iy + 13}" x2="${ix + 24}" y2="${iy + 13}" stroke="${col}" stroke-width="1.1" opacity="0.75"/>
         <line x1="${ix + 6}" y1="${iy + 16.5}" x2="${ix + 24}" y2="${iy + 16.5}" stroke="${col}" stroke-width="1.1" opacity="0.5"/>
-        ${hasValve ? `<circle cx="${ix + 28}" cy="${iy + 18}" r="2.3" fill="#38bdf8" stroke="#0f172a" stroke-width="0.6"/>` : ""}`;
+        ${isPassive ? `<text x="${ix + 15}" y="${iy + 4.5}" text-anchor="middle" fill="#fbbf24" font-size="6.8" font-weight="700">~</text>` : ""}
+        ${hasValve ? `<circle cx="${ix + 28}" cy="${iy + 18}" r="2.5" fill="${isValveClosed ? "#ef4444" : "#22c55e"}" stroke="#0f172a" stroke-width="0.7"/>` : ""}`;
     }
 
+    const dashAttr = isWarn ? 'stroke-dasharray="4,2"' : (isPassive ? 'stroke-dasharray="3,2"' : "");
     return `
       <g>
-        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="${isWarn ? 1.6 : 1.1}" ${isWarn ? 'stroke-dasharray="4,2"' : ""}/>
+        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="${isWarn ? 1.6 : 1.1}" ${dashAttr}/>
         ${art}
-        <text x="${bx + bw / 2}" y="${by + bh - 3}" text-anchor="middle" fill="${on ? "#f8fafc" : "#94a3b8"}" font-size="8.8" font-weight="700">${esc(lbl)}</text>
+        <text x="${bx + bw / 2}" y="${by + bh - 3}" text-anchor="middle" fill="${on ? "#f8fafc" : (isPassive ? "#fcd34d" : "#94a3b8")}" font-size="8.8" font-weight="700">${esc(lbl)}</text>
       </g>`;
   }
 
@@ -2856,12 +2867,18 @@ class HybridHeatingPanel extends HTMLElement {
       const mx = (x1 + x2) / 2;
       return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
     };
-    const addPipe = (d, color, active, slow, ttTitle, ttRows, reverse = false) => {
-      const cls = active ? (reverse ? "scada-flow-rev" : (slow ? "scada-flow-slow" : "scada-flow")) : "";
+    const addPipe = (d, color, active, slow, ttTitle, ttRows, reverse = false, passive = false) => {
+      const cls = active
+        ? (reverse ? "scada-flow-rev" : (slow ? "scada-flow-slow" : "scada-flow"))
+        : (passive ? "scada-flow-passive" : "");
+      const baseStroke = active ? color : (passive ? "#d97706" : "#334155");
+      const baseWidth = active ? 5 : (passive ? 3.0 : 2.6);
+      const baseOp = active ? 0.30 : (passive ? 0.24 : 0.45);
       pipes.push(`
         <g>
-          <path d="${d}" fill="none" stroke="${active ? color : "#334155"}" stroke-width="${active ? 5 : 2.6}" stroke-linecap="round" opacity="${active ? 0.30 : 0.45}"/>
+          <path d="${d}" fill="none" stroke="${baseStroke}" stroke-width="${baseWidth}" stroke-linecap="round" opacity="${baseOp}"/>
           ${active ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" class="${cls}"/>` : ""}
+          ${(!active && passive) ? `<path d="${d}" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" class="${cls}"/>` : ""}
           <path d="${d}" class="scada-pipe-hit" ${ttAttr(ttTitle, ttRows)}/>
         </g>`);
     };
@@ -3064,15 +3081,20 @@ class HybridHeatingPanel extends HTMLElement {
       const rDevs = rDevIds.map((id) => devsMap[id]).filter(Boolean);
       const hasRoomHydro = rDevs.some((d) => d.type === "fancoil");
       const hasRoomAc = rDevs.some((d) => d.type === "ac" || d.type === "direct_electric");
-      const hydroOn = rDevs.some((d) => d.type === "fancoil" && (d.active_heating || d.active_cooling));
-      const hasUnvalvedHydro = rDevIds.some((id) => {
-        const d = devsMap[id];
-        if (!d || d.type !== "fancoil" || d.isolation_valve) return false;
-        const devCirc = circuits.find((c) => (c.devices || []).includes(id));
-        if (devCirc && devCirc.control_entity) return false;
-        return !devCirc || devCirc.enabled !== false;
-      });
-      const passiveFlow = Boolean(hydronicActive && !isCool && (hasUnvalvedHydro || rp.rm.passive_warming));
+      const hydroDevs = rDevs.filter((d) => d.type === "fancoil");
+      const hydroOn = hydroDevs.some((d) => !d.hydronic_valve_closed && (d.active_heating || d.active_cooling));
+      const hydroValveClosed = Boolean(hydroDevs.length && hydroDevs.every((d) => d.hydronic_valve_closed));
+      const passiveFlow = Boolean(
+        hydronicActive
+        && !isCool
+        && !hydroOn
+        && !hydroValveClosed
+        && (
+          rp.rm.passive_flow
+          || hydroDevs.some((d) => d.thermal_state === "passive_flow" || d.hydronic_flow_open)
+          || (!hasRoomHydro && !hasRoomAc && rp.rm.passive_warming)
+        )
+      );
       const acOn = rDevIds.some((id) => {
         const d = devsMap[id];
         if (!d) return false;
@@ -3082,16 +3104,24 @@ class HybridHeatingPanel extends HTMLElement {
       });
 
       if (hydroSourceNode && (hasRoomHydro || (!hasRoomAc && hasHydronic))) {
+        const pipeStateLbl = (hydroOn && hydronicActive)
+          ? this.t("scada.thermal_state_active")
+          : (hydroValveClosed
+              ? this.t("scada.thermal_state_valve_closed")
+              : (passiveFlow ? this.t("scada.thermal_state_passive_flow") : this.t("scada.state_idle")));
         addPipe(
           bezier(hydroSourceNode.x + hydroSourceNode.w, hydroSourceNode.cy, rp.x, rp.cy + (hasRoomAc ? 14 : 0)),
           hydronicColor,
-          (hydroOn && hydronicActive) || passiveFlow,
+          Boolean(hydroOn && hydronicActive),
           false,
           `${this.t("scada.pipe_hydronic_flow")} → ${rp.rm.name}`,
           [
+            [this.t("scada.tt_thermal_state"), pipeStateLbl],
             ["Szoba", rp.rm.room_temp != null ? `${f1(rp.rm.room_temp)} °C` : "—"],
             ["Cél", rp.rm.effective_target != null ? `${rp.rm.effective_target} °C` : "—"],
-          ]
+          ],
+          false,
+          passiveFlow
         );
       }
       if (pos.elec_hub && hasRoomAc) {
@@ -3511,10 +3541,14 @@ class HybridHeatingPanel extends HTMLElement {
         }
         return d;
       }).filter(Boolean);
-      const isPassiveWarm = Boolean(rm.passive_warming && hydronicActive && !isCool);
       const rmActiveFromDevs = rDevs.some((d) => d.active_heating);
-      const isActiveHeat = Boolean((betaGatePf && rDevIds.some((id) => betaDevs[id])) ? (rmActiveFromDevs || isPassiveWarm) : (rm.active_heating || isPassiveWarm));
+      const isActiveHeat = Boolean((betaGatePf && rDevIds.some((id) => betaDevs[id])) ? rmActiveFromDevs : rm.active_heating);
       const isActiveCool = Boolean(rm.active_cooling);
+      const rmThermalState = rm.thermal_state || (isActiveCool ? "cooling" : (isActiveHeat ? "active" : (rm.passive_warming && hydronicActive && !isCool ? "passive_flow" : "idle")));
+      const isPassiveFlow = Boolean(!isActiveHeat && !isActiveCool && (rmThermalState === "passive_flow" || rm.passive_flow));
+      const isInertia = Boolean(!isActiveHeat && !isActiveCool && !isPassiveFlow && (rmThermalState === "inertia" || rm.thermal_inertia));
+      const isValveClosed = Boolean(!isActiveHeat && !isActiveCool && (rmThermalState === "valve_closed" || rm.hydronic_valve_closed));
+      const roomPassiveMode = isPassiveFlow ? "passive_flow" : (isInertia ? "inertia" : "");
       const roomPgas = Array.isArray(rm.passive_gas_convectors) ? rm.passive_gas_convectors : [];
       const hasPgasWarn = Boolean(rm.passive_gas_warning || roomPgas.some((pg) => pg.unmonitored || pg.missing_indicator));
       const winPaused = rDevs.some((d) => d.window_paused);
@@ -3522,7 +3556,13 @@ class HybridHeatingPanel extends HTMLElement {
         ? "#f59e0b"
         : (winPaused
             ? "#64748b"
-            : (rm.boost_active ? "#fb923c" : (isActiveCool ? "#38bdf8" : (isActiveHeat ? "#f97316" : "#334155"))));
+            : (rm.boost_active
+                ? "#fb923c"
+                : (isActiveCool
+                    ? "#38bdf8"
+                    : (isActiveHeat
+                        ? "#f97316"
+                        : ((isPassiveFlow || isInertia) ? "rgba(217,119,6,0.65)" : "#334155")))));
       const smBadges = this._scadaRoomSmartBadges(rm);
 
       const badgeW = 54;
@@ -3543,7 +3583,7 @@ class HybridHeatingPanel extends HTMLElement {
         const startBx = rp.x + rp.w - 12 - totalW;
         const startBy = rp.y + rp.h - badgeH - 10;
         emitterSvg = shownDevs.map((d, k) =>
-          this._renderScadaEmitterBadge(d, startBx + k * (badgeW + badgeGap), startBy, badgeW, badgeH, isCool, isPassiveWarm)
+          this._renderScadaEmitterBadge(d, startBx + k * (badgeW + badgeGap), startBy, badgeW, badgeH, isCool, roomPassiveMode)
         ).join("");
       } else {
         // Monitor-only room (e.g. dumb radiator + thermometer)
@@ -3560,6 +3600,10 @@ class HybridHeatingPanel extends HTMLElement {
       const tt = ttAttr(rm.name, [
         ["Hőmérséklet / Cél", `${rm.room_temp != null ? `${f1(rm.room_temp)} °C` : "—"} → ${rm.effective_target != null ? `${f1(rm.effective_target)} °C` : "—"}`],
         rm.room_humidity != null ? ["Páratartalom / Harmatpont", `${this._f0(rm.room_humidity)}% / ${rm.dew_point != null ? f1(rm.dew_point) : "—"} °C`] : null,
+        [this.t("scada.tt_thermal_state"), this.t(`scada.thermal_state_${rmThermalState}`)],
+        (isInertia || rm.inertia_overshoot_c > 0 || rm.learned_overshoot_c > 0)
+          ? [this.t("scada.tt_inertia"), `+${f1(rm.inertia_overshoot_c || 0)} °C${rm.learned_overshoot_c > 0 ? ` (tanult: +${f1(rm.learned_overshoot_c)} °C)` : ""}`]
+          : null,
         rm.active_heat_source_names?.length ? ["Aktív forrás", rm.active_heat_source_names.join(", ")] : null,
         sm.heat_rate ? [this.t("scada.tt_room_rates"), `+${sm.heat_rate} / -${sm.cool_rate} °C/h`] : null,
         smBadges.length ? ["Okos spórolás", smBadges.join(" · ")] : null,
@@ -3602,11 +3646,19 @@ class HybridHeatingPanel extends HTMLElement {
 
       nodes.push(`
         <g class="scada-node" data-scada-open="room:${esc(rm.id)}" ${tt}>
-          <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(hasPgasWarn || isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}" ${hasPgasWarn ? 'stroke-dasharray="6,3"' : ""}/>
+          <rect x="${rp.x}" y="${rp.y}" width="${rp.w}" height="${rp.h}" rx="12" fill="#0f172a" stroke="${borderCol}" stroke-width="${(hasPgasWarn || isActiveHeat || isActiveCool || rm.boost_active) ? 2.2 : 1.5}" ${hasPgasWarn ? 'stroke-dasharray="6,3"' : ((isPassiveFlow || isInertia) ? 'stroke-dasharray="5,3"' : "")}/>
           <text x="${rp.x + 14}" y="${rp.y + 23}" fill="#e2e8f0" font-size="13.5" font-weight="700">${esc(rm.name)}${hasPgasWarn ? " ⚠️" : ""}${winPaused ? " 🪟" : ""}${rm.manual_override_active ? " ✋" : ""}${rm.boost_active ? " 🚀" : ""}</text>
           ${rmBetaPill
             ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="${rmBetaPill.col}" font-size="10" font-weight="700">${esc(rmBetaPill.text)}${smBadges.length ? ` · ${esc(smBadges[0])}` : ""}</text>`
-            : (smBadges.length ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#4ade80" font-size="10" font-weight="700">${esc(smBadges[0])}</text>` : "")}
+            : (smBadges.length
+                ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#4ade80" font-size="10" font-weight="700">${esc(smBadges[0])}</text>`
+                : (isPassiveFlow
+                    ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#fbbf24" font-size="9.5" font-weight="700">~ ${esc(this.t("scada.thermal_state_passive_short"))}</text>`
+                    : (isInertia
+                        ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#fcd34d" font-size="9.5" font-weight="700">〰 ${esc(this.t("scada.thermal_state_inertia_short"))}</text>`
+                        : (isValveClosed
+                            ? `<text x="${rp.x + rp.w - 12}" y="${rp.y + 22}" text-anchor="end" fill="#94a3b8" font-size="9.5" font-weight="700">⊗ ${esc(this.t("scada.thermal_state_valve_closed_short"))}</text>`
+                            : ""))))}
           <text x="${rp.x + 14}" y="${rp.y + 56}" fill="#f8fafc" font-size="21" font-weight="800">${rm.room_temp != null ? `${f1(rm.room_temp)}°C` : "—"}</text>
           <text x="${rp.x + 14}" y="${rp.y + 76}" fill="${isActiveCool ? "#38bdf8" : "#fb923c"}" font-size="12.5" font-weight="700">→ ${rm.effective_target != null ? `${rm.effective_target}°C` : "—"}${rm.room_humidity != null ? `  💧${Math.round(rm.room_humidity)}%` : ""}</text>
           ${emitterSvg}

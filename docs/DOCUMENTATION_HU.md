@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.5.1`  
+> **Verzió:** `v2.5.2`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -312,6 +312,7 @@ Hűlő puffernél a `buffer_min_temp` (pl. `40 °C`) környéki cső-előmelegí
 
 * **Teljes rendszer-tudatosság (`hydronic_carrying_load`):** Élhető (nem reteszelt) puffernél a vezérlő az `eco_standby`, `overrun`, `min_off_hold`, `preheat` és az `active_demand` állapotokat is aktív vizes üzemként ismeri fel — így a szivattyú parkolásakor **soha nem indítja be tévesen a klímákat**. Lemerülési retesz (`depletion_latch`) esetén viszont azonnal elengedi a terhelést a tartaléknak.
 * **Külső szobahőmérő elsőbbsége:** Amint a szobahőmérő eléri a `célhőfok + 0,1 °C`-ot, a szoba igénye azonnal megszűnik akkor is, ha a fancoil saját belső érzékelője hidegebbet mérve még `hvac_action: heating` állapotot jelezne.
+* **3-állapotú fancoil / tehetetlenség és kör-/fancoil-szelepzárás (`v2.5.2`):** Futó szivattyú mellett a rendszer külön választja az **Aktív fűtést** (fancoil ventilátor BE / nyitott radiátor — élénk narancs), a **Passzív átfolyást** (fancoil ventilátor KI, de nyitott körön kering a meleg víz — halvány borostyán szaggatott cső és `~ Passzív átfolyás` jelzés), a **Tehetetlenségi utóhőt** (leállás vagy szelepzárás utáni 15 perces túllendülés, amelyből tanulja a szoba `overshoot_c` értékét és védi a `cool_rate` modellt) és a **Zárt szelep** állapotot. Körszintű osztószelepnél és közös körön lévő több fancoil egyedi elzárószelepénél (`isolation_valve`) a kielégített egység szelepét hiszterézissel automatikusan lezárja, ilyenkor a SCADA és a kártya nem jelez hamis passzív átfolyást.
 
 ---
 
@@ -536,7 +537,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Ablaknyitás szüneteltetési késleltetés (mp) | `window_open_delay_sec` | `30` | Haladó | Rövid ajtó-/ablaknyitásra ne kapcsoljon le feleslegesen (`0–600 mp`) |
 | Ablakzárás újraindítási késleltetés (mp) | `window_close_delay_sec` | `10` | Haladó | Zárás után ennyi másodperccel indítja újra a fűtést (`0–600 mp`) |
 | Indulási türelmi ablak (mp) | `startup_grace_sec` | `120` | Haladó | HA újraindítás után ennyi ideig figyelmen kívül hagyja a külső termosztátok ugrásait |
-| Régi kézi felülbírálások törlése újraindításkor | `clear_overrides_on_restart` | `true` | Haladó | Ha be van pipálva, HA restart után tiszta lappal, órarend szerint indul |
+| Régi kézi felülbírálások törlése újraindításkor | `clear_overrides_on_restart` | `false` (`v2.5.2`) | Haladó | Alapértelmezetten **`false`** — HA újraindításkor megőrzi a még le nem járt kézi termosztát-felülírásokat és a futó Boostot; bepipálva tiszta órarenddel indul |
 | Kézi felülbírálás min / max hőfok (°C) | `manual_override_min_temp` / `manual_override_max_temp` | `17,0` / `26,0` | Haladó | Ezen a sávon kívüli téves/hibás termosztát-értékeket a vezérlő elutasítja |
 | Gyerek kártya állandó engedélyezése | `kids_control_enabled` | `false` | Egyszerű | Ha `false`, a Gyerek kártya zárolt, amíg nem engedélyezed vagy nem írják be a PIN-t |
 | Gyerek kártya min / max hőfok (°C) | `kids_min_temp` / `kids_max_temp` | `19,5` / `23,0` | Egyszerű | Kemény sávkorlát a Gyerek kártya csúszkájához (backend oldalon is kényszerítve!) |
@@ -1309,7 +1310,7 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 | :--- | :--- |
 | `/config/.storage/core.config_entries` | Az integráció összes **Beállítások** fülön megadott paramétere és entitás-hozzárendelése (v2.0 kategória-menü) |
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Teljes **Téli és Nyári Fő órarend (`master_weeks`)** és eszközönkénti egyedi órarendek (1–4 hét), 24 órás sablonok, különleges napok, helyiségek, fűtőkörök, passzív gázkonvektorok, SCOP 1 teljesítmény/fokozat és `frost_only` beállítások, tükörtermosztátok, ablakérzékelők, eltolások és hiszterézisek |
-| `/config/.storage/hybrid_heating_runtime_<entry_id>` | Futásidejű állapotok: főkapcsoló, vezérlési mód, akku-lemerülés retesz (`battery_can_discharge`), **Pump Eco öntanult csőállandó (`k_factor`)** és megtakarított futásidők, tartós dinamikus klíma-eltolások, üzemóra/kWh számlálók, indulási pillanatkép |
+| `/config/.storage/hybrid_heating_runtime_<entry_id>` | Futásidejű állapotok: főkapcsoló, vezérlési mód, akku-lemerülés retesz (`battery_can_discharge`), **puffer trend & 20 perces mintasor (`buffer_trend`, `buffer_rate_c_per_h`, `buffer_history_epoch`, `v2.5.2`)**, **futó Boost & kézi felülírások** (leálláskor is mentve), **Pump Eco öntanult csőállandó (`k_factor`)**, szobai **tehetetlenségi túllendülés (`overshoot_c`)**, tartós dinamikus klíma-eltolások, üzemóra/kWh számlálók, indulási pillanatkép |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Az **Öntanuló** rögzítő aktuális állapota és összegyűjtött órás mintái |
 | `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Önálló, `WAL` módú helyi **SQLite elemző adatbázis** (`v2.3.0+`): `hourly_metrics` (`v2.5.1`-től külön `priming_sec`, `antiseize_sec`, `stagnant_buf_sec` és `hx_drop_priming` oszlopokkal) és `source_events` táblák 5 perces kötegelt mentéssel, 0 HA Recorder-terheléssel; a *Beállítások → Adatbázis karbantartás* menüből felügyelhető |
 | `/config/.storage/hybrid_heating_ml_<entry_id>.db` | Különálló, `WAL` módú helyi **SQLite ML numerikus adatbázis** (`v2.5.1+`): `ml_samples` (5/10 perces rács), `ml_interventions` és `ai_proposal_reviews` (`pending_review` karantén, `ml`/`ai` forrásjelölés); a fejléci **`🤖 AI`** ablakból felügyelhető, az `analytics.db`-től teljesen független |
@@ -1317,7 +1318,7 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.5.1-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.5.2-ÉÉÉÉ-HH-NN.json`):
 
 * **Egységes ZIP csomag és opcionális SQLite visszaállítás (`v2.3.0`):** A **Teljes mentés (ZIP)** gomb egyetlen `.zip` fájlba csomagolja a `config.json`-t és (ha be van pipálva) az online `sqlite3.backup()` API-val készült konzisztens `analytics.db` pillanatképet. Visszaállításkor a régi `.json` és az új `.zip` fájlok is feltölthetők, az `analytics.db` visszatöltése külön opcionális jelölőnégyzettel, útvonal-szűréssel és `PRAGMA integrity_check` vizsgálattal történik. A **Beállítások → Adatbázis karbantartás** menüben beállítható az automatikus megőrzés (`analytics_retention_days`, alapértelmezett `180` nap, `0` = korlátlan), illetve elvégezhető kézi tisztázás (`Purge`), tömörítés (`VACUUM`), épségellenőrzés és teljes nullázás.
 * **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 153 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
@@ -1371,4 +1372,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.5.1` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.5.2` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
