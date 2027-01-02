@@ -1,6 +1,6 @@
 # Hibrid Fűtésvezérlő (Hybrid Heating Controller) — Teljes Telepítési, Működési és Konfigurációs Kézikönyv
 
-> **Verzió:** `v2.5.0`  
+> **Verzió:** `v2.5.1`  
 > **Integráció:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Nyelv:** Magyar (HU)
 
@@ -290,7 +290,7 @@ Hagyományos pufferes fűtésnél a fűtőköri szivattyú sokszor akkor is foly
 
 A Pump Eco még kikapcsolt állapotban is csendben méri a valódi hideg csőfelfutásokat: amikor a szivattyú stabilan meleg, élhető pufferről indul el egy legalább `return_min_temp - 2,5 °C`-os visszatérő csővel, leméri, hány perc (`eff_min`) alatt éri el a visszatérő víz a `return_min_temp` értéket.
 
-* **Passzívan tanult hőcserélő-esés (`ΔT_HX`):** Ha van előremenő hőmérő (`flow_temp_sensor`), a rendszer üzemi keringetés közben folyamatosan tanulja a puffer és az osztó előremenő közötti hőesést ($\Delta T_{\text{HX}} = T_{\text{puffer}} - T_{\text{előremenő}}$), így a képlet a ténylegesen rendelkezésre álló előremenő vízzel számol ($T_{\text{forrás}} = T_{\text{puffer}} - \Delta T_{\text{HX}}$).
+* **Passzívan tanult hőcserélő-esés (`ΔT_HX`) — priming- és letapadásgátló-szűréssel (`v2.5.1`):** Ha van előremenő hőmérő (`flow_temp_sensor`), a rendszer üzemi keringetés közben folyamatosan tanulja a puffer és az osztó előremenő közötti hőesést ($\Delta T_{\text{HX}} = T_{\text{puffer}} - T_{\text{előremenő}}$), így a képlet a ténylegesen rendelkezésre álló előremenő vízzel számol ($T_{\text{forrás}} = T_{\text{puffer}} - \Delta T_{\text{HX}}$). A `v2.5.1`-től mind a tanulás (`_update_hx_drop_learning`), mind az `analytics.db` normál `hx_drop` / `ΔT` átlagolása **kizárja a cső-előkeringetési (`priming`) és heti letapadásgátló (`anti-seize`) perceket** — ezeket külön számlálóban tárolja és ok-jelölő markerekkel mutatja az Elemzés trendgrafikonon.
 * **Külső hőmérséklet-skálázás (`outdoor_delta_t`):** A csővezetékek hőveszteségét a lakószobák átlaga és a külső hőmérséklet különbségéhez ($\Delta T_{\text{külső}}$) skálázza ($s_{\Delta T} = 0{,}70 + 0{,}30 \cdot \Delta T_{\text{külső}}/20$, `0,75–1,45` közé korlátozva).
 * **72 órás gördülő ablak + súlyozott medián + önjavító hibakorrekció (`error_corr`):** Az elmúlt 72 óra mintáit (minimum 3 minta biztonsági hálóval, 48 órás felezésű súlyozással) **súlyozott mediánnal** dolgozza fel, így egyetlen kiugró mérés sem tudja elrontani a modellt, és folyamatosan követi az időjárás-változást. A megjósolt és a tényleges felfutási idő arányából önjavító korrekciós szorzót (`error_corr`, `0,70–1,40`) tart karban:
   $$t_{\text{előforgatás}} = \lceil k \cdot \text{error\_corr} \cdot s_{\Delta T} \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,aktuális}}}{T_{\text{forrás}} - T_{\text{ret,min}}} + 1{,}5 \rceil \quad (\text{min. } 2\text{ perc, max. } 45\text{ perc})$$
@@ -301,10 +301,10 @@ A Pump Eco még kikapcsolt állapotban is csendben méri a valódi hideg csőfel
 
 Hűlő puffernél a `buffer_min_temp` (pl. `40 °C`) környéki cső-előmelegítés sokszor csak feleslegesen elpazarolja a maradék meleget anélkül, hogy a visszatérő elérné a `return_min_temp` küszöböt. Ezt a **kétirányú élhetőségi kapu** két külön ágon kezeli:
 
-* **Hűlő ág (`buffer_trend == cooling` vagy `≤ -0,5 °C/h`):**
-  * **Nincs `-2 °C`-os túllövés:** Hűlő puffernél a vezérlő soha nem engedi `buffer_min_temp` alá a keringetést.
-  * **Előzetes megvalósíthatóság:** Cső-előmelegítés vagy Pump Eco `preheat` indítása előtt ellenőrzi, hogy a jelenlegi hűlési ütemmel marad-e elég idő a felfutásra és a minimális futásidőre, illetve a várható előremenő ($T_{\text{puffer}} - \Delta T_{\text{HX}}$) eléri-e legalább a `return_min_temp + 3 °C`-ot. Ha nem, el sem indítja a szivattyút.
-  * **3 perces elakadás-figyelő (`priming_stalled`):** Ha előmelegítés közben 3 perc alatt nem emelkedik legalább `+0,2 °C`-ot a visszatérő (vagy az előremenő `< return_min_temp + 2,5 °C`), azonnal leállítja a keringetést és lezárja a **`depletion_latch`** reteszt (`Lemerült (retesz)`), átadva a terhelést a tartalék forrásnak (pl. split klímáknak).
+* **Hűlő és stagnáló ág (`buffer_trend == cooling` / `≤ -0,5 °C/h`, valamint `v2.5.1`-től `TREND_STAGNATING`):**
+  * **Nincs `-2 °C`-os túllövés:** A `-2 °C`-os priming-ráhagyás kizárólag aktívan **emelkedő** puffernél (`buffer_is_rising`) engedélyezett; hűlő vagy stagnáló puffernél a vezérlő soha nem engedi `buffer_min_temp` alá a keringetést.
+  * **Előzetes megvalósíthatóság és stagnáló puffer szűrése (`stagnant_low_margin`, `v2.5.1`):** Cső-előmelegítés vagy Pump Eco `preheat` indítása előtt ellenőrzi, hogy a hűlési ütemmel marad-e elég idő a felfutásra és a minimális futásidőre, stagnáló puffernél megvan-e a `buffer_min_temp + max(2 °C, cold_start_margin)` tartalék, illetve a várható előremenő ($T_{\text{puffer}} - \Delta T_{\text{HX}}$) eléri-e legalább a `return_min_temp + 3 °C`-ot. Ha nem, el sem indítja a szivattyút.
+  * **3 perces elakadás-figyelő (`priming_stalled`):** Ha hűlő vagy stagnáló puffernél előmelegítés közben 3 perc alatt nem emelkedik legalább `+0,2 °C`-ot a visszatérő (vagy az előremenő `< return_min_temp + 2,5 °C`), azonnal leállítja a keringetést és lezárja a **`depletion_latch`** reteszt (`Lemerült (retesz)`), átadva a terhelést a tartalék forrásnak (pl. split klímáknak).
 * **Emelkedő / begyújtási ág (automatikus oldás):**
   * Begyújtáskor a retesz magától old, amint a puffer stabilan emelkedve eléri a `buffer_min_temp + pump_cold_start_margin` szintet (vagy intenzív felfűtésnél `≥ +1,5 °C/h` emelkedéssel a vetített előremenő eléri a `return_min_temp + 5 °C`-ot), illetve `buffer_min_temp + pump_cold_start_margin + 2 °C` felett feltétel nélkül.
 
@@ -442,7 +442,7 @@ A `v2.5.0` két új, önálló hőtermelő alrendszerrel bővíti a motort, a fi
 
 ### 4.1 A vezérlőpanel 9 füle
 
-A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes vezérlőpanel. A fejléc jobb oldalán mindig elérhető a **Főkapcsoló (`Automata: BE/KI`)**, a **Vezérlési mód választó** (`Auto`, `Komfort`, `Hűtés`, `Szünet`), a globális **Boost**, az **Auto-Away** gyorskapcsoló és a **Frissítés** gomb.
+A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes vezérlőpanel. A fejléc bal oldalán (a verziószám mellett) a `v2.5.1`-től elérhető a **`🤖 AI`** gomb (zöld/piros anomália-jelző pöttyel) és két önálló jelvény: **`🧠 ML-DB`** (aktív numerikus adatgyűjtés) és **`🔗 AI-LINK`** (aktív AI–ML híd, alapból kikapcsolva). A fejléc jobb oldalán mindig elérhető a **Főkapcsoló (`Automata: BE/KI`)**, a **Vezérlési mód választó** (`Auto`, `Komfort`, `Hűtés`, `Szünet`), a globális **Boost**, az **Auto-Away** gyorskapcsoló és a **Frissítés** gomb.
 
 | Fül neve | Funkciók és lehetőségek |
 | :--- | :--- |
@@ -454,7 +454,7 @@ A bal oldalsáv **Hibrid Fűtés** menüpontjára kattintva nyílik meg a teljes
 | **6. Eszközök & Szobák** | Helyiségek (virtuális szobatermosztátok), külső hőmérők, páratartalom, tükörtermosztátok, eltolás, hiszterézis, ablakérzékelők, PV-prioritás, **SCOP 1 teljesítmény / több fokozat / fokozatváltó entitás / wattmérő / `Csak fagyvédelem`**, **🔥 Passzív (buta) gázkonvektorok** tábla, több fűtőkör (zónaszelepek) és automatikus **Konfiguráció ellenőrző**. |
 | **7. Beállítások (v2.0 kategória-menü)** | Bal oldali 7 kategóriás menü (*Rendszer & Bekötés*, *Hőforrások & Puffer*, *Napelem & Akku*, *Komfort & Gyerekzár*, *Okos spórolás*, *Adatbázis karbantartás*, *Biztonság & Mentés*), **azonnali élő kereső** mind a 153 paraméterre, **„Csak a módosítottak”** szűrő narancs jelölőpöttyel és kategória-visszaállítással, **Alap / Mérnöki** szétválasztás, **4 Rendszer-sablon** (gyors indítóprofil), élő PV/akku és fűtési görbe mini-előnézet, valamint Teljes konfig mentés/visszaállítás. Mobilon/Companion Appban a fejléc bal szélén automatikus **`☰` hamburger gomb** nyitja az oldalsávot, a cím pedig felhasználónként követi a nyelvet (`Hibrid Fűtés` ↔ `Hybrid Heating`). |
 | **8. Működés és entitások** | Áttekintő referencia az aktív entitásokról, a Dry-Run tesztmód gyorskapcsolójáról, a rendszerlogikáról, valamint a **két különálló (magyar és angol) kézikönyv közvetlen GitHubos letöltéséről és megnyitásáról** (`v1.9.8+`). |
-| **9. Elemzés (`v2.3.0`)** | Saját, helyi WAL-módú SQLite adatbázisra épülő történeti statisztika (`24 óra / 7 nap / 30 nap / Szezon`), 4 KPI kártya, 100% lokális interaktív SVG grafikonok kapcsolható jelmagyarázattal, 72 órás Pump Eco diagnosztika és SQLite eseménynapló. |
+| **9. Elemzés (`v2.3.0`–`v2.5.1`)** | Saját, helyi WAL-módú SQLite adatbázisra épülő történeti statisztika (`24 óra / 7 nap / 30 nap / Szezon`), KPI kártyák, 100% lokális interaktív SVG grafikonok kapcsolható jelmagyarázattal — a hőcserélő-esés (`hx_drop`) trenden `v2.5.1`-től külön **ok-jelölő markerekkel és részletes tooltipekkel** (`◆` priming, `▲` letapadásgátló, `■` stagnáló puffer) —, 72 órás Pump Eco diagnosztika és SQLite eseménynapló. |
 
 ---
 
@@ -666,7 +666,7 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Minimális forrástartási idő (`v2.0.2`) | `source_min_dwell_min` | `15 perc` | Mérnöki | Anti-flap védelem egészséges források között (`+1,5 °C` bivalens hiszterézissel együtt); hiba, túlmelegedés, fagy és Boost azonnal felülírja |
 | Egyedi szelepnyitási idők (`v2.0.2`, Eszközök & Szobák fül) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 mp` | Kör / Hőleadó | Minden egyes zónaszelep és egyedi TRV saját nyitási ideje (`0–300 mp`) pontos `call_later` ébresztéssel: párhuzamos köröknél a leggyorsabb nyitott ág indítja a szivattyút, soros ágnál a kettő maximumát várja ki |
 
-#### 11. blokk (`v2.3.0`–`v2.5.0`) — Közvetlen elektromos (SCOP 1), Gázkonvektorok és Elemző Adatbázis
+#### 11. blokk (`v2.3.0`–`v2.5.1`) — Közvetlen elektromos (SCOP 1), Gázkonvektorok, Elemző Adatbázis & Külön ML-DB / AI–ML Híd
 
 | UI megnevezés | Belső kulcs | Alapért. | Nézet | Részletes magyarázat |
 | :--- | :--- | :--- | :--- | :--- |
@@ -677,6 +677,25 @@ Az **Eszközök & Szobák** fül a mindennapi kényelem lelke. Négy fő összec
 | Passzív gázkonvektor alapért. fűtés-küszöb (°C) | `gas_convector_heat_threshold` | `38,0 °C` | Alap | Felületi hőmérőnél efelett tekinti aktívnak a kézi gázkonvektort (`2 °C` leállási hiszterézissel, `25–90 °C`) |
 | Okos gázkonvektor relé min. kapcsolási idő (mp) | `gas_convector_min_switch_sec` | `180 mp` | Mérnöki | Relés okos gázkonvektor két kapcsolása közötti védelmi idő (`0–900 mp`) |
 | Elemzési adatok megőrzési ideje (nap) | `analytics_retention_days` | `180 nap` | Alap (Adatbázis) | A helyi SQLite `analytics.db` napi automatikus takarítási korlátja (`0` = korlátlan megőrzés, `0–3650 nap`) |
+| Különálló ML adatbázis-építő (`v2.5.1`) | `ml_collector_enabled` | `false` | Fejléci `AI` ablak | Alapból **`OFF`** (kikapcsolva); bekapcsolva nem blokkoló, tiszta numerikus mintagyűjtő a különálló `hybrid_heating_ml.db` (séma v2) adatbázisba + ML-oldali anomália-jelölés |
+| AI–ML réteg / szolgáltató (`v2.5.1`) | `ai_ml_provider` | `none` | Fejléci `AI` ablak | `none` (passzív) / `local_http` (kompakt `HH-VEC` vektorprotokoll) / `gemini_api` (anonimizált `HH-CTX` kontextus + zárt JSON válasz) |
+| AI végpont URL (`v2.5.1`) | `ai_ml_endpoint_url` | `""` | Fejléci `AI` ablak | Lokális LAN AI szerver URL (pl. `http://192.168.1.50:8080`; üresen `no_endpoint` állapot, nulla hálózati hívás) |
+| AI modell azonosító (`v2.5.1`) | `ai_ml_model` | `""` | Fejléci `AI` ablak | Modellnév (pl. `gemini-2.5-flash` vagy lokális modell-tag) |
+| AI API kulcs / Token (`v2.5.1`) | `ai_ml_api_key` | `""` | Fejléci `AI` ablak | Opcionális token / Gemini API kulcs (UI-ban maszkolva, minden backup exportból automatikusan kizárva) |
+| AI lekérdezési ciklus (`v2.5.1`) | `ai_ml_poll_interval_min` | `60 perc` | Fejléci `AI` ablak | Ritkított hívási ablak (`10–1440 perc`) hálózat- és tokenkíméléshez |
+| ML mintavételezési időköz (`v2.5.1`) | `ml_sample_interval_sec` | `600 mp` | Fejléci `AI` ablak | Numerikus rács sűrűsége: `600 mp` (10 perc, alapért.) vagy `300 mp` (5 perc) |
+| ML-DB megőrzési idő (`v2.5.1`) | `ml_retention_days` | `365 nap` | Fejléci `AI` ablak | A `hybrid_heating_ml.db` minták és beavatkozások automatikus ablakozott megőrzése (`7–3650 nap`) |
+| AI–ML kommunikációs híd (`v2.5.1`) | `ai_ml_link_enabled` | `false` | Fejléci `AI` ablak | Alapból **`OFF`** (kikapcsolva); élő fűtésvezérlést soha nem blokkol, csak jövőbeli külső AI-javaslatok szűrését nyitja meg |
+| AI–ML híd módja (`v2.5.1`) | `ai_ml_bridge_mode` | `shadow_only` | Fejléci `AI` ablak | `off` / `shadow_only` (csak naplózott megfigyelés) / `advisory` (determinisztikus ML határellenőrzés és karantén) |
+| Gyanús javaslat karanténba (`v2.5.1`) | `ai_ml_require_review` | `true` | Fejléci `AI` ablak | A határokon túlnyúló javaslatokat és ML-anomáliákat `pending_review` karanténba teszi tanításból való kizárással |
+| HA értesítés új anomáliánál (`v2.5.1`) | `ai_ml_notify_review` | `true` | Fejléci `AI` ablak | Állandó Home Assistant értesítést (`persistent_notification`) küld új jóváhagyandó ML/AI anomália esetén |
+
+##### Különálló ML adatbázis (`hybrid_heating_ml.db`) és Fejléci `🤖 AI` Anomália-kezelő (`v2.5.1`)
+
+* **100% nem blokkoló gyűjtés (séma v2, alapból `OFF`):** Friss telepítéskor mind a gyűjtő (`ml_collector_enabled`), mind az AI–ML híd (`ai_ml_link_enabled`) kikapcsolva indul. Bekapcsoláskor külön szálon (`WAL` módú SQLite) tölti az 5 táblát: `ml_target_map` (stabil, anonimizált `target_idx ↔ entity_id` térkép), `ml_samples` (`proto_ver`, `feature_sig`, pozicionális `x_vec_json` + nevesített numerikus oszlopok), `ml_interventions` (zárt `op_code` kóddal), `ai_proposal_reviews` (`req_id`, `provider`, `op_code`, `reason_id`, `synced_to_ai`) és `ai_sync_state` (providerenként külön kurzor).
+* **Zárt, szimmetrikus `op_code` (`0–5`) protokoll két réteggel:** Az ML diktálja a nyelvet (`0=NOOP`, `1=AC_OFFSET`, `2=PREHEAT_LEAD`, `3=PV_STORAGE`, `4=BIVALENT_BIAS`, `5=FLAG_ANOMALY`). A `local_http` réteg ultra-kompakt `HH-VEC` számtömböt küld (`/health`, `/infer`, `/sync`), a `gemini_api` réteg pedig személyes/entitásnevektől megtisztított `HH-CTX` összefoglalót küld szigorú JSON-válasszal — mindkettőt ugyanaz a dekóder és ML-biztonsági kapu ellenőrzi (verzió, `req_id`, `ttl`, fizikai határok). A 4 állapotú kapcsolatfigyelő (`disabled` / `no_endpoint` / `offline` 5 perces csendes backoffal / `online`) sosem blokkolja a fűtést.
+* **ML-oldali anomália-jelölés és karantén:** Már kikapcsolt AI–ML híd mellett is jelöli a fizikai töréseket (`buffer_priming_stalled`, `hx_drop_spike`, enyhe időbeli telítődés, klíma teljesítmény-eltérés, gyors szobahűlés fűtés közben) `source = 'ml'` forrással a `pending_review` sorba, hogy később se szennyezzék a tanítást.
+* **Fejléci `🤖 AI` ablak:** Egy helyen kapcsolható az `AI–ML` híd és az `ML-DB` gyűjtő, látható mind az `analytics.db`, mind a `hybrid_heating_ml.db` élő státusza (méret, sorok, utolsó minta), a **zöld/piros anomália gomb** pedig megnyitja a két füles (**Jóváhagyandó / Jóváhagyott**) listát. Minden nyitott tétel **jóváhagyható** (karantén feloldása) vagy fizikai okkal **megcímkézhető** (*Klímacsere*, *Ablaknyitás / huzat*, *Szenzorhiba*, *Kézi beavatkozás*, *Egyéb ok*; *Klímacsere* esetén a tanult profilok is tisztán újraindulnak).
 
 ### 4.4 Az Öntanuló (Schedule Learner) használata lépésről lépésre
 
@@ -1292,12 +1311,13 @@ A Hybrid Heating Controller minden adatát lokálisan, szabványos Home Assistan
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Teljes **Téli és Nyári Fő órarend (`master_weeks`)** és eszközönkénti egyedi órarendek (1–4 hét), 24 órás sablonok, különleges napok, helyiségek, fűtőkörök, passzív gázkonvektorok, SCOP 1 teljesítmény/fokozat és `frost_only` beállítások, tükörtermosztátok, ablakérzékelők, eltolások és hiszterézisek |
 | `/config/.storage/hybrid_heating_runtime_<entry_id>` | Futásidejű állapotok: főkapcsoló, vezérlési mód, akku-lemerülés retesz (`battery_can_discharge`), **Pump Eco öntanult csőállandó (`k_factor`)** és megtakarított futásidők, tartós dinamikus klíma-eltolások, üzemóra/kWh számlálók, indulási pillanatkép |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Az **Öntanuló** rögzítő aktuális állapota és összegyűjtött órás mintái |
-| `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Önálló, `WAL` módú helyi **SQLite elemző adatbázis** (`v2.3.0+`): `hourly_metrics` és `source_events` táblák 5 perces kötegelt mentéssel, 0 HA Recorder-terheléssel; a *Beállítások → Adatbázis karbantartás* menüből felügyelhető |
+| `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Önálló, `WAL` módú helyi **SQLite elemző adatbázis** (`v2.3.0+`): `hourly_metrics` (`v2.5.1`-től külön `priming_sec`, `antiseize_sec`, `stagnant_buf_sec` és `hx_drop_priming` oszlopokkal) és `source_events` táblák 5 perces kötegelt mentéssel, 0 HA Recorder-terheléssel; a *Beállítások → Adatbázis karbantartás* menüből felügyelhető |
+| `/config/.storage/hybrid_heating_ml_<entry_id>.db` | Különálló, `WAL` módú helyi **SQLite ML numerikus adatbázis** (`v2.5.1+`): `ml_samples` (5/10 perces rács), `ml_interventions` és `ai_proposal_reviews` (`pending_review` karantén, `ml`/`ai` forrásjelölés); a fejléci **`🤖 AI`** ablakból felügyelhető, az `analytics.db`-től teljesen független |
 | Böngésző `localStorage` *(kliensoldali)* | Az **Egyszerű / Haladó** UI nézet (`hybrid_heating_ui_mode`) és a Beállítások / Eszközök fül összecsukott/kinyitott blokkjainak állapota (`hybrid_heating_card_states`) |
 
 ### 11.2 Teljes konfiguráció mentése és szelektív visszaállítása (`v1.9.9+`)
 
-A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.5.0-ÉÉÉÉ-HH-NN.json`):
+A **Beállítások** fül legfelső **💾 Teljes konfiguráció mentése és visszaállítása** kártyáján egyetlen gombnyomással kimentheted a teljes rendszert egy hordozható JSON fájlba (`hybrid-heating-backup-v2.5.1-ÉÉÉÉ-HH-NN.json`):
 
 * **Egységes ZIP csomag és opcionális SQLite visszaállítás (`v2.3.0`):** A **Teljes mentés (ZIP)** gomb egyetlen `.zip` fájlba csomagolja a `config.json`-t és (ha be van pipálva) az online `sqlite3.backup()` API-val készült konzisztens `analytics.db` pillanatképet. Visszaállításkor a régi `.json` és az új `.zip` fájlok is feltölthetők, az `analytics.db` visszatöltése külön opcionális jelölőnégyzettel, útvonal-szűréssel és `PRAGMA integrity_check` vizsgálattal történik. A **Beállítások → Adatbázis karbantartás** menüben beállítható az automatikus megőrzés (`analytics_retention_days`, alapértelmezett `180` nap, `0` = korlátlan), illetve elvégezhető kézi tisztázás (`Purge`), tömörítés (`VACUUM`), épségellenőrzés és teljes nullázás.
 * **Mit tartalmaz a teljes mentés?** Az összes aktív alrendszert (1. blokk), minden rendszer-entitást (2. blokk), mind a 153 paramétert és küszöbértéket, a teljes Téli és Nyári 1–4 hetes órarendet, a 24 órás egyedi sablonokat, a különleges napokat / nyaralásokat, az eszköz-finomhangolásokat (eltolások, hiszterézis, ablak- és tükörtermosztátok), a helyiségeket és fűtőköröket, a tanult Pump Eco csőállandót (`k`) és dinamikus klíma-eltolásokat, valamint minden mentett entitás barátságos nevét (`entity_labels`) a későbbi könnyű azonosításhoz.
@@ -1351,4 +1371,4 @@ Az **Órarend (1–4 hét)** fül alján (vagy felső műveletsorán) kattints a
 
 ---
 
-*Készült a Hybrid Heating Controller `v2.5.0` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Készült a Hybrid Heating Controller `v2.5.1` kódbázisa alapján. Minden javaslat, hibajelentés és fejlesztési ötlet várható a GitHub tárolóban: `https://github.com/karolyia79/ha-hybrid-heating`.*

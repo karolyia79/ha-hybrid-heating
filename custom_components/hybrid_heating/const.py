@@ -1,7 +1,7 @@
 """Constants for Hybrid Heating Controller."""
 
 DOMAIN = "hybrid_heating"
-VERSION = "2.5.0"
+VERSION = "2.5.1"
 PANEL_URL_PATH = "hybrid-heating"
 STATIC_URL_PATH = "/hybrid_heating_static"
 
@@ -82,6 +82,70 @@ CONF_BATTERY_CAPACITY_KWH = "battery_capacity_kwh"
 DC_INVERTER_ROLLING_WINDOWS = (24, 72, 168)
 DC_INVERTER_SAMPLING_MODES = ("event", "state_only", "hourly_only")
 DC_INVERTER_COMPRESSOR_TYPES = ("ac", "ac_inverter", "dc_inverter")
+
+# v2.5.1 Standalone ML Collector (hybrid_heating_ml.db) & Toggleable AI-ML Bridge
+CONF_ML_COLLECTOR_ENABLED = "ml_collector_enabled"
+CONF_ML_SAMPLE_INTERVAL_SEC = "ml_sample_interval_sec"
+CONF_ML_RETENTION_DAYS = "ml_retention_days"
+CONF_AI_ML_LINK_ENABLED = "ai_ml_link_enabled"
+CONF_AI_ML_BRIDGE_MODE = "ai_ml_bridge_mode"
+CONF_AI_ML_REQUIRE_REVIEW = "ai_ml_require_review"
+CONF_AI_ML_NOTIFY_REVIEW = "ai_ml_notify_review"
+CONF_AI_ML_PROVIDER = "ai_ml_provider"
+CONF_AI_ML_ENDPOINT_URL = "ai_ml_endpoint_url"
+CONF_AI_ML_MODEL = "ai_ml_model"
+CONF_AI_ML_API_KEY = "ai_ml_api_key"
+CONF_AI_ML_POLL_INTERVAL_MIN = "ai_ml_poll_interval_min"
+
+ML_SAMPLE_INTERVALS = (300, 600)
+AI_ML_BRIDGE_MODES = ("off", "shadow_only", "advisory")
+AI_ML_PROVIDERS = ("none", "local_http", "gemini_api")
+AI_ML_LINK_STATES = ("disabled", "no_endpoint", "offline", "online")
+AI_ANOMALY_REASONS = ("ac_swap", "open_window", "sensor_fault", "manual_change", "other")
+
+# Closed-vocabulary symmetric ML <-> AI protocol (v1)
+AI_ML_PROTO_VER = 1
+AI_ML_FEATURE_LAYOUT = (
+    "buffer_top_c",
+    "flow_c",
+    "buffer_ret_c",
+    "ambient_c",
+    "indoor_avg_c",
+    "in_energy_wh",
+    "out_heat_wh",
+    "delta_t_c",
+    "hx_drop_c",
+    "decay_dt_per_h",
+    "is_mild_outside",
+    "is_priming_or_antistick",
+)
+AI_ML_OP_CODES = {
+    0: "NOOP",
+    1: "AC_OFFSET",
+    2: "PREHEAT_LEAD",
+    3: "PV_STORAGE",
+    4: "BIVALENT_BIAS",
+    5: "FLAG_ANOMALY",
+}
+AI_ML_OP_BOUNDS = {
+    0: (0, 0),
+    1: (-10, 10),   # tenths of °C (±1.0 °C)
+    2: (-10, 15),   # minutes (-10..+15 min)
+    3: (0, 10),     # tenths of °C (0..+1.0 °C)
+    4: (-20, 20),   # tenths of °C (±2.0 °C)
+    5: (1, 5),      # reason_id (1..5), always pending_review
+}
+AI_ML_REASON_TO_ID = {
+    "approved": 0,
+    "ac_swap": 1,
+    "open_window": 2,
+    "sensor_fault": 3,
+    "manual_change": 4,
+    "other": 5,
+}
+AI_ML_ID_TO_REASON = {v: k for k, v in AI_ML_REASON_TO_ID.items()}
+AI_ML_API_KEY_MASK = "__STORED_API_KEY__"
+
 CONF_PRESENCE_ENTITY = "presence_entity"
 
 # Solar Thermal entities & params
@@ -272,6 +336,20 @@ DEFAULT_DC_INVERTER_OPT_SATURATION_BIVALENT = False
 DEFAULT_DC_INVERTER_OPT_COP_ZONE = False
 DEFAULT_DC_INVERTER_OPT_DEFROST_GUARD = False
 DEFAULT_DC_INVERTER_OPT_BATTERY_ANALYTICS = False
+
+DEFAULT_ML_COLLECTOR_ENABLED = False
+DEFAULT_ML_SAMPLE_INTERVAL_SEC = 600
+DEFAULT_ML_RETENTION_DAYS = 365
+DEFAULT_AI_ML_LINK_ENABLED = False
+DEFAULT_AI_ML_BRIDGE_MODE = "shadow_only"
+DEFAULT_AI_ML_REQUIRE_REVIEW = True
+DEFAULT_AI_ML_NOTIFY_REVIEW = True
+DEFAULT_AI_ML_PROVIDER = "none"
+DEFAULT_AI_ML_ENDPOINT_URL = ""
+DEFAULT_AI_ML_MODEL = ""
+DEFAULT_AI_ML_API_KEY = ""
+DEFAULT_AI_ML_POLL_INTERVAL_MIN = 60
+
 DEFAULT_BATTERY_CAPACITY_KWH = 10.0
 DEFAULT_SOLAR_PAUSE_MIN_OUTDOOR_ENABLED = True
 DEFAULT_BUFFER_PRIORITY_OVER_BATTERY = True
@@ -615,6 +693,27 @@ RELEASE_INFO = {
     "repo_url": "https://github.com/karolyia79/ha-hybrid-heating",
     "releases_url": "https://github.com/karolyia79/ha-hybrid-heating/releases",
     "entries": [
+        {
+            "version": "2.5.1",
+            "title_hu": "BÉTA Teljes Leválasztás, 4 Logikai Javítás, Puffer/HX Szétválasztás, Külön ML-DB & AI–ML Híd + Anomália-kezelő UI",
+            "title_en": "Full BETA Decoupling, 4 Logic Fixes, Buffer/HX Separation, Standalone ML-DB & AI-ML Bridge + Anomaly Review UI",
+            "changes_hu": [
+                "BÉTA és alap hőkonfig teljes szétválasztása: aktív BÉTA alatt a motor elengedi az alap ac_unit_watts / power_watts mezőket, önkorrigáló átlag/csúcs profillal dolgozik az analytics.db (dc_beta_state) táblából, kikapcsoláskor maradéktalanul visszaáll az alapkonfig, az ecosystem_signature pedig csak valódi hardver-/ökoszisztéma-váltáskor nulláz.",
+                "4 BÉTA-logikai javítás: (1) telítődés csak ΔT ≥ 0,4 °C mellett és az is_mild_outside védelme (nem húzza el az auto-away / időjárási ágat); (2) PV +1 °C hőtárolás hiszterézissel, a fali termosztátok megzavarása nélkül; (3) konzervatívabb PV-lépcsőzés hideg klímák indításakor; (4) proaktív offset lassítása (10–12 perc) stabil terhelés-ellenőrzéssel.",
+                "Puffer és analitika rendbetétele: stagnáló pufferes előkeringetés-szűrés (stall-védelemmel) és a hx_drop / ΔT tanulás + statisztika szétválasztása a cső-előkeringetési (priming) és letapadásgátló (anti-seize) percektől.",
+                "Új, különálló hybrid_heating_ml.db (séma v2) numerikus adatgyűjtő és AI–ML híd — friss telepítéskor mindkettő alapból KI állásban indul. Zárt, szimmetrikus op_code (0–5) protokoll két réteggel (kompakt HH-VEC lokális AI-hoz és anonimizált HH-CTX Gemini API-hoz), 4 állapotú kapcsolatfigyeléssel (disabled/no_endpoint/offline/online), kurzoros szinkronnal és ML-anomália karanténnal.",
+                "Új fejléci AI gomb két külön badge-dzsel (ML-DB adatgyűjtés és AI-LINK kommunikáció), élő analytics.db + hybrid_heating_ml.db állapotkártyákkal, piros/zöld anomália-jelzővel és két füles (Jóváhagyandó / Jóváhagyott) ok-választó ablakkal.",
+                "Grafikon- és kártya-javítások: BÉTA Dashboard kártya világos/sötét téma-kontraszt + szimmetrikus 2×2 Akku üzemidő rács, BÉTA Elemzés grafikon kWh Y-tengellyel, valamint ok-jelölő markerek + részletes tooltippek a hőcserélő-esés trenden.",
+            ],
+            "changes_en": [
+                "Complete BETA vs. core thermal config decoupling: while BETA is active, base ac_unit_watts / per-AC power_watts are bypassed in favor of self-correcting average/peak profiles persisted in analytics.db (dc_beta_state); disabling BETA cleanly restores base config, and ecosystem_signature resets only on actual hardware topology changes.",
+                "4 BETA logic fixes: (1) saturation requires ΔT ≥ 0.4 °C with protected is_mild_outside; (2) PV +1 °C thermal storage with hysteresis without disturbing wall thermostats; (3) conservative PV staging for cold-starting ACs; (4) slowed proactive offset (10–12 min) with load-stability verification.",
+                "Buffer & analytics hygiene: stagnant-buffer pre-circulation filtering (with stall protection) and strict separation of hx_drop / ΔT metrics & learning from pipe-priming and pump anti-seize minutes.",
+                "New standalone hybrid_heating_ml.db (Schema v2) numerical collector and AI-ML bridge — both OFF by default on fresh installs. Closed-vocabulary symmetric op_code (0–5) protocol with two transport profiles (compact HH-VEC for local AI and anonymized HH-CTX for Gemini API), 4-state link monitoring (disabled/no_endpoint/offline/online), cursor sync, and ML/AI anomaly quarantine.",
+                "New topbar AI button with two separate badges (ML-DB collection & AI-LINK bridge), live analytics.db + hybrid_heating_ml.db status cards, red/green anomaly button, and two-tab (Pending / Approved) review modal with reason tagging.",
+                "UI & chart upgrades: BETA Dashboard card light/dark theme contrast + balanced 2×2 Battery Autonomy grid, BETA Analytics SVG chart with kWh Y-axis, and cause markers + detailed tooltips on the heat-exchanger drop trend.",
+            ],
+        },
         {
             "version": "2.5.0",
             "title_hu": "BÉTA Teljes Optimalizáló Csomag (6 modul), eseményalapú SQLite v2 adatbázis, Elemzés BÉTA grafikon & új BÉTA Dashboard kártya",

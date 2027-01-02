@@ -42,6 +42,10 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_restore_backup)
     websocket_api.async_register_command(hass, ws_analytics_query)
     websocket_api.async_register_command(hass, ws_analytics_maintenance)
+    websocket_api.async_register_command(hass, ws_ai_ml_status)
+    websocket_api.async_register_command(hass, ws_ai_ml_reviews)
+    websocket_api.async_register_command(hass, ws_ai_ml_resolve)
+    websocket_api.async_register_command(hass, ws_ai_ml_action)
     websocket_api.async_register_command(hass, ws_action)
     domain_data["ws_registered"] = True
 
@@ -263,6 +267,18 @@ def _build_config_defaults() -> dict:
         CONF_WC_OUTDOOR_LOW: DEFAULT_WC_OUTDOOR_LOW,
         CONF_WC_FLOW_HIGH: DEFAULT_WC_FLOW_HIGH,
         CONF_WC_ROOM_FEEDBACK_GAIN: DEFAULT_WC_ROOM_FEEDBACK_GAIN,
+        CONF_ML_COLLECTOR_ENABLED: DEFAULT_ML_COLLECTOR_ENABLED,
+        CONF_ML_SAMPLE_INTERVAL_SEC: DEFAULT_ML_SAMPLE_INTERVAL_SEC,
+        CONF_ML_RETENTION_DAYS: DEFAULT_ML_RETENTION_DAYS,
+        CONF_AI_ML_LINK_ENABLED: DEFAULT_AI_ML_LINK_ENABLED,
+        CONF_AI_ML_BRIDGE_MODE: DEFAULT_AI_ML_BRIDGE_MODE,
+        CONF_AI_ML_REQUIRE_REVIEW: DEFAULT_AI_ML_REQUIRE_REVIEW,
+        CONF_AI_ML_NOTIFY_REVIEW: DEFAULT_AI_ML_NOTIFY_REVIEW,
+        CONF_AI_ML_PROVIDER: DEFAULT_AI_ML_PROVIDER,
+        CONF_AI_ML_ENDPOINT_URL: DEFAULT_AI_ML_ENDPOINT_URL,
+        CONF_AI_ML_MODEL: DEFAULT_AI_ML_MODEL,
+        CONF_AI_ML_API_KEY: DEFAULT_AI_ML_API_KEY,
+        CONF_AI_ML_POLL_INTERVAL_MIN: DEFAULT_AI_ML_POLL_INTERVAL_MIN,
     }
 
 
@@ -278,6 +294,8 @@ def ws_get_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return
 
     cfg_out = {**coord.cfg, **infer_subsystems(coord.cfg)}
+    if str(cfg_out.get(CONF_AI_ML_API_KEY) or "").strip():
+        cfg_out[CONF_AI_ML_API_KEY] = AI_ML_API_KEY_MASK
     connection.send_result(msg["id"], {
         "entry_id": coord.entry_id,
         "version": VERSION,
@@ -367,6 +385,7 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_A2W_COOLING_ENABLED, CONF_AUTO_SUMMER_COOLING, CONF_CLEAR_OVERRIDES_ON_RESTART,
         CONF_OPTIMAL_START_ENABLED, CONF_OPTIMAL_STOP_ENABLED, CONF_PASSIVE_SOLAR_GAIN_GUARD,
         CONF_FORECAST_SOLAR_WAIT_ENABLED, CONF_FORECAST_PREHEAT_ENABLED, CONF_WEATHER_COMP_ENABLED,
+        CONF_ML_COLLECTOR_ENABLED, CONF_AI_ML_LINK_ENABLED, CONF_AI_ML_REQUIRE_REVIEW, CONF_AI_ML_NOTIFY_REVIEW,
     ]
     for k in bool_keys:
         if k in raw:
@@ -410,6 +429,28 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
                 out[CONF_DC_INVERTER_ROLLING_WINDOW_H] = rwh
         except (TypeError, ValueError):
             pass
+    if CONF_ML_SAMPLE_INTERVAL_SEC in raw:
+        try:
+            ms = int(raw[CONF_ML_SAMPLE_INTERVAL_SEC])
+            if ms in ML_SAMPLE_INTERVALS:
+                out[CONF_ML_SAMPLE_INTERVAL_SEC] = ms
+        except (TypeError, ValueError):
+            pass
+    if CONF_AI_ML_BRIDGE_MODE in raw and raw[CONF_AI_ML_BRIDGE_MODE] in AI_ML_BRIDGE_MODES:
+        out[CONF_AI_ML_BRIDGE_MODE] = raw[CONF_AI_ML_BRIDGE_MODE]
+    if CONF_AI_ML_PROVIDER in raw and raw[CONF_AI_ML_PROVIDER] in AI_ML_PROVIDERS:
+        out[CONF_AI_ML_PROVIDER] = raw[CONF_AI_ML_PROVIDER]
+    if CONF_AI_ML_ENDPOINT_URL in raw:
+        ep = str(raw[CONF_AI_ML_ENDPOINT_URL] or "").strip()
+        if ep and not (ep.startswith("http://") or ep.startswith("https://")):
+            return out, "AI endpoint URL must start with http:// or https://"
+        out[CONF_AI_ML_ENDPOINT_URL] = ep[:240]
+    if CONF_AI_ML_MODEL in raw:
+        out[CONF_AI_ML_MODEL] = str(raw[CONF_AI_ML_MODEL] or "").strip()[:120]
+    if CONF_AI_ML_API_KEY in raw:
+        raw_key = str(raw[CONF_AI_ML_API_KEY] or "").strip()
+        if raw_key != AI_ML_API_KEY_MASK:
+            out[CONF_AI_ML_API_KEY] = raw_key[:256]
 
     for k in (CONF_FANCOILS, CONF_ACS, CONF_DIRECT_ELECTRICS, CONF_GAS_CONVECTORS, CONF_LEGACY_AUTOMATIONS):
         if k in raw:
@@ -505,6 +546,8 @@ def _sanitize_config_payload(current: dict, raw: dict) -> tuple[dict, str | None
         CONF_ANALYTICS_RETENTION_DAYS: (0, 3650),
         CONF_DIRECT_ELECTRIC_MIN_SWITCH_SEC: (0, 600),
         CONF_GAS_CONVECTOR_MIN_SWITCH_SEC: (0, 900),
+        CONF_ML_RETENTION_DAYS: (7, 3650),
+        CONF_AI_ML_POLL_INTERVAL_MIN: (10, 1440),
     }
     for k, (lo, hi) in int_bounds.items():
         if k in raw and raw[k] not in (None, ""):
@@ -740,6 +783,7 @@ async def ws_export_backup(hass: HomeAssistant, connection: websocket_api.Active
     from homeassistant.util import dt as dt_util
 
     cfg_out = {**coord.cfg, **infer_subsystems(coord.cfg)}
+    cfg_out[CONF_AI_ML_API_KEY] = ""
     sched_out = coord.schedule.get_snapshot()
     runtime_out = coord.export_runtime_backup()
     labels = _collect_backup_entity_labels(hass, cfg_out, sched_out, runtime_out)
@@ -1518,3 +1562,221 @@ async def ws_analytics_maintenance(hass: HomeAssistant, connection: websocket_ap
         connection.send_result(msg["id"], res)
     except Exception as err:
         connection.send_error(msg["id"], "analytics_maintenance_failed", str(err))
+
+
+def _build_ai_ml_payload(
+    coord: HybridHeatingCoordinator,
+    analytics_stats: dict,
+    ml_stats: dict,
+    reviews: dict,
+    sync_state: dict,
+) -> dict:
+    from .ai_bridge import FEATURE_SIG
+    link_state_now = coord.ai_bridge.resolve_config_state(coord.cfg)[0]
+    return {
+        "collector_enabled": bool(coord.cfg.get(CONF_ML_COLLECTOR_ENABLED, DEFAULT_ML_COLLECTOR_ENABLED)),
+        "sample_interval_sec": int(coord.cfg.get(CONF_ML_SAMPLE_INTERVAL_SEC, DEFAULT_ML_SAMPLE_INTERVAL_SEC) or DEFAULT_ML_SAMPLE_INTERVAL_SEC),
+        "retention_days": int(coord.cfg.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS) or DEFAULT_ML_RETENTION_DAYS),
+        "link_enabled": bool(coord.cfg.get(CONF_AI_ML_LINK_ENABLED, DEFAULT_AI_ML_LINK_ENABLED)),
+        "bridge_mode": str(coord.cfg.get(CONF_AI_ML_BRIDGE_MODE, DEFAULT_AI_ML_BRIDGE_MODE) or DEFAULT_AI_ML_BRIDGE_MODE),
+        "provider": str(coord.cfg.get(CONF_AI_ML_PROVIDER, DEFAULT_AI_ML_PROVIDER) or DEFAULT_AI_ML_PROVIDER),
+        "endpoint_url": str(coord.cfg.get(CONF_AI_ML_ENDPOINT_URL, DEFAULT_AI_ML_ENDPOINT_URL) or ""),
+        "model": str(coord.cfg.get(CONF_AI_ML_MODEL, DEFAULT_AI_ML_MODEL) or ""),
+        "has_api_key": bool(str(coord.cfg.get(CONF_AI_ML_API_KEY, "") or "").strip()),
+        "poll_interval_min": int(coord.cfg.get(CONF_AI_ML_POLL_INTERVAL_MIN, DEFAULT_AI_ML_POLL_INTERVAL_MIN) or DEFAULT_AI_ML_POLL_INTERVAL_MIN),
+        "require_review": bool(coord.cfg.get(CONF_AI_ML_REQUIRE_REVIEW, DEFAULT_AI_ML_REQUIRE_REVIEW)),
+        "notify_review": bool(coord.cfg.get(CONF_AI_ML_NOTIFY_REVIEW, DEFAULT_AI_ML_NOTIFY_REVIEW)),
+        "link_state": link_state_now,
+        "last_seen_ts": round(coord.ai_bridge.last_seen_ts, 0) if coord.ai_bridge.last_seen_ts else sync_state.get("last_seen_ts"),
+        "last_error": coord.ai_bridge.last_error or sync_state.get("last_error") or "",
+        "eco_sig_id": coord._dc_beta_eco_sig or coord._compute_ecosystem_signature(),
+        "proto_ver": AI_ML_PROTO_VER,
+        "feature_sig": FEATURE_SIG,
+        "op_codes": AI_ML_OP_CODES,
+        "last_verdict": coord.ai_bridge.last_verdict if coord.ai_bridge.last_verdict != "off" else coord._ai_ml_last_verdict,
+        "sync_state": sync_state,
+        "analytics_db": analytics_stats,
+        "ml_db": ml_stats,
+        "reviews": reviews,
+    }
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/ai_ml_status",
+    vol.Optional("entry_id"): str,
+})
+@websocket_api.async_response
+async def ws_ai_ml_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Returns live status of analytics.db, standalone hybrid_heating_ml.db (v2), protocol & AI-ML link."""
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    try:
+        prov = str(coord.cfg.get(CONF_AI_ML_PROVIDER, DEFAULT_AI_ML_PROVIDER) or "none")
+        analytics_stats = await coord.analytics.async_get_stats()
+        ml_stats = await coord.ml_store.async_get_stats()
+        reviews = await coord.ml_store.async_list_reviews(limit=100)
+        sync_state = await coord.ml_store.async_get_sync_state(prov)
+        connection.send_result(msg["id"], {
+            "ok": True,
+            **_build_ai_ml_payload(coord, analytics_stats, ml_stats, reviews, sync_state),
+        })
+    except Exception as err:
+        connection.send_error(msg["id"], "ai_ml_status_failed", str(err))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/ai_ml_reviews",
+    vol.Optional("entry_id"): str,
+    vol.Optional("limit", default=100): vol.Coerce(int),
+})
+@websocket_api.async_response
+async def ws_ai_ml_reviews(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    try:
+        data = await coord.ml_store.async_list_reviews(limit=int(msg.get("limit") or 100))
+        connection.send_result(msg["id"], {"ok": True, **data})
+    except Exception as err:
+        connection.send_error(msg["id"], "ai_ml_reviews_failed", str(err))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/ai_ml_resolve",
+    vol.Optional("entry_id"): str,
+    vol.Required("review_id"): vol.Coerce(int),
+    vol.Required("decision"): vol.In(["approve", "label"]),
+    vol.Optional("reason_code"): str,
+    vol.Optional("note"): str,
+})
+@websocket_api.async_response
+async def ws_ai_ml_resolve(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    try:
+        reason = msg.get("reason_code")
+        res = await coord.ml_store.async_resolve_review(
+            int(msg["review_id"]),
+            str(msg["decision"]),
+            reason_code=reason,
+            note=msg.get("note"),
+        )
+        if res.get("ok"):
+            coord.ml_store.record_intervention(
+                __import__("time").time(),
+                coord._dc_beta_eco_sig or coord._compute_ecosystem_signature(),
+                "manual",
+                f"anomaly_{res.get('review_status')}",
+                {"review_id": int(msg["review_id"]), "reason_code": reason, "note": msg.get("note") or ""},
+                op_code=5,
+                target_idx=0,
+                val_int=int(res.get("reason_id") or 0),
+            )
+            if reason == "ac_swap":
+                coord.reset_dc_inverter_beta()
+                await coord.analytics.async_clear_dc_beta_data(clear_hourly=False)
+            await coord.async_request_refresh()
+        reviews = await coord.ml_store.async_list_reviews(limit=100)
+        connection.send_result(msg["id"], {**res, "reviews": reviews})
+    except Exception as err:
+        connection.send_error(msg["id"], "ai_ml_resolve_failed", str(err))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hybrid_heating/ai_ml_action",
+    vol.Optional("entry_id"): str,
+    vol.Required("action"): vol.In(["set_config", "test_connection", "sync_now", "flush", "purge", "reset_ml_db"]),
+    vol.Optional("ml_collector_enabled"): bool,
+    vol.Optional("ml_sample_interval_sec"): vol.Coerce(int),
+    vol.Optional("ml_retention_days"): vol.Coerce(int),
+    vol.Optional("ai_ml_link_enabled"): bool,
+    vol.Optional("ai_ml_bridge_mode"): str,
+    vol.Optional("ai_ml_provider"): str,
+    vol.Optional("ai_ml_endpoint_url"): str,
+    vol.Optional("ai_ml_model"): str,
+    vol.Optional("ai_ml_api_key"): str,
+    vol.Optional("ai_ml_poll_interval_min"): vol.Coerce(int),
+    vol.Optional("ai_ml_require_review"): bool,
+    vol.Optional("ai_ml_notify_review"): bool,
+    vol.Optional("older_than_days"): vol.Coerce(int),
+})
+@websocket_api.async_response
+async def ws_ai_ml_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    coord = _get_coordinator(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "Hybrid Heating coordinator not loaded")
+        return
+    act = msg["action"]
+    try:
+        if act == "set_config":
+            entry = hass.config_entries.async_get_entry(coord.entry_id)
+            patch: dict = {}
+            for k in (
+                CONF_ML_COLLECTOR_ENABLED,
+                CONF_ML_SAMPLE_INTERVAL_SEC,
+                CONF_ML_RETENTION_DAYS,
+                CONF_AI_ML_LINK_ENABLED,
+                CONF_AI_ML_BRIDGE_MODE,
+                CONF_AI_ML_PROVIDER,
+                CONF_AI_ML_ENDPOINT_URL,
+                CONF_AI_ML_MODEL,
+                CONF_AI_ML_API_KEY,
+                CONF_AI_ML_POLL_INTERVAL_MIN,
+                CONF_AI_ML_REQUIRE_REVIEW,
+                CONF_AI_ML_NOTIFY_REVIEW,
+            ):
+                if k in msg:
+                    patch[k] = msg[k]
+            current = {**(entry.data if entry else {}), **(entry.options if entry else {}), **coord.cfg}
+            updated, err = _sanitize_config_payload(current, patch)
+            if err:
+                connection.send_error(msg["id"], "invalid_config", err)
+                return
+            coord.cfg.update(updated)
+            coord.ml_store.configure(
+                retention_days=int(updated.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS)),
+                sample_interval_sec=int(updated.get(CONF_ML_SAMPLE_INTERVAL_SEC, DEFAULT_ML_SAMPLE_INTERVAL_SEC)),
+            )
+            coord.ai_bridge.resolve_config_state(coord.cfg)
+            if entry is not None:
+                hass.config_entries.async_update_entry(entry, options=updated)
+            await coord.async_request_refresh()
+            safe_cfg = dict(updated)
+            if str(safe_cfg.get(CONF_AI_ML_API_KEY) or "").strip():
+                safe_cfg[CONF_AI_ML_API_KEY] = AI_ML_API_KEY_MASK
+            res = {"ok": True, "config": safe_cfg}
+        elif act == "test_connection":
+            res = await coord.ai_bridge.async_test_connection(coord.cfg)
+        elif act == "sync_now":
+            eco_sig = coord._dc_beta_eco_sig or coord._compute_ecosystem_signature()
+            res = await coord.ai_bridge.async_sync_cursor_batch(coord.cfg, eco_sig)
+        elif act == "flush":
+            await coord.ml_store.async_flush()
+            res = {"ok": True}
+        elif act == "purge":
+            days = int(msg.get("older_than_days") or coord.cfg.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS) or 365)
+            res = await coord.ml_store.async_purge(max(1, days))
+        elif act == "reset_ml_db":
+            res = await coord.ml_store.async_reset()
+            await coord.async_request_refresh()
+        else:
+            connection.send_error(msg["id"], "invalid_action", f"Unknown action: {act}")
+            return
+
+        prov = str(coord.cfg.get(CONF_AI_ML_PROVIDER, DEFAULT_AI_ML_PROVIDER) or "none")
+        ml_stats = await coord.ml_store.async_get_stats()
+        analytics_stats = await coord.analytics.async_get_stats()
+        reviews = await coord.ml_store.async_list_reviews(limit=100)
+        sync_state = await coord.ml_store.async_get_sync_state(prov)
+        connection.send_result(msg["id"], {
+            **res,
+            **_build_ai_ml_payload(coord, analytics_stats, ml_stats, reviews, sync_state),
+            "status": coord.data or {},
+        })
+    except Exception as err:
+        connection.send_error(msg["id"], "ai_ml_action_failed", str(err))

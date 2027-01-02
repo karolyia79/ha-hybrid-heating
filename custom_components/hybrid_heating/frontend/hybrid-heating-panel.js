@@ -34,6 +34,13 @@ class HybridHeatingPanel extends HTMLElement {
     this._savingConfig = false;
     this._showPauseModal = false;
     this._showReleaseModal = false;
+    this._showAiModal = false;
+    this._aiModalView = "overview";
+    this._aiReviewTab = "pending";
+    this._aiStatusData = null;
+    this._aiLoading = false;
+    this._aiError = "";
+    this._aiActionBusy = false;
     this._docDownloading = "";
     this._showRestoreModal = false;
     this._restoreState = null;
@@ -213,6 +220,7 @@ class HybridHeatingPanel extends HTMLElement {
         !this._configDirty &&
         !this._showPauseModal &&
         !this._showReleaseModal &&
+        !this._showAiModal &&
         !this._showRestoreModal &&
         !this._scadaDrawer &&
         !this._hasActiveInputFocus() &&
@@ -957,7 +965,30 @@ class HybridHeatingPanel extends HTMLElement {
         .badge-err { background: #c62828; color: #fff; }
         .badge-info { background: #1565c0; color: #fff; }
         .badge-purple { background: #6a1b9a; color: #fff; }
+        .badge-teal { background: #0f766e; color: #fff; }
+        .badge-indigo { background: #4338ca; color: #fff; }
         .badge-muted { background: var(--divider-color, #444); color: var(--primary-text-color, #eee); }
+        .ai-btn {
+          display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
+          font-size: 12px; font-weight: 700; cursor: pointer;
+          background: rgba(0,0,0,0.26); color: #fff; border: 1px solid rgba(255,255,255,0.38);
+        }
+        .ai-btn:hover { background: rgba(0,0,0,0.42); }
+        .ai-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .ai-dot.ok { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,0.8); }
+        .ai-dot.alert { background: #ef4444; box-shadow: 0 0 8px rgba(239,68,68,0.9); }
+        .ai-anom-banner {
+          width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          padding: 12px 14px; border-radius: 10px; font-weight: 700; font-size: 13.5px; cursor: pointer;
+          border: 1px solid transparent; margin: 12px 0; text-align: left; color: #fff;
+        }
+        .ai-anom-banner.ok { background: linear-gradient(135deg, #15803d, #16a34a); border-color: rgba(74,222,128,0.45); }
+        .ai-anom-banner.alert { background: linear-gradient(135deg, #b91c1c, #dc2626); border-color: rgba(248,113,113,0.55); }
+        .ai-db-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 10px 0; }
+        .ai-db-card { background: var(--secondary-background-color, rgba(128,128,128,0.12)); border: 1px solid var(--divider-color, rgba(148,163,184,0.22)); border-radius: 10px; padding: 10px 12px; font-size: 12px; }
+        .ai-tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--divider-color, #333); padding-bottom: 8px; }
+        .ai-rev-item { background: var(--secondary-background-color, rgba(128,128,128,0.10)); border: 1px solid var(--divider-color, rgba(148,163,184,0.22)); border-radius: 10px; padding: 10px 12px; margin-bottom: 9px; font-size: 12.5px; }
+        .ai-reason-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
         .tabs {
           display: flex; gap: 4px; padding: 0 16px; overflow-x: auto;
@@ -1287,6 +1318,24 @@ class HybridHeatingPanel extends HTMLElement {
           ` : ""}
           <span>${esc(this.t("app_title"))}</span>
           <button class="ver-btn" id="btn-version-info" title="${esc(this.t("release.title"))}">v${esc(ver)}</button>
+          ${(() => {
+            const aiSt = status?.ai_ml || {};
+            const cfgAi = this._data?.config || {};
+            const mlOn = aiSt.collector_enabled !== undefined ? Boolean(aiSt.collector_enabled) : Boolean(cfgAi.ml_collector_enabled);
+            const linkOn = aiSt.link_enabled !== undefined ? Boolean(aiSt.link_enabled) : Boolean(cfgAi.ai_ml_link_enabled);
+            const linkState = aiSt.link_state || (linkOn ? "no_endpoint" : "disabled");
+            const pendCnt = Number(aiSt.pending_anomalies_count || 0);
+            const linkCls = linkState === "online" ? "badge-indigo" : (linkState === "offline" ? "badge-warn" : "badge-muted");
+            const linkSuffix = linkState === "online" ? "" : (linkState === "offline" ? ` · ${this.t("ai_ml.state_offline_short")}` : ` · ${this.t("ai_ml.state_no_ep_short")}`);
+            return `
+              <button type="button" class="ai-btn" id="btn-header-ai" title="${esc(this.t("ai_ml.header_btn_title"))}">
+                <span class="ai-dot ${pendCnt > 0 ? "alert" : "ok"}"></span>
+                <span>🤖 AI${pendCnt > 0 ? ` (${pendCnt})` : ""}</span>
+              </button>
+              ${mlOn ? `<button type="button" class="badge badge-teal" id="btn-header-ml-badge" style="cursor:pointer;border:1px solid rgba(45,212,191,0.45)" title="${esc(this.t("ai_ml.badge_ml_title"))}">🧠 ${esc(this.t("ai_ml.badge_ml_short"))}</button>` : ""}
+              ${linkOn ? `<button type="button" class="badge ${linkCls}" id="btn-header-ailink-badge" style="cursor:pointer;border:1px solid rgba(255,255,255,0.35)" title="${esc(this.t("ai_ml.badge_link_title"))}">🔗 ${esc(this.t("ai_ml.badge_link_short"))}${esc(linkSuffix)}</button>` : ""}
+            `;
+          })()}
           ${(this._data?.config?.dc_inverter_beta_enabled || status?.dc_inverter_beta?.enabled) ? `<button type="button" class="badge badge-purple" id="btn-header-beta-badge" style="cursor:pointer;border:1px solid rgba(168,85,247,0.45)" title="${esc(this.t("help.beta_badge_title"))}">🧪 ${esc(this.t("help.beta_badge_short"))}</button>` : ""}
           <span class="badge">${esc(modeLabel)}</span>
           ${status.cooling_mode_active ? `<span class="badge badge-info">❄ ${esc(this.t("live.cooling_mode_badge"))}</span>` : ""}
@@ -1367,6 +1416,7 @@ class HybridHeatingPanel extends HTMLElement {
 
       ${this._showPauseModal ? this._renderPauseModal(status) : ""}
       ${this._showReleaseModal ? this._renderReleaseModal() : ""}
+      ${this._showAiModal ? this._renderAiModal(status) : ""}
       ${this._showRestoreModal ? this._renderRestoreModal() : ""}
       ${this._scadaDrawer ? this._renderScadaDrawer(status) : ""}
       <div class="scada-tooltip" id="scada-tooltip"></div>
@@ -2062,6 +2112,349 @@ class HybridHeatingPanel extends HTMLElement {
         </div>
       </div>
     `;
+  }
+
+
+  async _loadAiStatus() {
+    if (!this._hass) return;
+    this._aiLoading = true;
+    this._aiError = "";
+    this._render();
+    try {
+      const res = await this._hass.callWS({ type: "hybrid_heating/ai_ml_status" });
+      this._aiStatusData = res;
+    } catch (e) {
+      this._aiError = e?.message || String(e);
+    } finally {
+      this._aiLoading = false;
+      this._render();
+    }
+  }
+
+  async _runAiAction(action, params = {}) {
+    if (!this._hass || this._aiActionBusy) return;
+    this._aiActionBusy = true;
+    this._aiError = "";
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/ai_ml_action",
+        action,
+        ...params,
+      });
+      this._aiStatusData = { ...(this._aiStatusData || {}), ...res };
+      if (res.status && this._data) {
+        this._data.status = res.status;
+      }
+      if (res.config && this._data) {
+        this._data.config = { ...this._data.config, ...res.config };
+        this._configDraft = { ...this._configDraft, ...res.config };
+      }
+      this._showToast(this.t("ai_ml.toast_updated"));
+    } catch (e) {
+      this._aiError = e?.message || String(e);
+    } finally {
+      this._aiActionBusy = false;
+      this._render();
+    }
+  }
+
+  async _resolveAiReview(reviewId, decision, reasonCode = "", note = "") {
+    if (!this._hass || this._aiActionBusy) return;
+    this._aiActionBusy = true;
+    this._aiError = "";
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "hybrid_heating/ai_ml_resolve",
+        review_id: Number(reviewId),
+        decision,
+        reason_code: reasonCode || undefined,
+        note: note || undefined,
+      });
+      if (res.reviews) {
+        this._aiStatusData = { ...(this._aiStatusData || {}), reviews: res.reviews };
+        if (this._data?.status?.ai_ml) {
+          this._data.status.ai_ml.pending_anomalies_count = res.reviews.pending_count ?? 0;
+          this._data.status.ai_ml.resolved_anomalies_count = res.reviews.resolved_count ?? 0;
+        }
+      }
+      this._showToast(decision === "approve" ? this.t("ai_ml.toast_approved") : this.t("ai_ml.toast_labeled"));
+    } catch (e) {
+      this._aiError = e?.message || String(e);
+    } finally {
+      this._aiActionBusy = false;
+      this._render();
+    }
+  }
+
+  _fmtTsShort(tsSec) {
+    if (!tsSec) return "—";
+    try {
+      const d = new Date(Number(tsSec) * 1000);
+      return d.toLocaleString(this._lang?.startsWith("hu") ? "hu-HU" : "en-GB", {
+        month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+    } catch (_e) {
+      return String(tsSec);
+    }
+  }
+
+  _renderAiModal(status) {
+    const aiSt = status?.ai_ml || {};
+    const d = this._aiStatusData || {};
+    const mlOn = d.collector_enabled !== undefined ? Boolean(d.collector_enabled) : Boolean(aiSt.collector_enabled);
+    const linkOn = d.link_enabled !== undefined ? Boolean(d.link_enabled) : Boolean(aiSt.link_enabled);
+    const bridgeMode = d.bridge_mode || aiSt.bridge_mode || "shadow_only";
+    const provider = d.provider || aiSt.provider || "none";
+    const endpointUrl = d.endpoint_url !== undefined ? String(d.endpoint_url || "") : String(aiSt.endpoint_url || "");
+    const modelName = d.model !== undefined ? String(d.model || "") : String(aiSt.model || "");
+    const hasApiKey = d.has_api_key !== undefined ? Boolean(d.has_api_key) : Boolean(aiSt.has_api_key);
+    const pollMin = Number(d.poll_interval_min || aiSt.poll_interval_min || 60);
+    const linkState = d.link_state || aiSt.link_state || (linkOn ? "no_endpoint" : "disabled");
+    const lastErr = d.last_error || aiSt.last_error || "";
+    const lastSeen = d.last_seen_ts || aiSt.last_seen_ts || null;
+    const sampleSec = Number(d.sample_interval_sec || aiSt.sample_interval_sec || 600);
+    const reqRev = d.require_review !== undefined ? Boolean(d.require_review) : (aiSt.require_review !== false);
+    const notRev = d.notify_review !== undefined ? Boolean(d.notify_review) : (aiSt.notify_review !== false);
+    const ecoSig = d.eco_sig_id || aiSt.eco_sig_id || "—";
+    const protoVer = d.proto_ver || aiSt.proto_ver || 1;
+    const featSig = d.feature_sig || aiSt.feature_sig || "—";
+    const syncSt = d.sync_state || {};
+
+    const anDb = d.analytics_db || {};
+    const anDbOk = Boolean(anDb.exists || anDb.ok || Number(anDb.total_size_bytes || anDb.size_bytes || 0) > 0);
+    const mlDb = d.ml_db || {};
+    const mlDbOk = Boolean(mlDb.exists || mlDb.ok);
+    const reviews = d.reviews || { pending: [], resolved: [], pending_count: aiSt.pending_anomalies_count || 0, resolved_count: aiSt.resolved_anomalies_count || 0 };
+    const pendCnt = Number(reviews.pending_count ?? (reviews.pending || []).length ?? 0);
+    const resCnt = Number(reviews.resolved_count ?? (reviews.resolved || []).length ?? 0);
+
+    const reasons = [
+      ["ac_swap", this.t("ai_ml.reason_ac_swap")],
+      ["open_window", this.t("ai_ml.reason_open_window")],
+      ["sensor_fault", this.t("ai_ml.reason_sensor_fault")],
+      ["manual_change", this.t("ai_ml.reason_manual_change")],
+      ["other", this.t("ai_ml.reason_other")],
+    ];
+
+    const stateBadgeMap = {
+      disabled: { cls: "badge-muted", txt: this.t("ai_ml.state_disabled") },
+      no_endpoint: { cls: "badge-warn", txt: this.t("ai_ml.state_no_endpoint") },
+      offline: { cls: "badge-err", txt: this.t("ai_ml.state_offline") },
+      online: { cls: "badge-ok", txt: this.t("ai_ml.state_online") },
+    };
+    const stInfo = stateBadgeMap[linkState] || stateBadgeMap.disabled;
+
+    const renderReviewCard = (it, isPending) => {
+      const provLbl = it.provider === "gemini_api" ? "GEMINI" : (it.provider === "local_http" ? "LOCAL" : (it.source === "ai" ? "AI" : "ML"));
+      const srcBadge = it.source === "ai"
+        ? `<span class="badge badge-indigo">${esc(provLbl)}</span>`
+        : `<span class="badge badge-teal">${esc(provLbl)}</span>`;
+      const statusBadge = isPending
+        ? `<span class="badge badge-err">${esc(this.t("ai_ml.status_pending"))}</span>`
+        : (it.review_status === "approved"
+            ? `<span class="badge badge-ok">${esc(this.t("ai_ml.status_approved"))}</span>`
+            : `<span class="badge badge-warn">${esc(this.t(`ai_ml.reason_${it.reason_code || "other"}`))}</span>`);
+      const opChip = `<code style="font-size:10.5px;opacity:.85">op=${it.op_code ?? 5} · idx=${it.target_idx ?? 0} · val=${it.val_int ?? 0}${it.confidence != null ? ` · ${it.confidence}%` : ""}</code>`;
+      return `
+        <div class="ai-rev-item">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+            <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+              ${srcBadge}
+              <strong>${esc(it.anomaly_type || "anomaly")}</strong>
+              ${it.room_or_entity ? `<code style="font-size:11px;opacity:.85">${esc(it.room_or_entity)}</code>` : ""}
+              ${opChip}
+            </div>
+            <div class="row" style="gap:6px;align-items:center">
+              ${statusBadge}
+              <span style="font-size:11px;opacity:.7">${esc(this._fmtTsShort(it.sample_ts_unix))}</span>
+            </div>
+          </div>
+          <div style="margin-top:6px;line-height:1.4">${esc(it.summary || "—")}</div>
+          ${!isPending ? `
+            <div style="margin-top:5px;font-size:11.5px;opacity:.78">
+              ${it.train_quarantine ? `🛡 ${esc(this.t("ai_ml.quarantined_lbl"))}` : `✓ ${esc(this.t("ai_ml.released_lbl"))}`}
+              ${it.synced_to_ai ? ` · 🔗 ${esc(this.t("ai_ml.synced_lbl"))}` : ""}
+              ${it.resolved_ts_unix ? ` · ${esc(this._fmtTsShort(it.resolved_ts_unix))}` : ""}
+              ${it.note ? ` · „${esc(it.note)}”` : ""}
+            </div>
+          ` : `
+            <div style="margin-top:8px">
+              <input type="text" class="ai-note-inp" data-ai-note="${it.id}" placeholder="${esc(this.t("ai_ml.note_placeholder"))}" style="width:100%;padding:5px 8px;font-size:12px">
+            </div>
+            <div class="ai-reason-row">
+              <button type="button" class="btn btn-sm btn-ok" data-ai-approve="${it.id}" ${this._aiActionBusy ? "disabled" : ""}>✓ ${esc(this.t("ai_ml.btn_approve"))}</button>
+              ${reasons.map(([rk, rl]) => `
+                <button type="button" class="btn btn-sm" data-ai-label="${it.id}" data-ai-reason="${rk}" ${this._aiActionBusy ? "disabled" : ""}>🏷 ${esc(rl)}</button>
+              `).join("")}
+            </div>
+          `}
+        </div>`;
+    };
+
+    const bodyHtml = this._aiModalView === "reviews" ? `
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm" id="btn-ai-back-overview">← ${esc(this.t("ai_ml.btn_back_overview"))}</button>
+        <button type="button" class="btn btn-sm" id="btn-ai-refresh" ${this._aiLoading ? "disabled" : ""}>🔄 ${esc(this.t("buttons.refresh"))}</button>
+      </div>
+      <div class="ai-tabs">
+        <button type="button" class="pill ${this._aiReviewTab === "pending" ? "active" : ""}" id="btn-ai-tab-pending">
+          🔴 ${esc(this.t("ai_ml.tab_pending"))} (${pendCnt})
+        </button>
+        <button type="button" class="pill ${this._aiReviewTab === "resolved" ? "active" : ""}" id="btn-ai-tab-resolved">
+          🟢 ${esc(this.t("ai_ml.tab_resolved"))} (${resCnt})
+        </button>
+      </div>
+      <div style="max-height:420px;overflow-y:auto;padding-right:4px">
+        ${this._aiReviewTab === "pending"
+          ? ((reviews.pending || []).length
+              ? (reviews.pending || []).map((it) => renderReviewCard(it, true)).join("")
+              : `<div class="stat" style="text-align:center;opacity:.8">✅ ${esc(this.t("ai_ml.empty_pending"))}</div>`)
+          : ((reviews.resolved || []).length
+              ? (reviews.resolved || []).map((it) => renderReviewCard(it, false)).join("")
+              : `<div class="stat" style="text-align:center;opacity:.8">${esc(this.t("ai_ml.empty_resolved"))}</div>`)}
+      </div>
+    ` : `
+      <div class="stat" style="margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong>🔗 ${esc(this.t("ai_ml.link_toggle_title"))}</strong>
+            <span class="badge ${stInfo.cls}" style="margin-left:6px;font-size:10.5px">${esc(stInfo.txt)}</span>
+            <div style="font-size:11.5px;opacity:.78;margin-top:2px">${esc(this.t("ai_ml.link_toggle_desc"))}</div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700">
+            <input type="checkbox" id="chk-ai-link-enabled" ${linkOn ? "checked" : ""} ${this._aiActionBusy ? "disabled" : ""}>
+            <span>${esc(linkOn ? this.t("on") : this.t("off"))}</span>
+          </label>
+        </div>
+
+        <div class="row" style="gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center">
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+            <span>${esc(this.t("ai_ml.provider_lbl"))}:</span>
+            <select id="sel-ai-provider" ${this._aiActionBusy ? "disabled" : ""}>
+              <option value="none" ${provider === "none" ? "selected" : ""}>${esc(this.t("ai_ml.provider_none"))}</option>
+              <option value="local_http" ${provider === "local_http" ? "selected" : ""}>${esc(this.t("ai_ml.provider_local"))}</option>
+              <option value="gemini_api" ${provider === "gemini_api" ? "selected" : ""}>${esc(this.t("ai_ml.provider_gemini"))}</option>
+            </select>
+          </label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+            <span>${esc(this.t("ai_ml.bridge_mode_lbl"))}:</span>
+            <select id="sel-ai-bridge-mode" ${this._aiActionBusy ? "disabled" : ""}>
+              <option value="shadow_only" ${bridgeMode === "shadow_only" ? "selected" : ""}>${esc(this.t("ai_ml.mode_shadow"))}</option>
+              <option value="advisory" ${bridgeMode === "advisory" ? "selected" : ""}>${esc(this.t("ai_ml.mode_advisory"))}</option>
+              <option value="off" ${bridgeMode === "off" ? "selected" : ""}>${esc(this.t("off"))}</option>
+            </select>
+          </label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+            <span>${esc(this.t("ai_ml.poll_min_lbl"))}:</span>
+            <input type="number" id="inp-ai-poll-min" min="10" max="1440" step="5" value="${pollMin}" style="width:72px;padding:3px 6px" ${this._aiActionBusy ? "disabled" : ""}>
+          </label>
+        </div>
+
+        <div class="grid-form" style="margin-top:8px;gap:8px">
+          <div>
+            <label style="font-size:11.5px;opacity:.85;display:block;margin-bottom:3px">${esc(this.t("ai_ml.endpoint_lbl"))}</label>
+            <input type="text" id="inp-ai-endpoint" value="${esc(endpointUrl)}" placeholder="${provider === "gemini_api" ? "https://generativelanguage.googleapis.com/v1beta/models" : "http://192.168.1.50:8080"}" style="width:100%;padding:5px 8px;font-size:12px" ${this._aiActionBusy ? "disabled" : ""}>
+          </div>
+          <div>
+            <label style="font-size:11.5px;opacity:.85;display:block;margin-bottom:3px">${esc(this.t("ai_ml.model_lbl"))}</label>
+            <input type="text" id="inp-ai-model" value="${esc(modelName)}" placeholder="${provider === "gemini_api" ? "gemini-2.5-flash" : "hh-vec-v1"}" style="width:100%;padding:5px 8px;font-size:12px" ${this._aiActionBusy ? "disabled" : ""}>
+          </div>
+          <div>
+            <label style="font-size:11.5px;opacity:.85;display:block;margin-bottom:3px">${esc(this.t("ai_ml.api_key_lbl"))} ${hasApiKey ? `<span class="badge badge-ok" style="font-size:9.5px">${esc(this.t("ai_ml.key_saved"))}</span>` : ""}</label>
+            <input type="password" id="inp-ai-api-key" value="" placeholder="${hasApiKey ? "••••••••••••" : esc(this.t("ai_ml.api_key_placeholder"))}" style="width:100%;padding:5px 8px;font-size:12px" ${this._aiActionBusy ? "disabled" : ""}>
+          </div>
+        </div>
+
+        <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="chk-ai-req-review" ${reqRev ? "checked" : ""} ${this._aiActionBusy ? "disabled" : ""}>
+              <span>${esc(this.t("ai_ml.require_review_lbl"))}</span>
+            </label>
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="chk-ai-notify-review" ${notRev ? "checked" : ""} ${this._aiActionBusy ? "disabled" : ""}>
+              <span>${esc(this.t("ai_ml.notify_review_lbl"))}</span>
+            </label>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-ai-save-conn" ${this._aiActionBusy ? "disabled" : ""}>💾 ${esc(this.t("ai_ml.btn_save_conn"))}</button>
+            <button type="button" class="btn btn-sm" id="btn-ai-test-conn" ${this._aiActionBusy ? "disabled" : ""}>🩺 ${esc(this.t("ai_ml.btn_test_conn"))}</button>
+            <button type="button" class="btn btn-sm" id="btn-ai-sync-now" ${this._aiActionBusy ? "disabled" : ""}>⇄ ${esc(this.t("ai_ml.btn_sync_now"))}</button>
+          </div>
+        </div>
+
+        <div style="font-size:11px;opacity:.76;margin-top:6px">
+          <code>v${protoVer} · fsig=${esc(featSig)} · req=#${syncSt.last_req_id ?? 0}</code>
+          ${lastSeen ? ` · ${esc(this.t("ai_ml.last_seen_lbl"))}: ${esc(this._fmtTsShort(lastSeen))}` : ""}
+          ${lastErr ? ` · <span style="color:#f87171">${esc(lastErr)}</span>` : ""}
+        </div>
+      </div>
+
+      <div class="stat" style="margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong>🧠 ${esc(this.t("ai_ml.collector_toggle_title"))}</strong>
+            <div style="font-size:11.5px;opacity:.78;margin-top:2px">${esc(this.t("ai_ml.collector_toggle_desc"))}</div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700">
+            <input type="checkbox" id="chk-ml-collector-enabled" ${mlOn ? "checked" : ""} ${this._aiActionBusy ? "disabled" : ""}>
+            <span>${esc(mlOn ? this.t("on") : this.t("off"))}</span>
+          </label>
+        </div>
+        <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center">
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+            <span>${esc(this.t("ai_ml.sample_interval_lbl"))}:</span>
+            <select id="sel-ml-sample-sec" ${this._aiActionBusy ? "disabled" : ""}>
+              <option value="600" ${sampleSec === 600 ? "selected" : ""}>10 min (600s)</option>
+              <option value="300" ${sampleSec === 300 ? "selected" : ""}>5 min (300s)</option>
+            </select>
+          </label>
+          <span style="font-size:11.5px;opacity:.75"><code>eco_sig: ${esc(ecoSig)} · schema v${mlDb.schema_version ?? 2}</code></span>
+        </div>
+      </div>
+
+      <button type="button" class="ai-anom-banner ${pendCnt > 0 ? "alert" : "ok"}" id="btn-ai-open-reviews">
+        <span>${pendCnt > 0 ? `🚨 ${esc(this.t("ai_ml.anomaly_btn_alert", { count: pendCnt }))}` : `✅ ${esc(this.t("ai_ml.anomaly_btn_ok"))}`}</span>
+        <span style="font-size:12px;opacity:.92">${esc(this.t("ai_ml.anomaly_btn_open", { pending: pendCnt, resolved: resCnt }))} →</span>
+      </button>
+
+      <div class="ai-db-grid">
+        <div class="ai-db-card">
+          <div style="font-weight:700;margin-bottom:5px">🗄️ analytics.db ${anDbOk ? `<span class="badge badge-ok" style="font-size:10px">OK</span>` : `<span class="badge badge-muted" style="font-size:10px">…</span>`}</div>
+          <div>${esc(this.t("ai_ml.db_size"))}: <strong>${esc(this._fmtBytes(anDb.total_size_bytes || anDb.size_bytes || 0))}</strong></div>
+          <div>${esc(this.t("ai_ml.db_rows"))}: <strong>${anDb.hourly_rows ?? "—"}</strong> h · ${anDb.event_rows ?? "—"} ev</div>
+          <div>BÉTA: <strong>${anDb.dc_beta_hourly_rows ?? 0}</strong> h · ${anDb.dc_beta_event_rows ?? 0} ev</div>
+        </div>
+        <div class="ai-db-card">
+          <div style="font-weight:700;margin-bottom:5px">🧠 hybrid_heating_ml.db ${mlDbOk ? `<span class="badge badge-ok" style="font-size:10px">v${mlDb.schema_version ?? 2}</span>` : `<span class="badge badge-muted" style="font-size:10px">…</span>`}</div>
+          <div>${esc(this.t("ai_ml.db_size"))}: <strong>${esc(this._fmtBytes(mlDb.total_size_bytes || 0))}</strong></div>
+          <div>${esc(this.t("ai_ml.ml_samples_lbl"))}: <strong>${mlDb.samples_count ?? aiSt.samples_count ?? 0}</strong> · ${esc(this.t("ai_ml.ml_events_lbl"))}: <strong>${mlDb.interventions_count ?? aiSt.interventions_count ?? 0}</strong></div>
+          <div>${esc(this.t("ai_ml.last_write_lbl"))}: <strong>${esc(this._fmtTsShort(mlDb.last_sample_ts || aiSt.last_sample_ts))}</strong></div>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap">
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm" id="btn-ai-refresh" ${this._aiLoading ? "disabled" : ""}>🔄 ${esc(this.t("buttons.refresh"))}</button>
+          <button type="button" class="btn btn-sm" id="btn-ai-flush" ${this._aiActionBusy ? "disabled" : ""}>💾 ${esc(this.t("ai_ml.btn_flush"))}</button>
+          <button type="button" class="btn btn-sm btn-danger" id="btn-ai-reset-ml" ${this._aiActionBusy ? "disabled" : ""}>🗑 ${esc(this.t("ai_ml.btn_reset_ml"))}</button>
+        </div>
+      </div>
+    `;
+
+    return `
+      <div class="modal-backdrop" id="ai-modal-bg">
+        <div class="modal" style="max-width:740px;width:95vw">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h2 style="margin:0">🤖 ${esc(this.t("ai_ml.modal_title"))}</h2>
+            <button type="button" class="btn btn-sm" id="btn-close-ai">✕ ${esc(this.t("buttons.close"))}</button>
+          </div>
+          ${this._aiError ? `<div class="stat" style="border-color:#ef4444;color:#fca5a5;margin-bottom:8px">⚠ ${esc(this._aiError)}</div>` : ""}
+          ${this._aiLoading && !this._aiStatusData ? `<div class="stat">${esc(this.t("loading_data"))}</div>` : bodyHtml}
+        </div>
+      </div>`;
   }
 
   _renderPauseModal(status) {
@@ -5223,6 +5616,7 @@ class HybridHeatingPanel extends HTMLElement {
           <div class="cfg-live-box">
             <strong>💡 ${esc(this.t("settings_v2.live_pv_preview_title"))}</strong><br>
             ${hasPv ? `${esc(this.t("settings_v2.live_pv_preview_text", { load: curLoad, cov, w1, w2 }))}<br>` : ""}
+            ${(c.dc_inverter_beta_enabled || status?.dc_inverter_beta?.enabled) ? `<span style="color:#c084fc;font-weight:600">🧪 ${esc(this.t("settings_v2.beta_decoupled_watts_hint"))}</span><br>` : ""}
             ${hasBattery ? esc(this.t("settings_v2.live_batt_preview_text", { stop: sStop, start: sStart, band: Math.max(0, sStart - sStop) })) : ""}
           </div>` : "";
         const body = renderGroup("solar", items, livePreview);
@@ -5519,18 +5913,23 @@ class HybridHeatingPanel extends HTMLElement {
     return `<div class="an-svg-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${gridLines}${bars}</svg></div>`;
   }
 
-  _renderAnalyticsSvgLines(buckets, lineDefs) {
+  _renderAnalyticsSvgLines(buckets, lineDefs, opts = {}) {
+    const unit = opts.unit || "°C";
+    const isEnergy = unit === "kWh";
+    const causeMarkers = Boolean(opts.causeMarkers);
     const visible = lineDefs.filter((s) => !this._analyticsHiddenSeries[s.key]);
-    const W = 760, H = 215, padL = 44, padR = 16, padT = 16, padB = 34;
+    const W = 760, H = 220, padL = isEnergy ? 54 : 46, padR = 16, padT = 18, padB = 34;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const allVals = [];
     buckets.forEach((b) => visible.forEach((s) => {
       if (b[s.key] !== null && b[s.key] !== undefined) allVals.push(Number(b[s.key]));
     }));
-    const minV = allVals.length ? Math.floor(Math.min(...allVals, 0) - 1) : -5;
-    const maxV = allVals.length ? Math.ceil(Math.max(...allVals, 10) + 1) : 25;
-    const span = Math.max(2, maxV - minV);
+    const rawMin = allVals.length ? Math.min(...allVals, 0) : (isEnergy ? 0 : -5);
+    const rawMax = allVals.length ? Math.max(...allVals, isEnergy ? 0.5 : 10) : (isEnergy ? 2 : 25);
+    const minV = isEnergy ? 0 : Math.floor(rawMin - 1);
+    const maxV = isEnergy ? Math.max(0.5, Number((rawMax * 1.15).toFixed(2))) : Math.ceil(rawMax + 1);
+    const span = Math.max(isEnergy ? 0.5 : 2, maxV - minV);
     const n = Math.max(1, buckets.length);
     const xFor = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const yFor = (v) => padT + plotH * (1 - (v - minV) / span);
@@ -5538,14 +5937,23 @@ class HybridHeatingPanel extends HTMLElement {
     const gridLines = [0, 0.25, 0.5, 0.75, 1].map((frac) => {
       const val = minV + span * frac;
       const y = yFor(val);
+      const yLbl = isEnergy ? `${val.toFixed(val < 2 ? 2 : 1)} kWh` : `${val.toFixed(0)}°C`;
       return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3,3"/>
-        <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${val.toFixed(0)}°C</text>`;
+        <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${yLbl}</text>`;
     }).join("");
 
-    const zeroLine = (minV < 0 && maxV > 0)
+    const zeroLine = (!isEnergy && minV < 0 && maxV > 0)
       ? `<line x1="${padL}" y1="${yFor(0).toFixed(1)}" x2="${W - padR}" y2="${yFor(0).toFixed(1)}" stroke="rgba(148,163,184,0.4)" stroke-width="1"/>`
       : "";
 
+    const causeMeta = {
+      priming: { color: "#38bdf8", shape: "diamond", label: this.t("analytics.hx_cause_priming") },
+      antiseize: { color: "#a855f7", shape: "triangle", label: this.t("analytics.hx_cause_antiseize") },
+      stagnant: { color: "#f43f5e", shape: "square", label: this.t("analytics.hx_cause_stagnant") },
+      normal: { color: "#22c55e", shape: "dot", label: this.t("analytics.hx_cause_normal") },
+    };
+
+    const markersSvg = [];
     const paths = visible.map((s) => {
       let d = "";
       const dots = [];
@@ -5555,10 +5963,42 @@ class HybridHeatingPanel extends HTMLElement {
         const x = xFor(idx);
         const y = yFor(Number(v));
         d += (d ? " L " : "M ") + `${x.toFixed(1)} ${y.toFixed(1)}`;
-        dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${s.color}"><title>${esc(`${b.full_label} — ${s.label}: ${v} °C`)}</title></circle>`);
+        let ttText = `${b.full_label || b.label} — ${s.label}: ${isEnergy ? Number(v).toFixed(2) : v} ${unit}`;
+        if (causeMarkers && s.key === "hx_drop_avg") {
+          const cm = causeMeta[b.hx_cause] || causeMeta.normal;
+          const extraParts = [`${this.t("analytics.hx_cause_lbl")}: ${cm.label}`];
+          if (b.priming_min > 0) extraParts.push(`${this.t("analytics.hx_cause_priming")}: ${b.priming_min} min${b.hx_drop_priming_avg != null ? ` (HX ${b.hx_drop_priming_avg} °C)` : ""}`);
+          if (b.antiseize_min > 0) extraParts.push(`${this.t("analytics.hx_cause_antiseize")}: ${b.antiseize_min} min`);
+          if (b.stagnant_min > 0) extraParts.push(`${this.t("analytics.hx_cause_stagnant")}: ${b.stagnant_min} min`);
+          ttText += ` | ${extraParts.join(" · ")}`;
+        }
+        dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="${s.color}"><title>${esc(ttText)}</title></circle>`);
       });
       return `${d ? `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}/>` : ""}${dots.join("")}`;
     }).join("");
+
+    if (causeMarkers && !this._analyticsHiddenSeries["hx_drop_avg"]) {
+      buckets.forEach((b, idx) => {
+        if (!b.hx_cause || b.hx_cause === "normal") return;
+        const cm = causeMeta[b.hx_cause];
+        if (!cm) return;
+        const yVal = b.hx_drop_avg ?? b.hx_drop_priming_avg ?? b.delta_t_avg ?? 0;
+        const x = xFor(idx);
+        const y = yFor(Number(yVal));
+        const tt = `${b.full_label || b.label} — ${cm.label}`
+          + (b.priming_min > 0 ? ` · ${b.priming_min} min` : "")
+          + (b.antiseize_min > 0 ? ` · ${b.antiseize_min} min` : "")
+          + (b.stagnant_min > 0 ? ` · ${b.stagnant_min} min` : "")
+          + (b.hx_drop_priming_avg != null ? ` · HX(${this.t("analytics.hx_cause_priming")}): ${b.hx_drop_priming_avg} °C` : "");
+        if (cm.shape === "diamond") {
+          markersSvg.push(`<polygon points="${x.toFixed(1)},${(y - 6.5).toFixed(1)} ${(x + 5.5).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y + 6.5).toFixed(1)} ${(x - 5.5).toFixed(1)},${y.toFixed(1)}" fill="${cm.color}" stroke="#0f172a" stroke-width="1.1"><title>${esc(tt)}</title></polygon>`);
+        } else if (cm.shape === "triangle") {
+          markersSvg.push(`<polygon points="${x.toFixed(1)},${(y - 6.5).toFixed(1)} ${(x + 5.8).toFixed(1)},${(y + 4.8).toFixed(1)} ${(x - 5.8).toFixed(1)},${(y + 4.8).toFixed(1)}" fill="${cm.color}" stroke="#0f172a" stroke-width="1.1"><title>${esc(tt)}</title></polygon>`);
+        } else {
+          markersSvg.push(`<rect x="${(x - 4.5).toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" rx="1.5" fill="${cm.color}" stroke="#0f172a" stroke-width="1.1"><title>${esc(tt)}</title></rect>`);
+        }
+      });
+    }
 
     const labelStep = n > 18 ? 3 : (n > 10 ? 2 : 1);
     const xLabels = buckets.map((b, idx) => (
@@ -5567,7 +6007,7 @@ class HybridHeatingPanel extends HTMLElement {
         : ""
     )).join("");
 
-    return `<div class="an-svg-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${gridLines}${zeroLine}${paths}${xLabels}</svg></div>`;
+    return `<div class="an-svg-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${gridLines}${zeroLine}${paths}${markersSvg.join("")}${xLabels}</svg></div>`;
   }
 
   _renderAnalytics(status) {
@@ -5698,7 +6138,12 @@ class HybridHeatingPanel extends HTMLElement {
           <span style="font-size:11.5px;opacity:.7">${esc(this.t("analytics.chart_temps_sub"))}</span>
         </div>
         ${buckets.length
-          ? `${this._renderAnalyticsSvgLines(buckets, tempSeries)}${renderLegend(tempSeries)}`
+          ? `${this._renderAnalyticsSvgLines(buckets, tempSeries, { unit: "°C", causeMarkers: true })}${renderLegend(tempSeries)}
+             <div class="an-legend" style="margin-top:4px;font-size:11px;opacity:.85;gap:12px">
+               <span>◆ <span style="color:#38bdf8">${esc(this.t("analytics.hx_cause_priming"))}</span></span>
+               <span>▲ <span style="color:#a855f7">${esc(this.t("analytics.hx_cause_antiseize"))}</span></span>
+               <span>■ <span style="color:#f43f5e">${esc(this.t("analytics.hx_cause_stagnant"))}</span></span>
+             </div>`
           : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this._analyticsLoading ? this.t("loading_data") : this.t("analytics.empty_hint"))}</p>`}
       </div>
 
@@ -5712,7 +6157,7 @@ class HybridHeatingPanel extends HTMLElement {
             }))}</span>
           </div>
           ${betaBuckets.length
-            ? `${this._renderAnalyticsSvgLines(betaBuckets, betaChartSeries)}${renderLegend(betaChartSeries)}`
+            ? `${this._renderAnalyticsSvgLines(betaBuckets, betaChartSeries, { unit: "kWh" })}${renderLegend(betaChartSeries)}`
             : `<p style="font-size:12.5px;opacity:.75;margin:8px 0">${esc(this.t("analytics.beta_no_data"))}</p>`}
           ${(betaAn?.devices || []).length ? `
             <div style="overflow-x:auto;margin-top:12px">
@@ -6052,6 +6497,14 @@ class HybridHeatingPanel extends HTMLElement {
       this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     });
     on("#btn-version-info", "click", () => { this._showReleaseModal = true; this._render(); });
+    const openAiModal = (view = "overview") => {
+      this._showAiModal = true;
+      this._aiModalView = view;
+      this._loadAiStatus();
+    };
+    on("#btn-header-ai", "click", () => openAiModal("overview"));
+    on("#btn-header-ml-badge", "click", () => openAiModal("overview"));
+    on("#btn-header-ailink-badge", "click", () => openAiModal("overview"));
 
     r.querySelectorAll("[data-live-view]").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -6504,6 +6957,53 @@ class HybridHeatingPanel extends HTMLElement {
       })
     );
     on("#btn-close-release", "click", () => { this._showReleaseModal = false; this._render(); });
+    on("#btn-close-ai", "click", () => { this._showAiModal = false; this._render(); });
+    on("#ai-modal-bg", "click", (e) => { if (e.target.id === "ai-modal-bg") { this._showAiModal = false; this._render(); } });
+    on("#btn-ai-refresh", "click", () => this._loadAiStatus());
+    on("#btn-ai-open-reviews", "click", () => { this._aiModalView = "reviews"; this._render(); });
+    on("#btn-ai-back-overview", "click", () => { this._aiModalView = "overview"; this._render(); });
+    on("#btn-ai-tab-pending", "click", () => { this._aiReviewTab = "pending"; this._render(); });
+    on("#btn-ai-tab-resolved", "click", () => { this._aiReviewTab = "resolved"; this._render(); });
+    on("#chk-ai-link-enabled", "change", (e) => this._runAiAction("set_config", { ai_ml_link_enabled: e.target.checked }));
+    on("#sel-ai-provider", "change", (e) => this._runAiAction("set_config", { ai_ml_provider: e.target.value }));
+    on("#sel-ai-bridge-mode", "change", (e) => this._runAiAction("set_config", { ai_ml_bridge_mode: e.target.value }));
+    on("#btn-ai-save-conn", "click", () => {
+      const payload = {
+        ai_ml_provider: r.querySelector("#sel-ai-provider")?.value || "none",
+        ai_ml_endpoint_url: (r.querySelector("#inp-ai-endpoint")?.value || "").trim(),
+        ai_ml_model: (r.querySelector("#inp-ai-model")?.value || "").trim(),
+        ai_ml_poll_interval_min: parseInt(r.querySelector("#inp-ai-poll-min")?.value || "60", 10) || 60,
+      };
+      const rawKey = (r.querySelector("#inp-ai-api-key")?.value || "").trim();
+      if (rawKey) payload.ai_ml_api_key = rawKey;
+      this._runAiAction("set_config", payload);
+    });
+    on("#btn-ai-test-conn", "click", () => this._runAiAction("test_connection"));
+    on("#btn-ai-sync-now", "click", () => this._runAiAction("sync_now"));
+    on("#chk-ai-req-review", "change", (e) => this._runAiAction("set_config", { ai_ml_require_review: e.target.checked }));
+    on("#chk-ai-notify-review", "change", (e) => this._runAiAction("set_config", { ai_ml_notify_review: e.target.checked }));
+    on("#chk-ml-collector-enabled", "change", (e) => this._runAiAction("set_config", { ml_collector_enabled: e.target.checked }));
+    on("#sel-ml-sample-sec", "change", (e) => this._runAiAction("set_config", { ml_sample_interval_sec: parseInt(e.target.value, 10) || 600 }));
+    on("#btn-ai-flush", "click", () => this._runAiAction("flush"));
+    on("#btn-ai-reset-ml", "click", () => {
+      if (!window.confirm(this.t("ai_ml.confirm_reset_ml"))) return;
+      this._runAiAction("reset_ml_db");
+    });
+    r.querySelectorAll("[data-ai-approve]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const rid = btn.dataset.aiApprove;
+        const note = r.querySelector(`[data-ai-note="${rid}"]`)?.value || "";
+        this._resolveAiReview(rid, "approve", "approved", note);
+      })
+    );
+    r.querySelectorAll("[data-ai-label]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const rid = btn.dataset.aiLabel;
+        const reason = btn.dataset.aiReason || "other";
+        const note = r.querySelector(`[data-ai-note="${rid}"]`)?.value || "";
+        this._resolveAiReview(rid, "label", reason, note);
+      })
+    );
     on("#btn-export-full-backup-zip", "click", () => this._exportFullBackup("zip"));
     on("#btn-export-full-backup", "click", () => this._exportFullBackup("json"));
     on("#chk-backup-include-analytics", "change", (e) => { this._backupIncludeAnalytics = e.target.checked; });

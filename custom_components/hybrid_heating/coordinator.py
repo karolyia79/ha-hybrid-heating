@@ -6,6 +6,7 @@ import asyncio
 import copy
 from collections import deque
 from datetime import timedelta
+import hashlib
 import logging
 import hmac
 import math
@@ -22,6 +23,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import *
 from .analytics import HybridHeatingAnalyticsDB
+from .ml_store import HybridHeatingMLStore
+from .ai_bridge import FEATURE_SIG, HybridHeatingAIBridge, build_feature_vector
 from .learning import ScheduleLearner
 from .schedule import ScheduleManager
 
@@ -280,6 +283,26 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             entry_id,
             retention_days=int(self.cfg.get(CONF_ANALYTICS_RETENTION_DAYS, DEFAULT_ANALYTICS_RETENTION_DAYS)),
         )
+        # v2.5.1 BETA decoupling & self-correcting avg/peak profile + PV storage hysteresis
+        self._dc_beta_peak_w: dict[str, float] = {}
+        self._dc_beta_avg_w: dict[str, float] = {}
+        self._dc_beta_eco_sig: str = ""
+        self._dc_beta_pv_storage_active: dict[str, bool] = {}
+        # v2.5.1 Standalone ML collector & toggleable AI-ML bridge (non-blocking)
+        self.ml_store = HybridHeatingMLStore(
+            hass,
+            entry_id,
+            retention_days=int(self.cfg.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS) or DEFAULT_ML_RETENTION_DAYS),
+            sample_interval_sec=int(self.cfg.get(CONF_ML_SAMPLE_INTERVAL_SEC, DEFAULT_ML_SAMPLE_INTERVAL_SEC) or DEFAULT_ML_SAMPLE_INTERVAL_SEC),
+        )
+        self._ml_last_acc_ts: float | None = None
+        self._ml_in_energy_wh_acc: float = 0.0
+        self._ml_out_heat_wh_acc: float = 0.0
+        self._ml_room_prev: dict[str, tuple[float, float]] = {}
+        self.ai_bridge = HybridHeatingAIBridge(hass, self.ml_store)
+        self._ai_ml_last_verdict: str = "off"
+        self._ai_ml_last_bridge_ts: float = 0.0
+        self._ml_last_x_vec: list[float] = []
 
     @property
     def dry_run(self) -> bool:
@@ -315,7 +338,23 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 or p.get("mode")
                 or key
             )
-            self.analytics.record_event(time.time(), key, ev_tag, dict(p))
+            now_ev_ts = time.time()
+            self.analytics.record_event(now_ev_ts, key, ev_tag, dict(p))
+            if (
+                hasattr(self, "ml_store")
+                and self.ml_store is not None
+                and bool(self.cfg.get(CONF_ML_COLLECTOR_ENABLED, DEFAULT_ML_COLLECTOR_ENABLED))
+            ):
+                try:
+                    self.ml_store.record_intervention(
+                        now_ev_ts,
+                        self._compute_ecosystem_signature(),
+                        "system",
+                        key,
+                        dict(p),
+                    )
+                except Exception:
+                    pass
 
     def clear_decision_log(self) -> None:
         self._decision_log.clear()
@@ -329,6 +368,10 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             int(self.cfg.get(CONF_DC_INVERTER_ROLLING_WINDOW_H, DEFAULT_DC_INVERTER_ROLLING_WINDOW_H) or 72)
         )
         await self.analytics.async_initialize()
+        await self.ml_store.async_initialize()
+        self._dc_beta_eco_sig = self._compute_ecosystem_signature()
+        self._register_ml_targets(self._dc_beta_eco_sig)
+        self.ai_bridge.resolve_config_state(self.cfg)
         db_beta = await self.analytics.async_load_dc_beta_state()
         if isinstance(db_beta, dict):
             self._hydrate_dc_beta_state(db_beta)
@@ -587,9 +630,11 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             self._valve_wakeup_at = 0.0
 
     async def async_close_analytics(self) -> None:
-        """Flushes pending analytics deltas and closes SQLite cleanly on unload."""
+        """Flushes pending analytics & ML store deltas and closes SQLite cleanly on unload."""
         if hasattr(self, "analytics") and self.analytics is not None:
             await self.analytics.async_close()
+        if hasattr(self, "ml_store") and self.ml_store is not None:
+            await self.ml_store.async_close()
 
     def _setup_soc_listener(self) -> None:
         """Tracks real-time battery SOC dips so even a brief touch of <= soc_stop latches immediately."""
@@ -1450,10 +1495,16 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         flow_temp: float | None,
         return_temp: float | None,
         ret_min: float,
+        *,
+        is_priming: bool = False,
+        is_antiseize: bool = False,
     ) -> None:
-        """Passively learns internal buffer heat-exchanger drop (buffer_temp - flow_temp) during steady circulation."""
+        """Passively learns internal buffer heat-exchanger drop (buffer_temp - flow_temp) during steady circulation.
+        Excludes pipe-priming and pump anti-seize minutes so cold slug transients never pollute HX drop."""
         if (
             not pump_running
+            or is_priming
+            or is_antiseize
             or buffer_temp is None
             or flow_temp is None
             or return_temp is None
@@ -2003,15 +2054,25 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             if opt_proactive and b_est and b_est.get("confidence") not in ("calibrating", "low"):
                 last_p = self._dc_beta_proactive_ts.get(ac, 0.0)
-                if (now - last_p) >= 180.0:
+                # v2.5.1: slowed to 11 min (660 s, within 10-12 min target) + steady-load & no-spike check
+                net_stable = (
+                    not bool(b_est.get("spike_guarded"))
+                    and (
+                        len(self._dc_beta_recent_net) < 3
+                        or (max(self._dc_beta_recent_net[-3:]) - min(self._dc_beta_recent_net[-3:])) <= 120.0
+                    )
+                )
+                if (now - last_p) >= 660.0 and net_stable:
                     b_state = b_est.get("state")
                     b_pct = int(b_est.get("raw_modulation_pct") or 0)
                     sb_since = self._dc_beta_standby_since.get(ac)
                     sb_dur = (now - sb_since) if sb_since is not None else 0.0
+                    h_since = self._dc_beta_heat_since.get(ac)
+                    h_dur = (now - h_since) if h_since is not None else 0.0
                     pro_dyn = cur_dyn
-                    if diff <= -0.4 and b_state == "standby" and sb_dur >= 180.0:
+                    if diff <= -0.45 and b_state == "standby" and sb_dur >= 600.0:
                         pro_dyn = min(3.0, round((cur_dyn + 0.5) * 2) / 2)
-                    elif diff >= 0.4 and b_state == "heating" and b_pct >= 40:
+                    elif diff >= 0.45 and b_state == "heating" and b_pct >= 45 and h_dur >= 600.0:
                         pro_dyn = max(-3.0, round((cur_dyn - 0.5) * 2) / 2)
                         est_w = float(b_est.get("raw_estimated_watts") or 250.0)
                         self._dc_beta_pending_saved_kwh[ac] = self._dc_beta_pending_saved_kwh.get(ac, 0.0) + (est_w * 0.25 / 1000.0) * 0.35
@@ -3413,19 +3474,32 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         # starting new ACs or stepping down to partial staging requires full coverage_pct (e.g. 100%).
         ratio_hold = max(0.35, (coverage_pct - 3.0) / 100.0)
 
+        beta_enabled = bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
         use_beta_pv = bool(
-            self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+            beta_enabled
             and self.cfg.get(CONF_DC_INVERTER_OPT_DYNAMIC_PV, DEFAULT_DC_INVERTER_OPT_DYNAMIC_PV)
         )
-        learned_step_w = ac_unit_watts
-        if use_beta_pv:
-            cand_ws = [
-                self._median_float(self._dc_beta_samples[ac])
-                for ac in ordered_candidate_acs
-                if ac in self._dc_beta_samples and len(self._dc_beta_samples[ac]) >= 2
-            ]
-            if cand_ws:
-                learned_step_w = max(220.0, min(ac_unit_watts * 1.15, sum(cand_ws) / len(cand_ws)))
+        ctype = str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter")
+        outdoor_ent = self.cfg.get(CONF_OUTDOOR_TEMP)
+        outdoor_t = self._get_float(outdoor_ent) if outdoor_ent else None
+
+        # v2.5.1: Under active BETA, fully decouple from base ac_unit_watts and use self-correcting avg/peak profile.
+        # For cold-starting ACs (not yet running, or cold outdoor <= 4°C), apply conservative startup margin!
+        if beta_enabled:
+            avg_ws = [self._get_dc_beta_avg_w(ac, ctype) for ac in ordered_candidate_acs]
+            peak_ws = [self._get_dc_beta_peak_w(ac, ctype) for ac in ordered_candidate_acs]
+            beta_avg_w = (sum(avg_ws) / len(avg_ws)) if avg_ws else 600.0
+            beta_peak_w = (sum(peak_ws) / len(peak_ws)) if peak_ws else 950.0
+            if use_beta_pv:
+                cold_factor = 1.15 if (outdoor_t is not None and outdoor_t <= 4.0) else 1.0
+                cold_start_step_w = max(beta_avg_w * 1.28, beta_peak_w * 0.85, 580.0) * cold_factor
+                learned_step_w = max(320.0, min(2600.0, cold_start_step_w))
+            else:
+                learned_step_w = max(320.0, min(2400.0, beta_avg_w))
+            eff_unit_ref_w = max(280.0, beta_avg_w)
+        else:
+            learned_step_w = ac_unit_watts
+            eff_unit_ref_w = ac_unit_watts
 
         supported = 0
         for count in range(1, len(ordered_candidate_acs) + 1):
@@ -3438,9 +3512,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 req = ratio_hold
             else:
                 # Stepping down (count < running_cnt): conservative estimate so house base load never vanishes to 0W
-                est_per_running_ac = min(ac_unit_watts, (load_watts * 0.65) / max(1, running_cnt))
+                est_per_running_ac = min(eff_unit_ref_w, (load_watts * 0.65) / max(1, running_cnt))
                 reduced_load = load_watts - ((running_cnt - count) * est_per_running_ac)
-                expected_load = min(load_watts, max(count * ac_unit_watts, reduced_load))
+                expected_load = min(load_watts, max(count * eff_unit_ref_w, reduced_load))
                 req = ratio_req
 
             if expected_load > 0 and (pv_watts / expected_load) >= req:
@@ -3614,8 +3688,57 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         self.reset_applied_keys()
         self._log_decision("source_faults_cleared", {"source": source or "all"})
 
+    def _compute_ecosystem_signature(self) -> str:
+        """Deterministic hardware topology fingerprint; resets BETA learned profiles ONLY on real hardware changes."""
+        parts = {
+            "acs": sorted(str(x) for x in (self.cfg.get(CONF_ACS) or [])),
+            "fancoils": sorted(str(x) for x in (self.cfg.get(CONF_FANCOILS) or [])),
+            "de": sorted(str(x) for x in (self.cfg.get(CONF_DIRECT_ELECTRICS) or [])),
+            "gc": sorted(str(x) for x in (self.cfg.get(CONF_GAS_CONVECTORS) or [])),
+            "buffer": str(self.cfg.get(CONF_BUFFER_TEMP) or ""),
+            "load": str(self.cfg.get(CONF_LOAD_POWER) or ""),
+            "a2w": str(self.cfg.get(CONF_A2W_CLIMATE) or self.cfg.get(CONF_A2W_SWITCH) or ""),
+            "gas": str(self.cfg.get(CONF_GAS_CLIMATE) or self.cfg.get(CONF_GAS_SWITCH) or ""),
+            "ctype": str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter"),
+        }
+        raw = "|".join(f"{k}={parts[k]}" for k in sorted(parts))
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+    def _get_dc_beta_peak_w(self, ac: str, ctype: str) -> float:
+        p = self._dc_beta_peak_w.get(ac)
+        if p is not None and p >= 250.0:
+            return float(p)
+        samples = self._dc_beta_samples.get(ac) or []
+        if samples:
+            q90 = self._quantile_float(samples, 0.90)
+            return max(450.0, min(3500.0, round(q90 * 1.15, 1)))
+        return {"ac": 1200.0, "ac_inverter": 1050.0, "dc_inverter": 950.0}.get(ctype, 950.0)
+
+    def _get_dc_beta_avg_w(self, ac: str, ctype: str) -> float:
+        a = self._dc_beta_avg_w.get(ac)
+        if a is not None and a >= 120.0:
+            return float(a)
+        samples = self._dc_beta_samples.get(ac) or []
+        if samples:
+            return max(150.0, min(3000.0, round(self._median_float(samples), 1)))
+        return {"ac": 850.0, "ac_inverter": 620.0, "dc_inverter": 520.0}.get(ctype, 520.0)
+
     def _hydrate_dc_beta_state(self, data: dict[str, Any]) -> None:
-        """Restores learned BETA baseline, rings & per-AC samples from analytics.db (0 recalculation on restart)."""
+        """Restores learned BETA baseline, rings, avg/peak & per-AC samples from analytics.db.
+        Resets ONLY if ecosystem_signature actually changed due to hardware topology modification."""
+        cur_sig = self._compute_ecosystem_signature()
+        stored_sig = str(data.get("ecosystem_signature") or "").strip()
+        if stored_sig and stored_sig != cur_sig:
+            _LOGGER.info(
+                "BETA ecosystem_signature changed (%s -> %s); resetting learned BETA profiles.",
+                stored_sig, cur_sig,
+            )
+            self.reset_dc_inverter_beta()
+            self._dc_beta_eco_sig = cur_sig
+            self.analytics.stage_dc_beta_state(self._export_dc_beta_state_dict())
+            self._log_decision("dc_beta_ecosystem_changed", {"old": stored_sig, "new": cur_sig})
+            return
+        self._dc_beta_eco_sig = cur_sig
         try:
             bw = data.get("baseline_w")
             if bw is not None:
@@ -3654,13 +3777,28 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                             continue
                     if cleaned_a:
                         self._dc_beta_samples[str(eid)] = cleaned_a
+        for field_name, attr_name in (("peak_w", "_dc_beta_peak_w"), ("avg_w", "_dc_beta_avg_w")):
+            raw_m = data.get(field_name)
+            if isinstance(raw_m, dict):
+                target_d = getattr(self, attr_name)
+                for eid, v in raw_m.items():
+                    try:
+                        fv = float(v)
+                        if 80.0 <= fv <= 6000.0:
+                            target_d[str(eid)] = round(fv, 1)
+                    except (TypeError, ValueError):
+                        continue
 
     def _export_dc_beta_state_dict(self) -> dict[str, Any]:
+        sig = self._dc_beta_eco_sig or self._compute_ecosystem_signature()
         return {
+            "ecosystem_signature": sig,
             "baseline_w": round(self._dc_beta_baseline_w, 1) if self._dc_beta_baseline_w is not None else None,
             "baseline_source": self._dc_beta_baseline_source,
             "base_ring": [round(float(v), 1) for v in self._dc_beta_base_ring[-24:]],
             "valley_ring": [round(float(v), 1) for v in self._dc_beta_valley_ring[-180:]],
+            "peak_w": {str(k): round(float(v), 1) for k, v in self._dc_beta_peak_w.items()},
+            "avg_w": {str(k): round(float(v), 1) for k, v in self._dc_beta_avg_w.items()},
             "samples": {
                 str(eid): [round(float(v), 1) for v in arr[-48:]]
                 for eid, arr in self._dc_beta_samples.items()
@@ -3671,6 +3809,9 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
     def reset_dc_inverter_beta(self) -> None:
         """Clears learned DC-inverter BETA modulation samples, baseline rings, and phase watchers."""
         self._dc_beta_samples.clear()
+        self._dc_beta_peak_w.clear()
+        self._dc_beta_avg_w.clear()
+        self._dc_beta_pv_storage_active.clear()
         self._dc_beta_base_ring.clear()
         self._dc_beta_valley_ring.clear()
         self._dc_beta_recent_net.clear()
@@ -3810,7 +3951,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         if not enabled:
             self._dc_beta_last_tick_ts = None
+            self._dc_beta_pv_storage_active.clear()
             return {}
+        cur_sig = self._compute_ecosystem_signature()
+        if self._dc_beta_eco_sig and self._dc_beta_eco_sig != cur_sig:
+            self.reset_dc_inverter_beta()
+            self._dc_beta_eco_sig = cur_sig
+            self._log_decision("dc_beta_ecosystem_changed", {"new": cur_sig})
+        elif not self._dc_beta_eco_sig:
+            self._dc_beta_eco_sig = cur_sig
 
         ts_now = time.time()
         dt_sec = 30.0 if self._dc_beta_last_tick_ts is None else max(1.0, min(180.0, ts_now - self._dc_beta_last_tick_ts))
@@ -3885,7 +4034,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             delta_t = round(max(0.0, target_t - room_t), 2) if (target_t is not None and room_t is not None) else 0.0
             hvac_act = str(st.attributes.get("hvac_action") or "").lower() if st is not None else ""
             explicit_idle = (hvac_act == "idle")
-            nominal_w = float(dcfg.get("power_watts") or self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS) or 700.0)
+            # v2.5.1: Under active BETA, bypass base ac_unit_watts / power_watts and use self-correcting BETA peak/avg
+            nominal_w = self._get_dc_beta_peak_w(ac, ctype)
             if is_on and not explicit_idle:
                 total_nominal_on += nominal_w
                 if delta_t > 0.15 or target_t is None or room_t is None:
@@ -4144,11 +4294,23 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     self._dc_beta_standby_since.pop(ac, None)
                     self._dc_beta_heat_since.setdefault(ac, now_mono)
                     plausible_thermal = (delta_t >= 0.15) or (alloc_w <= nominal_w * 1.25)
-                    if (not spike_detected) and plausible_thermal and alloc_w <= nominal_w * 1.35:
+                    if (not spike_detected) and plausible_thermal and alloc_w <= max(nominal_w * 1.45, 2200.0):
                         samples = self._dc_beta_samples.setdefault(ac, [])
                         samples.append(round(alloc_w, 1))
                         if len(samples) > 48:
                             del samples[:-48]
+                        new_avg = round(self._median_float(samples), 1)
+                        self._dc_beta_avg_w[ac] = new_avg
+                        cur_pk = self._dc_beta_peak_w.get(ac)
+                        cand_pk = max(new_avg * 1.35, self._quantile_float(samples, 0.95), alloc_w)
+                        cand_pk = max(350.0, min(3500.0, cand_pk))
+                        if cur_pk is None:
+                            self._dc_beta_peak_w[ac] = round(cand_pk, 1)
+                        elif cand_pk > cur_pk:
+                            self._dc_beta_peak_w[ac] = round(cur_pk * 0.75 + cand_pk * 0.25, 1)
+                        else:
+                            self._dc_beta_peak_w[ac] = round(cur_pk * 0.985 + cand_pk * 0.015, 1)
+                        nominal_w = self._dc_beta_peak_w[ac]
                     med_w = self._median_float(samples) if samples else alloc_w
                     thermal_hint = min(nominal_w, max(min_active_w, delta_t * 260.0 * (3.2 / scop_est))) if delta_t > 0.05 else med_w
                     prior_w = min(nominal_w, 0.6 * med_w + 0.4 * thermal_hint)
@@ -4158,7 +4320,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     cop_optimal = (25 <= pct <= 55)
                     state_lbl = "heating"
 
-                    if pct >= 90 and not (opt_defrost and defrosting):
+                    # v2.5.1 Fix 1: Saturation requires real heating deficit ΔT >= 0.4 °C
+                    if pct >= 90 and delta_t >= 0.4 and not (opt_defrost and defrosting):
                         satw = self._dc_beta_sat_watch.get(ac)
                         if satw is None:
                             self._dc_beta_sat_watch[ac] = {"start_mono": now_mono, "base_temp": room_t}
@@ -4283,6 +4446,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 "spike_guarded": spike_detected,
                 "confidence": confidence,
                 "samples": len(self._dc_beta_samples.get(ac, [])),
+                "learned_avg_watts": round(self._dc_beta_avg_w[ac], 0) if ac in self._dc_beta_avg_w else None,
+                "learned_peak_watts": round(self._dc_beta_peak_w[ac], 0) if ac in self._dc_beta_peak_w else None,
                 "baseline_watts": round(base_w, 0) if base_w is not None else None,
                 "baseline_source": eff_bl_source,
                 "show_power_flow": show_pf,
@@ -5817,6 +5982,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             buffer_trend, _buffer_rate = self._update_buffer_trend(buffer_temp, now, _pre_buf_delta, away_delta_t)
             buffer_is_cooling = bool(buffer_trend == TREND_COOLING or _buffer_rate <= -0.5)
             buffer_is_rising = bool(buffer_trend == TREND_RISING or (_buffer_rate >= 1.5 and _pre_buf_delta >= 0.3))
+            buffer_is_stagnating = bool((not buffer_is_rising) and (not buffer_is_cooling) and buffer_trend == TREND_STAGNATING)
             hx_drop_est = self._effective_hx_drop(bool(flow_entity))
 
             # Two-Way Buffer Viability Gate: automatic recovery on firing vs. depletion latch on cooling
@@ -5853,7 +6019,8 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 and (not self._buffer_depletion_latched)
                 and self._eco_state in ("eco_standby", "min_off_hold", "overrun", "preheat", "active_demand")
             )
-            if self._hydronic_priming and not buffer_is_cooling:
+            # v2.5.1: Only allow -2°C priming dip when buffer is actively RISING (not cooling or stagnating!)
+            if self._hydronic_priming and buffer_is_rising:
                 buf_threshold = max(20.0, buf_min - 2.0)
             elif self._hydronic_priming:
                 buf_threshold = buf_min
@@ -5970,16 +6137,19 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                 elif (not self._outdoor_is_mild) and outdoor_temp >= (outdoor_bivalent + 1.5):
                     self._outdoor_is_mild = True
                 is_mild_outside = self._outdoor_is_mild
-            if (
+            # v2.5.1 Fix 1: Keep true weather is_mild_outside intact (protects auto_away & weather logic);
+            # apply BETA saturation bivalent switchover via dedicated effective flag ONLY for heating priority.
+            beta_saturation_bivalent_active = bool(
                 self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
                 and self.cfg.get(CONF_DC_INVERTER_OPT_SATURATION_BIVALENT, DEFAULT_DC_INVERTER_OPT_SATURATION_BIVALENT)
                 and any(
                     bool(self._dc_beta_last_estimates.get(ac, {}).get("saturated"))
+                    and float(self._dc_beta_last_estimates.get(ac, {}).get("delta_t") or 0.0) >= 0.4
                     and not bool(self._dc_beta_last_estimates.get(ac, {}).get("defrosting"))
                     for ac in scheduled_acs
                 )
-            ):
-                is_mild_outside = False
+            )
+            eff_mild_for_prio = is_mild_outside and (not beta_saturation_bivalent_active)
 
             if fancoil_was_running and buffer_temp is not None:
                 self._buffer_min_since_stop = None
@@ -6164,7 +6334,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
             prio_preset = (
                 self.cfg.get(CONF_PRIORITY_MILD, DEFAULT_PRIORITY_MILD)
-                if is_mild_outside
+                if eff_mild_for_prio
                 else self.cfg.get(CONF_PRIORITY_COLD, DEFAULT_PRIORITY_COLD)
             )
             prio_order = self._parse_priority_order(prio_preset)
@@ -6183,7 +6353,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if src == "gas" and gas_available and any_hydronic_demand:
                         active_hydronic_source = "gas"
                         break
-                    if src == "ac" and has_acs and acs and scheduled_acs and is_mild_outside:
+                    if src == "ac" and has_acs and acs and scheduled_acs and eff_mild_for_prio:
                         ac_outranks_hydronic = True
                         break
             elif any_fc_frost:
@@ -6497,17 +6667,28 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             )
             _preheat_viable = True
             _priming_start_viable = True
-            if has_buffer and not using_independent_source and buffer_temp is not None and buffer_is_cooling and not self._buffer_overheat:
+            _buf_stagnant_low = bool(
+                has_buffer
+                and not using_independent_source
+                and buffer_temp is not None
+                and buffer_is_stagnating
+                and not self._buffer_overheat
+                and (
+                    buffer_temp < (buf_min + max(2.0, cold_start_margin))
+                    or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0))
+                )
+            )
+            if has_buffer and not using_independent_source and buffer_temp is not None and (buffer_is_cooling or buffer_is_stagnating) and not self._buffer_overheat:
                 _needed_preheat_m = float(self._eco_calculated_preheat_min) + float(_pre_eco_min_run_m)
                 _needed_prime_m = float(self._eco_calculated_preheat_min) + max(5.0, float(_pre_eco_min_run_m) * 0.5)
-                if _buf_near_cutoff_cooling or _buf_rem_min < _needed_preheat_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
+                if _buf_near_cutoff_cooling or _buf_stagnant_low or _buf_rem_min < _needed_preheat_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
                     _preheat_viable = False
                     if self._buffer_viability_reason == "ok":
-                        self._buffer_viability_reason = "insufficient_margin"
-                if _buf_near_cutoff_cooling or _buf_rem_min < _needed_prime_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
+                        self._buffer_viability_reason = "stagnant_low_margin" if _buf_stagnant_low else "insufficient_margin"
+                if _buf_near_cutoff_cooling or _buf_stagnant_low or _buf_rem_min < _needed_prime_m or (_proj_flow_now is not None and _proj_flow_now < (ret_min + 3.0)):
                     _priming_start_viable = False
                     if self._buffer_viability_reason == "ok":
-                        self._buffer_viability_reason = "insufficient_margin"
+                        self._buffer_viability_reason = "stagnant_low_margin" if _buf_stagnant_low else "insufficient_margin"
 
             _pre_eco_preheat_due = bool(
                 pump_eco_cfg_enabled
@@ -6537,7 +6718,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     has_buffer
                     and not using_independent_source
                     and buffer_temp is not None
-                    and buffer_is_cooling
+                    and (buffer_is_cooling or buffer_is_stagnating)
                     and buffer_temp < (buf_min + 3.0)
                     and priming_elapsed >= 180.0
                     and (
@@ -6860,7 +7041,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 # Passive pipe warm-up learning runs whenever pump runs from a cold return pipe (even before enabling Eco!)
                 _open_c_cnt = sum(1 for c in enabled_circuits if circuit_demands.get(c['id'], False) or (not c.get('control_entity') and bool(c.get('devices'))))
-                self._update_hx_drop_learning(pump_running, buffer_temp, flow_temp, return_temp, ret_min)
+                _any_antiseize_now = bool(
+                    self._antiseize_started_at is not None
+                    or any(m.get("antiseize_start") is not None for m in self._circuit_pump_meta.values())
+                )
+                self._update_hx_drop_learning(
+                    pump_running, buffer_temp, flow_temp, return_temp, ret_min,
+                    is_priming=self._hydronic_priming,
+                    is_antiseize=_any_antiseize_now,
+                )
                 self._update_eco_warmup_learning(
                     pump_running, buffer_temp, return_temp, buf_min, ret_min, now_ts,
                     open_circuits_count=_open_c_cnt,
@@ -7289,22 +7478,36 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         want_on = True
                         room_target_used = slot["temp"]
                         pv_boost_applied = False
+                        _pv_surplus = float(pv_watts) - float(load_watts)
                         if (
                             self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
                             and self.cfg.get(CONF_DC_INVERTER_OPT_DYNAMIC_PV, DEFAULT_DC_INVERTER_OPT_DYNAMIC_PV)
-                            and (pv_watts - load_watts) >= 300.0
                         ):
                             _be_pv = self._dc_beta_last_estimates.get(ac) or {}
                             _rm_t_pv = frost_info.get(ac, {}).get("temp")
-                            if (
-                                int(_be_pv.get("raw_modulation_pct") or 0) < 65
-                                and (_rm_t_pv is None or _rm_t_pv < (slot["temp"] + 1.0))
-                            ):
+                            _prev_th = bool(self._dc_beta_pv_storage_active.get(ac, False))
+                            _mod_ok = int(_be_pv.get("raw_modulation_pct") or 0) < (75 if _prev_th else 65)
+                            if _prev_th:
+                                _keep_th = (
+                                    _pv_surplus >= 150.0
+                                    and _mod_ok
+                                    and (_rm_t_pv is None or _rm_t_pv < (slot["temp"] + 1.0))
+                                )
+                            else:
+                                _keep_th = (
+                                    _pv_surplus >= 450.0
+                                    and _mod_ok
+                                    and (_rm_t_pv is None or _rm_t_pv < (slot["temp"] + 0.8))
+                                )
+                            self._dc_beta_pv_storage_active[ac] = _keep_th
+                            if _keep_th:
                                 room_target_used = min(26.5, round((slot["temp"] + 1.0) * 2) / 2)
                                 pv_boost_applied = True
                                 self._dc_beta_pending_pv_harvest_kwh[ac] = self._dc_beta_pending_pv_harvest_kwh.get(ac, 0.0) + (
-                                    min(450.0, max(150.0, (pv_watts - load_watts) * 0.45)) * 30.0 / 3_600_000.0
+                                    min(450.0, max(150.0, _pv_surplus * 0.45)) * 30.0 / 3_600_000.0
                                 )
+                        else:
+                            self._dc_beta_pv_storage_active.pop(ac, None)
                         cmd_key = f"ac_pv:{slot['slot_key']}{':th' if pv_boost_applied else ''}"
                     elif slot["on"] and not hydronic_carrying_load:
                         # No alternative heat source available -> do NOT shut off remaining scheduled ACs!
@@ -7319,6 +7522,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                         want_on = False
                         cmd_key = f"ac_pv_off:{slot['slot_key']}"
                 elif ac_mode_group in (MODE_BATTERY, MODE_BIVALENT_COMFORT):
+                    self._dc_beta_pv_storage_active.pop(ac, None)
                     if slot["on"]:
                         want_on = True
                         room_target_used = slot["temp"]
@@ -7409,13 +7613,18 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
                 if want_on:
                     device_active_modes[ac] = "heat"
-                    if room_target_used is not None:
-                        device_active_targets[ac] = room_target_used
+                    _mirror_target = (
+                        slot["temp"]
+                        if (ac_mode_group == MODE_PURE_PV and self._dc_beta_pv_storage_active.get(ac))
+                        else room_target_used
+                    )
+                    if _mirror_target is not None:
+                        device_active_targets[ac] = _mirror_target
                     await self._apply_ac_fan_mode(ac, now_local)
                     if room:
                         room_active_sources.setdefault(room["id"], []).append(ac)
-                        if room_target_used is not None and room["id"] not in room_active_targets:
-                            room_active_targets[room["id"]] = room_target_used
+                        if _mirror_target is not None and room["id"] not in room_active_targets:
+                            room_active_targets[room["id"]] = _mirror_target
 
             self._update_dynamic_ac_calibration(
                 acs, desired_ac_room_targets, frost_info, now,
@@ -8136,11 +8345,13 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
 
         a2w_w = float(_a2w_live_info.get("power_watts") or 0.0) if a2w_active else 0.0
         _beta_live_devs = getattr(self, "_last_extras", {}).get("dc_inverter_beta", {})
+        _beta_on_now = bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED))
         if (
-            self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, DEFAULT_DC_INVERTER_BETA_ENABLED)
+            _beta_on_now
             and self.cfg.get(CONF_DC_INVERTER_OPT_BATTERY_ANALYTICS, DEFAULT_DC_INVERTER_OPT_BATTERY_ANALYTICS)
             and _beta_live_devs
         ):
+            _ctype_now = str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter")
             _ac_elec_w = 0.0
             for eid_x, d_x in devices_live.items():
                 if d_x["type"] == "ac" and (d_x["active_heating"] or d_x["active_cooling"]):
@@ -8148,7 +8359,7 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     if b_x and b_x.get("confidence") != "calibrating":
                         _ac_elec_w += float(b_x.get("raw_estimated_watts") or 12.0)
                     else:
-                        _ac_elec_w += float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
+                        _ac_elec_w += self._get_dc_beta_avg_w(eid_x, _ctype_now)
         else:
             _ac_elec_w = active_ac_count * float(self.cfg.get(CONF_AC_UNIT_WATTS, DEFAULT_AC_UNIT_WATTS))
         active_elec_watts = _ac_elec_w + a2w_w + active_de_watts
@@ -8198,6 +8409,15 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         else:
             _an_tag = self.current_mode
         _an_extras = getattr(self, "_last_extras", {})
+        _is_antiseize_tick = bool(
+            self._antiseize_started_at is not None
+            or any(m.get("antiseize_start") is not None for m in self._circuit_pump_meta.values())
+        )
+        _is_stagnant_buf_tick = bool(
+            self.subsystems.get(CONF_HAS_BUFFER)
+            and self._buffer_trend == TREND_STAGNATING
+            and abs(float(self._buffer_rate_c_per_h or 0.0)) < 0.5
+        )
         self.analytics.record_tick(
             ts_now,
             _an_tag,
@@ -8212,7 +8432,28 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
             idle_loss_kw=_eco_idle_kw,
             active_elec_watts=active_elec_watts,
             electric_pv_pct=electric_pv_pct,
+            is_priming=bool(self._hydronic_priming),
+            is_antiseize=_is_antiseize_tick,
+            is_stagnant_buffer=_is_stagnant_buf_tick,
         )
+        try:
+            self._feed_ml_store_and_anomalies(
+                ts_now=ts_now,
+                outdoor_temp=outdoor_temp,
+                buffer_temp=buffer_temp,
+                flow_temp=_an_extras.get("flow_temp"),
+                return_temp=return_temp,
+                hydronic_delta_t=_an_extras.get("hydronic_delta_t"),
+                hx_drop=_an_extras.get("heat_exchanger_drop"),
+                pump_running=pump_running,
+                active_elec_watts=active_elec_watts,
+                rooms_live=rooms_live,
+                beta_devs=_beta_live_devs,
+                is_mild_outside=bool(self._outdoor_is_mild),
+                is_priming_or_antistick=bool(self._hydronic_priming or _is_antiseize_tick),
+            )
+        except Exception as _ml_err:
+            _LOGGER.debug("Standalone ML collector hook error (non-blocking): %s", _ml_err)
 
         status = {
             "mode": self.current_mode,
@@ -8446,7 +8687,32 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
                     outdoor_temp,
                     str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter"),
                 ),
+                "ecosystem_signature": self._dc_beta_eco_sig or self._compute_ecosystem_signature(),
+                "learned_avg_watts_map": {k: round(v, 0) for k, v in self._dc_beta_avg_w.items()},
+                "learned_peak_watts_map": {k: round(v, 0) for k, v in self._dc_beta_peak_w.items()},
                 "devices": getattr(self, "_last_extras", {}).get("dc_inverter_beta", {}),
+            },
+            "ai_ml": {
+                "collector_enabled": bool(self.cfg.get(CONF_ML_COLLECTOR_ENABLED, DEFAULT_ML_COLLECTOR_ENABLED)),
+                "sample_interval_sec": int(self.cfg.get(CONF_ML_SAMPLE_INTERVAL_SEC, DEFAULT_ML_SAMPLE_INTERVAL_SEC) or DEFAULT_ML_SAMPLE_INTERVAL_SEC),
+                "retention_days": int(self.cfg.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS) or DEFAULT_ML_RETENTION_DAYS),
+                "link_enabled": bool(self.cfg.get(CONF_AI_ML_LINK_ENABLED, DEFAULT_AI_ML_LINK_ENABLED)),
+                "bridge_mode": str(self.cfg.get(CONF_AI_ML_BRIDGE_MODE, DEFAULT_AI_ML_BRIDGE_MODE) or DEFAULT_AI_ML_BRIDGE_MODE),
+                "provider": str(self.cfg.get(CONF_AI_ML_PROVIDER, DEFAULT_AI_ML_PROVIDER) or DEFAULT_AI_ML_PROVIDER),
+                "endpoint_url": str(self.cfg.get(CONF_AI_ML_ENDPOINT_URL, DEFAULT_AI_ML_ENDPOINT_URL) or ""),
+                "model": str(self.cfg.get(CONF_AI_ML_MODEL, DEFAULT_AI_ML_MODEL) or ""),
+                "has_api_key": bool(str(self.cfg.get(CONF_AI_ML_API_KEY, "") or "").strip()),
+                "poll_interval_min": int(self.cfg.get(CONF_AI_ML_POLL_INTERVAL_MIN, DEFAULT_AI_ML_POLL_INTERVAL_MIN) or DEFAULT_AI_ML_POLL_INTERVAL_MIN),
+                "link_state": self.ai_bridge.resolve_config_state(self.cfg)[0],
+                "last_seen_ts": round(self.ai_bridge.last_seen_ts, 0) if self.ai_bridge.last_seen_ts else None,
+                "last_error": self.ai_bridge.last_error,
+                "proto_ver": AI_ML_PROTO_VER,
+                "feature_sig": FEATURE_SIG,
+                "require_review": bool(self.cfg.get(CONF_AI_ML_REQUIRE_REVIEW, DEFAULT_AI_ML_REQUIRE_REVIEW)),
+                "notify_review": bool(self.cfg.get(CONF_AI_ML_NOTIFY_REVIEW, DEFAULT_AI_ML_NOTIFY_REVIEW)),
+                "eco_sig_id": self._dc_beta_eco_sig or self._compute_ecosystem_signature(),
+                "last_verdict": self.ai_bridge.last_verdict if self.ai_bridge.last_verdict != "off" else self._ai_ml_last_verdict,
+                **self.ml_store.cached_summary,
             },
             "smart_energy": {
                 "optimal_start_enabled": bool(self.cfg.get(CONF_OPTIMAL_START_ENABLED, DEFAULT_OPTIMAL_START_ENABLED)),
@@ -8628,3 +8894,338 @@ class HybridHeatingCoordinator(DataUpdateCoordinator):
         for key in stale:
             persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{self.entry_id}_{key}")
             self._active_notifications.pop(key, None)
+
+    def _notify_pending_anomaly(self, anomaly_type: str, summary: str) -> None:
+        if not bool(self.cfg.get(CONF_AI_ML_NOTIFY_REVIEW, DEFAULT_AI_ML_NOTIFY_REVIEW)):
+            return
+        try:
+            lang = str(getattr(getattr(self.hass, "config", None), "language", "en") or "en").lower()
+            is_hu = lang.startswith("hu")
+            title = "Hybrid Heating — ML/AI anomália felülvizsgálat" if is_hu else "Hybrid Heating — ML/AI Anomaly Review"
+            msg = (
+                f"Új jóváhagyásra váró tétel ({anomaly_type}): {summary}. "
+                "Nyisd meg a Hibrid Fűtés panel fejlécében az AI gombot az ok megjelöléséhez vagy jóváhagyásához."
+                if is_hu
+                else f"New item awaiting review ({anomaly_type}): {summary}. "
+                "Open the AI button in the Hybrid Heating topbar to approve or label the physical cause."
+            )
+            persistent_notification.async_create(
+                self.hass, msg, title=title, notification_id=f"{DOMAIN}_ai_ml_review"
+            )
+        except Exception:
+            pass
+
+    def _register_ml_targets(self, eco_sig: str) -> None:
+        """Registers stable anonymized integer indices (ml_target_map) for all configured devices/zones."""
+        if not hasattr(self, "ml_store") or self.ml_store is None:
+            return
+        for ac in sorted(str(x) for x in (self.cfg.get(CONF_ACS) or [])):
+            self.ml_store.ensure_target_idx(eco_sig, ac, "ac")
+        for fc in sorted(str(x) for x in (self.cfg.get(CONF_FANCOILS) or [])):
+            self.ml_store.ensure_target_idx(eco_sig, fc, "fancoil")
+        if self.cfg.get(CONF_BUFFER_TEMP):
+            self.ml_store.ensure_target_idx(eco_sig, "buffer", "buffer")
+            self.ml_store.ensure_target_idx(eco_sig, "buffer_hx", "buffer")
+        for room in (self.schedule.get_rooms() or []):
+            rid = str(room.get("id") or "")
+            if rid:
+                self.ml_store.ensure_target_idx(eco_sig, f"room:{rid}", "room")
+
+    def evaluate_ai_proposal_gate(
+        self,
+        proposal: dict[str, Any],
+        *,
+        ts_unix: float | None = None,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Deterministic ML safety gate accepting either closed-vocabulary {'v','req','ops'} or legacy proposals.
+        Never mutates live heating directly."""
+        from .ai_bridge import decode_and_validate_ops
+        now_ts = float(ts_unix or time.time())
+        link_on = bool(self.cfg.get(CONF_AI_ML_LINK_ENABLED, DEFAULT_AI_ML_LINK_ENABLED))
+        mode = str(self.cfg.get(CONF_AI_ML_BRIDGE_MODE, DEFAULT_AI_ML_BRIDGE_MODE) or "shadow_only")
+        if not link_on or mode == "off":
+            self._ai_ml_last_verdict = "off"
+            return {"verdict": "off", "applied": False, "quarantined": False}
+
+        eco_sig = self._dc_beta_eco_sig or self._compute_ecosystem_signature()
+        self._register_ml_targets(eco_sig)
+        req_review = bool(self.cfg.get(CONF_AI_ML_REQUIRE_REVIEW, DEFAULT_AI_ML_REQUIRE_REVIEW))
+        eff_prov = str(provider or self.cfg.get(CONF_AI_ML_PROVIDER, DEFAULT_AI_ML_PROVIDER) or "local_http")
+
+        if isinstance(proposal, dict) and "ops" in proposal:
+            tmap = self.ml_store.get_target_map(eco_sig)
+            valid_indices = {int(m["idx"]) for m in tmap}
+            res = decode_and_validate_ops(
+                proposal,
+                expected_req_id=proposal.get("req"),
+                valid_target_indices=valid_indices,
+                issued_ts=float(proposal.get("issued_ts") or now_ts),
+                now_ts=now_ts,
+                bridge_mode=mode,
+                require_review=req_review,
+            )
+            if not res["ok"]:
+                self._ai_ml_last_verdict = "reject"
+                return {"verdict": "reject", "applied": False, "quarantined": False, "error": res.get("error")}
+            quarantined = False
+            last_v = "pass"
+            for dec in res["decisions"]:
+                last_v = dec["verdict"]
+                if dec.get("quarantine"):
+                    quarantined = True
+                    resolved = self.ml_store.resolve_entity_by_idx(eco_sig, dec["target_idx"])
+                    tlbl = resolved[0] if resolved else f"idx_{dec['target_idx']}"
+                    op_name = AI_ML_OP_CODES.get(dec["op_code"], str(dec["op_code"]))
+                    summ = f"{eff_prov} [{op_name} idx={dec['target_idx']} val={dec['val_int']} conf={dec['confidence']}%] — {dec['reason']}"
+                    added = self.ml_store.record_anomaly_review(
+                        now_ts, eco_sig, source="ai", provider=eff_prov,
+                        req_id=res.get("req_id"), proto_ver=AI_ML_PROTO_VER,
+                        op_code=dec["op_code"], target_idx=dec["target_idx"],
+                        val_int=dec["val_int"], confidence=dec["confidence"], ttl_sec=dec["ttl_sec"],
+                        anomaly_type=dec["reason"], room_or_entity=tlbl, summary=summ,
+                        proposal=proposal, ml_verdict=dec["verdict"], dedup_sec=0.0,
+                    )
+                    if added:
+                        self._notify_pending_anomaly(dec["reason"], summ)
+            self._ai_ml_last_verdict = last_v
+            self._ai_ml_last_bridge_ts = now_ts
+            return {"verdict": last_v, "applied": False, "quarantined": quarantined, "decisions": res["decisions"]}
+
+        # Legacy dict fallback -> translate into op_code=1 (AC_OFFSET) tenths of °C
+        delta_t_req = float(proposal.get("target_delta_c") or 0.0)
+        val_tenths = int(round(delta_t_req * 10.0))
+        target_str = str(proposal.get("target") or "system")
+        tidx = self.ml_store.ensure_target_idx(eco_sig, target_str, "ac" if target_str.startswith("climate.") else "system")
+        suspicious = abs(delta_t_req) > 2.0 or bool(proposal.get("force_override"))
+        if suspicious and req_review:
+            self._ai_ml_last_verdict = "hold"
+            self._ai_ml_last_bridge_ts = now_ts
+            summary = str(proposal.get("summary") or f"AI javaslat kilengés (ΔT={delta_t_req:+.1f} °C)")
+            added = self.ml_store.record_anomaly_review(
+                now_ts, eco_sig, source="ai", provider=eff_prov,
+                op_code=1, target_idx=tidx, val_int=val_tenths, confidence=int(proposal.get("confidence") or 50),
+                anomaly_type="ai_proposal_out_of_bounds", room_or_entity=target_str,
+                summary=summary, proposal=proposal, ml_verdict="hold",
+            )
+            if added:
+                self._notify_pending_anomaly("ai_proposal_out_of_bounds", summary)
+            return {"verdict": "hold", "applied": False, "quarantined": True}
+
+        self._ai_ml_last_verdict = "shadow_pass" if mode == "shadow_only" else "pass"
+        self._ai_ml_last_bridge_ts = now_ts
+        return {"verdict": self._ai_ml_last_verdict, "applied": False, "quarantined": False}
+
+    def _feed_ml_store_and_anomalies(
+        self,
+        *,
+        ts_now: float,
+        outdoor_temp: float | None,
+        buffer_temp: float | None,
+        flow_temp: float | None,
+        return_temp: float | None,
+        hydronic_delta_t: float | None,
+        hx_drop: float | None,
+        pump_running: bool,
+        active_elec_watts: float,
+        rooms_live: dict[str, dict[str, Any]],
+        beta_devs: dict[str, dict[str, Any]],
+        is_mild_outside: bool,
+        is_priming_or_antistick: bool,
+    ) -> None:
+        """Non-blocking standalone ML numerical collector & closed-vocabulary AI bridge trigger.
+        When BOTH ml_collector_enabled and ai_ml_link_enabled are False (default), does ZERO work."""
+        collector_on = bool(self.cfg.get(CONF_ML_COLLECTOR_ENABLED, DEFAULT_ML_COLLECTOR_ENABLED))
+        sample_sec = int(self.cfg.get(CONF_ML_SAMPLE_INTERVAL_SEC, DEFAULT_ML_SAMPLE_INTERVAL_SEC) or DEFAULT_ML_SAMPLE_INTERVAL_SEC)
+        ret_days = int(self.cfg.get(CONF_ML_RETENTION_DAYS, DEFAULT_ML_RETENTION_DAYS) or DEFAULT_ML_RETENTION_DAYS)
+        self.ml_store.configure(retention_days=ret_days, sample_interval_sec=sample_sec)
+
+        eco_sig = self._dc_beta_eco_sig or self._compute_ecosystem_signature()
+        link_state_hint, _prov, _ep, _mod, _key = self.ai_bridge.resolve_config_state(self.cfg)
+        if link_state_hint == "disabled":
+            self._ai_ml_last_verdict = "off"
+
+        if not collector_on and link_state_hint in ("disabled", "no_endpoint"):
+            self._ml_last_acc_ts = None
+            return
+
+        self._register_ml_targets(eco_sig)
+
+        dt_s = 0.0
+        if self._ml_last_acc_ts is not None:
+            dt_s = max(0.0, min(120.0, ts_now - self._ml_last_acc_ts))
+        self._ml_last_acc_ts = ts_now
+        if dt_s > 0.0:
+            self._ml_in_energy_wh_acc += max(0.0, float(active_elec_watts)) * (dt_s / 3600.0)
+            scop_avg = self._estimate_ac_scop(
+                outdoor_temp,
+                str(self.cfg.get(CONF_DC_INVERTER_COMPRESSOR_TYPE, DEFAULT_DC_INVERTER_COMPRESSOR_TYPE) or "dc_inverter"),
+            )
+            hydronic_w = 0.0
+            if pump_running and hydronic_delta_t is not None and hydronic_delta_t > 0.2 and not is_priming_or_antistick:
+                hydronic_w = max(0.0, float(hydronic_delta_t) * 210.0)
+            self._ml_out_heat_wh_acc += (max(0.0, float(active_elec_watts)) * scop_avg + hydronic_w) * (dt_s / 3600.0)
+
+        room_temps = [float(r["current_temp"]) for r in (rooms_live or {}).values() if r.get("current_temp") is not None]
+        indoor_avg_c = (sum(room_temps) / len(room_temps)) if room_temps else None
+
+        decay_rates: list[float] = []
+        anomaly_hit = False
+        if collector_on:
+            if self._buffer_viability_reason == "priming_stalled":
+                anomaly_hit = True
+                tidx = self.ml_store.ensure_target_idx(eco_sig, "buffer", "buffer")
+                summ = f"Puffer előkeringetés elakadt (puffer={buffer_temp}°C, visszatérő={return_temp}°C)"
+                if self.ml_store.record_anomaly_review(
+                    ts_now, eco_sig, source="ml", provider="ml",
+                    op_code=5, target_idx=tidx, val_int=5,
+                    anomaly_type="buffer_priming_stalled", room_or_entity="buffer", summary=summ,
+                    proposal={"buffer_temp": buffer_temp, "return_temp": return_temp, "flow_temp": flow_temp},
+                    ml_verdict="hold",
+                ):
+                    self._notify_pending_anomaly("buffer_priming_stalled", summ)
+
+            if (
+                pump_running
+                and not is_priming_or_antistick
+                and hx_drop is not None
+                and self._eco_hx_drop_c is not None
+                and self._eco_hx_samples >= 5
+                and float(hx_drop) >= max(9.0, float(self._eco_hx_drop_c) + 5.0)
+            ):
+                anomaly_hit = True
+                tidx = self.ml_store.ensure_target_idx(eco_sig, "buffer_hx", "buffer")
+                summ = f"Hőcserélő-esés kiugrás: {round(float(hx_drop), 1)} °C (tanult: {round(float(self._eco_hx_drop_c), 1)} °C)"
+                if self.ml_store.record_anomaly_review(
+                    ts_now, eco_sig, source="ml", provider="ml",
+                    op_code=5, target_idx=tidx, val_int=3,
+                    anomaly_type="hx_drop_spike", room_or_entity="buffer_hx", summary=summ,
+                    proposal={"hx_drop": round(float(hx_drop), 2), "learned_hx_drop": round(float(self._eco_hx_drop_c), 2)},
+                    ml_verdict="hold",
+                ):
+                    self._notify_pending_anomaly("hx_drop_spike", summ)
+
+            for ac_eid, bd in (beta_devs or {}).items():
+                tidx = self.ml_store.ensure_target_idx(eco_sig, ac_eid, "ac")
+                if bool(bd.get("saturated")) and is_mild_outside and outdoor_temp is not None and outdoor_temp >= 4.0:
+                    anomaly_hit = True
+                    summ = f"Klíma telítődés enyhe időben ({ac_eid}, kint={outdoor_temp}°C, ΔT={bd.get('delta_t')}°C)"
+                    if self.ml_store.record_anomaly_review(
+                        ts_now, eco_sig, source="ml", provider="ml",
+                        op_code=5, target_idx=tidx, val_int=1,
+                        anomaly_type="ac_saturation_mild", room_or_entity=ac_eid, summary=summ,
+                        proposal={"outdoor_temp": outdoor_temp, "delta_t": bd.get("delta_t"), "est_w": bd.get("raw_estimated_watts")},
+                        ml_verdict="hold",
+                    ):
+                        self._notify_pending_anomaly("ac_saturation_mild", summ)
+                elif (
+                    bd.get("state") == "heating"
+                    and not bd.get("spike_guarded")
+                    and ac_eid in self._dc_beta_avg_w
+                    and len(self._dc_beta_samples.get(ac_eid) or []) >= 12
+                ):
+                    avg_w = float(self._dc_beta_avg_w[ac_eid])
+                    est_w = float(bd.get("raw_estimated_watts") or 0.0)
+                    if avg_w >= 200.0 and abs(est_w - avg_w) / avg_w >= 0.70 and est_w >= 350.0:
+                        anomaly_hit = True
+                        summ = f"Klíma teljesítmény-eltérés ({ac_eid}: ~{int(est_w)}W vs tanult ~{int(avg_w)}W)"
+                        if self.ml_store.record_anomaly_review(
+                            ts_now, eco_sig, source="ml", provider="ml",
+                            op_code=5, target_idx=tidx, val_int=1,
+                            anomaly_type="ac_power_drift", room_or_entity=ac_eid, summary=summ,
+                            proposal={"est_w": est_w, "learned_avg_w": avg_w, "delta_t": bd.get("delta_t")},
+                            ml_verdict="hold",
+                        ):
+                            self._notify_pending_anomaly("ac_power_drift", summ)
+
+            for rid, rinfo in (rooms_live or {}).items():
+                rt = rinfo.get("current_temp")
+                if rt is None:
+                    continue
+                rt_f = float(rt)
+                prev = self._ml_room_prev.get(rid)
+                if prev is not None:
+                    dt_r = ts_now - prev[0]
+                    if dt_r >= 300.0:
+                        rate_h = ((rt_f - prev[1]) / dt_r) * 3600.0
+                        decay_rates.append(rate_h)
+                        if (
+                            rinfo.get("active_heating")
+                            and not rinfo.get("window_open")
+                            and (prev[1] - rt_f) >= 1.2
+                            and dt_r <= 900.0
+                        ):
+                            anomaly_hit = True
+                            rname = str(rinfo.get("name") or rid)
+                            tidx = self.ml_store.ensure_target_idx(eco_sig, f"room:{rid}", "room")
+                            summ = f"Gyors szobahűlés fűtés közben ({rname}: -{round(prev[1] - rt_f, 1)} °C / {int(round(dt_r/60))} perc)"
+                            if self.ml_store.record_anomaly_review(
+                                ts_now, eco_sig, source="ml", provider="ml",
+                                op_code=5, target_idx=tidx, val_int=2,
+                                anomaly_type="rapid_room_cooling", room_or_entity=rname, summary=summ,
+                                proposal={"room_id": rid, "prev_temp": prev[1], "curr_temp": rt_f, "dt_sec": round(dt_r, 0)},
+                                ml_verdict="hold",
+                            ):
+                                self._notify_pending_anomaly("rapid_room_cooling", summ)
+                        self._ml_room_prev[rid] = (ts_now, rt_f)
+                else:
+                    self._ml_room_prev[rid] = (ts_now, rt_f)
+
+        avg_decay = (sum(decay_rates) / len(decay_rates)) if decay_rates else None
+        x_vec = build_feature_vector(
+            buffer_top_c=buffer_temp,
+            flow_c=flow_temp,
+            buffer_ret_c=return_temp,
+            ambient_c=outdoor_temp,
+            indoor_avg_c=indoor_avg_c,
+            in_energy_wh=self._ml_in_energy_wh_acc,
+            out_heat_wh=self._ml_out_heat_wh_acc,
+            delta_t_c=hydronic_delta_t,
+            hx_drop_c=hx_drop,
+            decay_dt_per_h=avg_decay,
+            is_mild_outside=is_mild_outside,
+            is_priming_or_antistick=is_priming_or_antistick,
+        )
+        self._ml_last_x_vec = x_vec
+
+        if collector_on:
+            wrote = self.ml_store.record_sample(
+                ts_now,
+                eco_sig,
+                proto_ver=AI_ML_PROTO_VER,
+                feature_sig=FEATURE_SIG,
+                x_vec=x_vec,
+                sample_sec=sample_sec,
+                in_energy_wh=self._ml_in_energy_wh_acc,
+                out_heat_wh=self._ml_out_heat_wh_acc,
+                delta_t_c=hydronic_delta_t,
+                decay_dt_per_h=avg_decay,
+                ambient_c=outdoor_temp,
+                buffer_top_c=buffer_temp,
+                buffer_ret_c=return_temp,
+                hx_drop_c=hx_drop,
+                is_mild_outside=is_mild_outside,
+                is_priming_or_antistick=is_priming_or_antistick,
+                anomaly_flag=anomaly_hit,
+                exclude_training=bool(is_priming_or_antistick or anomaly_hit),
+                meta={
+                    "mode": self.current_mode,
+                    "pump": bool(pump_running),
+                    "beta_on": bool(self.cfg.get(CONF_DC_INVERTER_BETA_ENABLED, False)),
+                },
+            )
+            if wrote:
+                self._ml_in_energy_wh_acc = 0.0
+                self._ml_out_heat_wh_acc = 0.0
+
+        # Non-blocking background AI bridge cycle ONLY if enabled & endpoint/key configured
+        if link_state_hint not in ("disabled", "no_endpoint") and hasattr(self.hass, "async_create_task"):
+            self.hass.async_create_task(
+                self.ai_bridge.async_run_cycle(
+                    dict(self.cfg),
+                    eco_sig_id=eco_sig,
+                    x_vec=list(x_vec),
+                    on_quarantine=self._notify_pending_anomaly,
+                    force=False,
+                )
+            )

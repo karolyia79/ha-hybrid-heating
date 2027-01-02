@@ -374,6 +374,17 @@ class HybridHeatingAnalyticsDB:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_dc_beta_hourly_ts ON dc_beta_hourly(hour_ts)"
         )
+        # v2.5.1 safe column migrations for priming/anti-seize/stagnant separation & HX trend cause markers
+        existing_hm_cols = {row[1] for row in cur.execute("PRAGMA table_info(hourly_metrics)").fetchall()}
+        for col_name, col_def in (
+            ("priming_sec", "REAL NOT NULL DEFAULT 0.0"),
+            ("antiseize_sec", "REAL NOT NULL DEFAULT 0.0"),
+            ("stagnant_buf_sec", "REAL NOT NULL DEFAULT 0.0"),
+            ("hx_drop_priming_sum", "REAL NOT NULL DEFAULT 0.0"),
+            ("hx_drop_priming_cnt", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if col_name not in existing_hm_cols:
+                cur.execute(f"ALTER TABLE hourly_metrics ADD COLUMN {col_name} {col_def}")
         cur.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
             (str(ANALYTICS_SCHEMA_VERSION),),
@@ -410,6 +421,11 @@ class HybridHeatingAnalyticsDB:
             "kwh_pv_partial_backup": 0.0,
             "kwh_battery": 0.0,
             "kwh_grid": 0.0,
+            "priming_sec": 0.0,
+            "antiseize_sec": 0.0,
+            "stagnant_buf_sec": 0.0,
+            "hx_drop_priming_sum": 0.0,
+            "hx_drop_priming_cnt": 0.0,
             "updated_at": 0.0,
         }
 
@@ -429,6 +445,9 @@ class HybridHeatingAnalyticsDB:
         idle_loss_kw: float = 0.8,
         active_elec_watts: float = 0.0,
         electric_pv_pct: int | None = None,
+        is_priming: bool = False,
+        is_antiseize: bool = False,
+        is_stagnant_buffer: bool = False,
     ) -> None:
         """Buffers a single coordinator tick in RAM (zero disk I/O); schedules periodic WAL flush."""
         if self._closed:
@@ -462,12 +481,24 @@ class HybridHeatingAnalyticsDB:
                 b["return_sum"] += float(return_temp)
                 b["return_cnt"] += 1.0
             if pump_running:
-                if hydronic_delta_t is not None and -5.0 <= float(hydronic_delta_t) <= 40.0:
-                    b["delta_t_sum"] += float(hydronic_delta_t)
-                    b["delta_t_cnt"] += 1.0
-                if hx_drop is not None and -5.0 <= float(hx_drop) <= 40.0:
-                    b["hx_drop_sum"] += float(hx_drop)
-                    b["hx_drop_cnt"] += 1.0
+                if is_priming or is_antiseize:
+                    if hx_drop is not None and -5.0 <= float(hx_drop) <= 40.0:
+                        b["hx_drop_priming_sum"] += float(hx_drop)
+                        b["hx_drop_priming_cnt"] += 1.0
+                else:
+                    if hydronic_delta_t is not None and -5.0 <= float(hydronic_delta_t) <= 40.0:
+                        b["delta_t_sum"] += float(hydronic_delta_t)
+                        b["delta_t_cnt"] += 1.0
+                    if hx_drop is not None and -5.0 <= float(hx_drop) <= 40.0:
+                        b["hx_drop_sum"] += float(hx_drop)
+                        b["hx_drop_cnt"] += 1.0
+            if elapsed > 0.0:
+                if is_priming:
+                    b["priming_sec"] += elapsed
+                if is_antiseize:
+                    b["antiseize_sec"] += elapsed
+                if is_stagnant_buffer:
+                    b["stagnant_buf_sec"] += elapsed
 
             if elapsed > 0.0:
                 if effective_tag == "pump_eco_standby" or eco_standby:
@@ -825,10 +856,14 @@ class HybridHeatingAnalyticsDB:
                             sec_pv_free, sec_pv_partial, sec_battery, sec_grid,
                             sec_gas, sec_other,
                             kwh_pv_free, kwh_pv_partial_pv, kwh_pv_partial_backup,
-                            kwh_battery, kwh_grid, updated_at
+                            kwh_battery, kwh_grid,
+                            priming_sec, antiseize_sec, stagnant_buf_sec,
+                            hx_drop_priming_sum, hx_drop_priming_cnt,
+                            updated_at
                         ) VALUES (
                             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?, ?
                         )
                         ON CONFLICT(hour_ts) DO UPDATE SET
                             sample_count = sample_count + excluded.sample_count,
@@ -859,6 +894,11 @@ class HybridHeatingAnalyticsDB:
                             kwh_pv_partial_backup = kwh_pv_partial_backup + excluded.kwh_pv_partial_backup,
                             kwh_battery = kwh_battery + excluded.kwh_battery,
                             kwh_grid = kwh_grid + excluded.kwh_grid,
+                            priming_sec = priming_sec + excluded.priming_sec,
+                            antiseize_sec = antiseize_sec + excluded.antiseize_sec,
+                            stagnant_buf_sec = stagnant_buf_sec + excluded.stagnant_buf_sec,
+                            hx_drop_priming_sum = hx_drop_priming_sum + excluded.hx_drop_priming_sum,
+                            hx_drop_priming_cnt = hx_drop_priming_cnt + excluded.hx_drop_priming_cnt,
                             updated_at = MAX(updated_at, excluded.updated_at)
                         """,
                         (
@@ -878,6 +918,8 @@ class HybridHeatingAnalyticsDB:
                             b["kwh_pv_free"], b["kwh_pv_partial_pv"],
                             b["kwh_pv_partial_backup"],
                             b["kwh_battery"], b["kwh_grid"],
+                            b["priming_sec"], b["antiseize_sec"], b["stagnant_buf_sec"],
+                            b["hx_drop_priming_sum"], int(round(b["hx_drop_priming_cnt"])),
                             b["updated_at"],
                         ),
                     )
@@ -1063,7 +1105,9 @@ class HybridHeatingAnalyticsDB:
                     sec_pv_free, sec_pv_partial, sec_battery, sec_grid,
                     sec_gas, sec_other,
                     kwh_pv_free, kwh_pv_partial_pv, kwh_pv_partial_backup,
-                    kwh_battery, kwh_grid
+                    kwh_battery, kwh_grid,
+                    priming_sec, antiseize_sec, stagnant_buf_sec,
+                    hx_drop_priming_sum, hx_drop_priming_cnt
                 FROM hourly_metrics
                 WHERE hour_ts >= ?
                 ORDER BY hour_ts ASC
@@ -1124,6 +1168,8 @@ class HybridHeatingAnalyticsDB:
                         "kwh_pv_free": 0.0, "kwh_pv_partial_pv": 0.0,
                         "kwh_pv_partial_backup": 0.0,
                         "kwh_battery": 0.0, "kwh_grid": 0.0,
+                        "priming_sec": 0.0, "antiseize_sec": 0.0, "stagnant_buf_sec": 0.0,
+                        "hx_drop_priming_sum": 0.0, "hx_drop_priming_cnt": 0,
                     }
                     grouped[gkey] = g
                     group_order.append(gkey)
@@ -1142,6 +1188,11 @@ class HybridHeatingAnalyticsDB:
                 g["kwh_pv_free"] += r[24]; g["kwh_pv_partial_pv"] += r[25]
                 g["kwh_pv_partial_backup"] += r[26]
                 g["kwh_battery"] += r[27]; g["kwh_grid"] += r[28]
+                g["priming_sec"] += float(r[29] or 0.0)
+                g["antiseize_sec"] += float(r[30] or 0.0)
+                g["stagnant_buf_sec"] += float(r[31] or 0.0)
+                g["hx_drop_priming_sum"] += float(r[32] or 0.0)
+                g["hx_drop_priming_cnt"] += int(r[33] or 0)
 
             buckets: list[dict[str, Any]] = []
             tot = {
@@ -1187,6 +1238,23 @@ class HybridHeatingAnalyticsDB:
                     "kwh_pv_partial_pv": round(g["kwh_pv_partial_pv"], 2),
                     "kwh_battery": round(g["kwh_battery"], 2),
                     "kwh_grid": round(g["kwh_grid"], 2),
+                    "priming_min": round(g["priming_sec"] / 60.0, 1),
+                    "antiseize_min": round(g["antiseize_sec"] / 60.0, 1),
+                    "stagnant_min": round(g["stagnant_buf_sec"] / 60.0, 1),
+                    "hx_drop_priming_avg": _avg(g["hx_drop_priming_sum"], g["hx_drop_priming_cnt"]),
+                    "hx_cause": (
+                        "antiseize"
+                        if g["antiseize_sec"] >= 30.0
+                        else (
+                            "priming"
+                            if g["priming_sec"] >= 60.0
+                            else (
+                                "stagnant"
+                                if g["stagnant_buf_sec"] >= 300.0
+                                else ("normal" if g["hx_drop_cnt"] > 0 else None)
+                            )
+                        )
+                    ),
                 })
                 for k in tot:
                     tot[k] += g[k]
@@ -1409,9 +1477,12 @@ class HybridHeatingAnalyticsDB:
             if x is not None
         ]
         return {
+            "ok": True,
+            "exists": self._db_path.exists(),
             "filename": self._db_path.name,
             "path": str(self._db_path),
             "size_bytes": db_size,
+            "db_size_bytes": db_size,
             "wal_size_bytes": wal_size,
             "total_size_bytes": db_size + wal_size,
             "hourly_rows": int(h_row[0] or 0) if h_row else 0,

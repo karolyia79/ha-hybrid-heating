@@ -1,8 +1,8 @@
-/* Hybrid Heating Controller — Optional BETA Monitor Lovelace Card (v2.5.0)
+/* Hybrid Heating Controller — Optional BETA Monitor Lovelace Card (v2.5.1)
  * Registered in HA's card picker ONLY while the BETA DC-Inverter engine is enabled.
  */
 (() => {
-  const BETA_CARD_VERSION = "2.5.0";
+  const BETA_CARD_VERSION = "2.5.1";
   const BETA_CARD_TYPE = "hybrid-heating-beta-card";
 
   const I18N = {
@@ -226,15 +226,30 @@
       }
     }
 
+    _isDarkTheme() {
+      if (this._hass?.themes && typeof this._hass.themes.darkMode === "boolean") {
+        return this._hass.themes.darkMode;
+      }
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+
     _modeStyle(mode) {
+      const dark = this._isDarkTheme();
       switch (mode) {
-        case "heating": return { bg: "rgba(249,115,22,0.18)", fg: "#fb923c", icon: "🔥" };
-        case "saturated": return { bg: "rgba(239,68,68,0.18)", fg: "#f87171", icon: "🚨" };
-        case "defrost": return { bg: "rgba(56,189,248,0.18)", fg: "#38bdf8", icon: "❄️" };
-        case "tray_heater": return { bg: "rgba(234,179,8,0.18)", fg: "#facc15", icon: "🌡️" };
-        case "standby": return { bg: "rgba(148,163,184,0.16)", fg: "#94a3b8", icon: "💤" };
-        case "calibrating": return { bg: "rgba(168,85,247,0.18)", fg: "#c084fc", icon: "🧪" };
-        default: return { bg: "rgba(148,163,184,0.14)", fg: "#94a3b8", icon: "⏸️" };
+        case "heating":
+          return { bg: dark ? "rgba(249,115,22,0.20)" : "rgba(234,88,12,0.14)", fg: dark ? "#fb923c" : "#c2410c", icon: "🔥" };
+        case "saturated":
+          return { bg: dark ? "rgba(239,68,68,0.22)" : "rgba(220,38,38,0.14)", fg: dark ? "#f87171" : "#b91c1c", icon: "🚨" };
+        case "defrost":
+          return { bg: dark ? "rgba(56,189,248,0.20)" : "rgba(2,132,199,0.14)", fg: dark ? "#38bdf8" : "#0369a1", icon: "❄️" };
+        case "tray_heater":
+          return { bg: dark ? "rgba(234,179,8,0.20)" : "rgba(202,138,4,0.16)", fg: dark ? "#facc15" : "#a16207", icon: "🌡️" };
+        case "standby":
+          return { bg: dark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.14)", fg: dark ? "#cbd5e1" : "#475569", icon: "💤" };
+        case "calibrating":
+          return { bg: dark ? "rgba(168,85,247,0.22)" : "rgba(147,51,234,0.14)", fg: dark ? "#c084fc" : "#7e22ce", icon: "🧪" };
+        default:
+          return { bg: dark ? "rgba(148,163,184,0.16)" : "rgba(100,116,139,0.12)", fg: dark ? "#cbd5e1" : "#475569", icon: "⏸️" };
       }
     }
 
@@ -246,31 +261,41 @@
       const b = status?.dc_inverter_beta;
       const title = c.title || this._t("title");
 
+      const dark = this._isDarkTheme();
+      const surfBg = dark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.045)";
+      const surfBorder = dark ? "rgba(255,255,255,0.09)" : "rgba(15,23,42,0.10)";
+      const subFg = dark ? "rgba(226,232,240,0.78)" : "rgba(30,41,59,0.74)";
+      const purpleFg = dark ? "#c084fc" : "#7e22ce";
+      const purpleBg = dark ? "rgba(168,85,247,0.20)" : "rgba(147,51,234,0.12)";
+      const purpleBrd = dark ? "rgba(168,85,247,0.42)" : "rgba(147,51,234,0.34)";
+      const greenAccent = dark ? "#22c55e" : "#15803d";
+
       const css = `
-        :host { display: block; }
-        ha-card { padding: ${compact ? "12px" : "16px"}; border-radius: var(--ha-card-border-radius, 12px); }
+        :host { display: block; color: var(--primary-text-color, ${dark ? "#f1f5f9" : "#0f172a"}); }
+        ha-card { padding: ${compact ? "12px" : "16px"}; border-radius: var(--ha-card-border-radius, 12px); color: var(--primary-text-color, ${dark ? "#f1f5f9" : "#0f172a"}); }
         .hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-        .title { font-size: ${compact ? "14px" : "16px"}; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+        .title { font-size: ${compact ? "14px" : "16px"}; font-weight: 700; display: flex; align-items: center; gap: 6px; color: var(--primary-text-color, inherit); }
         .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
-        .beta-tag { background: rgba(168,85,247,0.2); color: #c084fc; border: 1px solid rgba(168,85,247,0.4); }
+        .beta-tag { background: ${purpleBg}; color: ${purpleFg}; border: 1px solid ${purpleBrd}; }
         .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-        .kpi { background: var(--secondary-background-color, rgba(128,128,128,0.12)); border-radius: 10px; padding: ${compact ? "8px 10px" : "10px 12px"}; border-left: 3px solid #a855f7; }
-        .kpi.tot { border-left-color: #22c55e; }
-        .kpi-l { font-size: 11px; opacity: 0.78; }
-        .kpi-v { font-size: ${compact ? "17px" : "20px"}; font-weight: 800; margin-top: 2px; }
-        .kpi-s { font-size: 10.5px; opacity: 0.75; margin-top: 2px; }
-        .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-bottom: 10px; }
-        .meta { background: var(--secondary-background-color, rgba(128,128,128,0.09)); border-radius: 8px; padding: 6px 9px; }
-        .meta-l { font-size: 10.5px; opacity: 0.72; }
-        .meta-v { font-size: 13px; font-weight: 700; margin-top: 1px; }
+        .kpi { background: ${surfBg}; border: 1px solid ${surfBorder}; border-radius: 10px; padding: ${compact ? "8px 10px" : "10px 12px"}; border-left: 3px solid ${purpleFg}; }
+        .kpi.tot { border-left-color: ${greenAccent}; }
+        .kpi-l { font-size: 11px; color: ${subFg}; font-weight: 600; }
+        .kpi-v { font-size: ${compact ? "17px" : "20px"}; font-weight: 800; margin-top: 2px; color: var(--primary-text-color, inherit); }
+        .kpi-s { font-size: 10.5px; color: ${subFg}; margin-top: 2px; }
+        .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+        .meta { background: ${surfBg}; border: 1px solid ${surfBorder}; border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; justify-content: center; }
+        .meta.autonomy { border-left: 3px solid ${dark ? "#38bdf8" : "#0284c7"}; }
+        .meta-l { font-size: 10.5px; color: ${subFg}; font-weight: 600; }
+        .meta-v { font-size: 13px; font-weight: 700; margin-top: 2px; color: var(--primary-text-color, inherit); }
         .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
-        .chip { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(168,85,247,0.14); color: #c084fc; border: 1px solid rgba(168,85,247,0.3); }
+        .chip { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: ${purpleBg}; color: ${purpleFg}; border: 1px solid ${purpleBrd}; }
         .dev-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-        .dev-row { display: flex; flex-direction: column; gap: 3px; background: var(--secondary-background-color, rgba(128,128,128,0.08)); border-radius: 8px; padding: 7px 9px; }
+        .dev-row { display: flex; flex-direction: column; gap: 4px; background: ${surfBg}; border: 1px solid ${surfBorder}; border-radius: 8px; padding: 7px 10px; }
         .dev-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; gap: 6px; }
-        .bar { height: 5px; border-radius: 999px; background: rgba(128,128,128,0.22); overflow: hidden; }
+        .bar { height: 6px; border-radius: 999px; background: ${dark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}; overflow: hidden; }
         .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
-        .muted { font-size: 12.5px; opacity: 0.78; line-height: 1.4; }
+        .muted { font-size: 12.5px; color: ${subFg}; line-height: 1.4; }
       `;
 
       if (!this._data && !this._error) {
@@ -336,12 +361,10 @@
               <div class="meta-l">${esc(this._t("real_vs_nom"))}</div>
               <div class="meta-v">${Number(b.real_24h_kwh || 0).toFixed(1)} / ${Number(b.nominal_24h_kwh || 0).toFixed(1)} kWh</div>
             </div>
-            ${b.battery_autonomy_hours != null ? `
-              <div class="meta">
-                <div class="meta-l">🔋 ${esc(this._t("autonomy"))}</div>
-                <div class="meta-v">~${Number(b.battery_autonomy_hours).toFixed(1)} h</div>
-              </div>
-            ` : ""}
+            <div class="meta autonomy">
+              <div class="meta-l">🔋 ${esc(this._t("autonomy"))}</div>
+              <div class="meta-v">${b.battery_autonomy_hours != null ? `~${Number(b.battery_autonomy_hours).toFixed(1)} h` : "—"}</div>
+            </div>
           </div>
 
           ${c.show_modules !== false ? `

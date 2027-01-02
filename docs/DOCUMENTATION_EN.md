@@ -1,6 +1,6 @@
 # Hybrid Heating Controller — Complete Installation, Operation & Configuration Manual
 
-> **Version:** `v2.5.0`  
+> **Version:** `v2.5.1`  
 > **Integration:** `karolyia79/ha-hybrid-heating` (Home Assistant / HACS)  
 > **Language:** English (EN)
 
@@ -290,7 +290,7 @@ In conventional buffer-tank systems, the heating circulation pump often runs non
 
 Even before enabling Pump Eco, the controller silently measures valid cold-pipe warm-ups: whenever the pump starts from a stably warm, viable buffer with a return pipe at least `2.5 °C` below `return_min_temp`, it times how many minutes (`eff_min`) the return takes to reach `return_min_temp`.
 
-* **Passively Learned Heat-Exchanger Drop (`ΔT_HX`):** When a manifold flow thermometer (`flow_temp_sensor`) is present, the controller continuously learns the internal buffer coil drop ($\Delta T_{\text{HX}} = T_{\text{buffer}} - T_{\text{flow}}$) during steady circulation, computing preheat from the true effective supply temperature ($T_{\text{source}} = T_{\text{buffer}} - \Delta T_{\text{HX}}$).
+* **Passively Learned Heat-Exchanger Drop (`ΔT_HX`) — Separated from Priming & Anti-Seize (`v2.5.1`):** When a manifold flow thermometer (`flow_temp_sensor`) is present, the controller continuously learns the internal buffer coil drop ($\Delta T_{\text{HX}} = T_{\text{buffer}} - T_{\text{flow}}$) during steady circulation, computing preheat from the true effective supply temperature ($T_{\text{source}} = T_{\text{buffer}} - \Delta T_{\text{HX}}$). From `v2.5.1`, both passive learning (`_update_hx_drop_learning`) and steady-state `analytics.db` `hx_drop` / `ΔT` averages **strictly exclude pipe-priming and pump anti-seize minutes** — tracking them separately and displaying cause markers on the Analytics trend chart.
 * **Outdoor Temperature Scaling (`outdoor_delta_t`):** Scales piping heat loss against the living-space indoor–outdoor temperature difference ($s_{\Delta T} = 0.70 + 0.30 \cdot \Delta T_{\text{outdoor}}/20$, clamped to `0.75–1.45`).
 * **72h Rolling Window + Weighted Median + Self-Correcting Feedback (`error_corr`):** Samples from the last 72 hours (with a minimum-3 safety floor and 48h exponential recency decay) are aggregated using a **recency-weighted median** so single outliers cannot skew the model, while automatically tracking changing weather. Predicted vs. actual warm-up ratios continuously tune `error_corr` (`0.70–1.40`):
   $$t_{\text{preheat}} = \lceil k \cdot \text{error\_corr} \cdot s_{\Delta T} \cdot \frac{T_{\text{ret,min}} - T_{\text{ret,now}}}{T_{\text{source}} - T_{\text{ret,min}}} + 1.5 \rceil \quad (\text{min. } 2\text{ min, max. } 45\text{ min})$$
@@ -301,10 +301,10 @@ Even before enabling Pump Eco, the controller silently measures valid cold-pipe 
 
 Starting pipe priming on a cooling buffer near `buffer_min_temp` (e.g., `40 °C`) often wastes residual heat without ever lifting the return pipe to `return_min_temp`. The **Two-Way Buffer Viability Gate** handles cooling and firing cleanly on separate paths:
 
-* **Cooling Branch (`buffer_trend == cooling` or `≤ -0.5 °C/h`):**
-  * **No `-2 °C` overshoot:** On a cooling buffer, priming is never allowed to run below `buffer_min_temp`.
-  * **Pre-start feasibility check:** Before starting priming or Pump Eco `preheat`, verifies whether remaining buffer runtime covers warm-up + minimum run time and whether projected supply ($T_{\text{buffer}} - \Delta T_{\text{HX}}$) reaches at least `return_min_temp + 3 °C`. If not, the pump stays off.
-  * **3-Minute Stall Guard (`priming_stalled`):** If return temperature fails to rise by `+0.2 °C` within 3 minutes during cooling-buffer priming (or flow `< return_min_temp + 2.5 °C`), immediately aborts circulation, engages **`depletion_latch`**, and hands heating cleanly to backup sources (e.g., split ACs).
+* **Cooling & Stagnant Branch (`buffer_trend == cooling` / `≤ -0.5 °C/h`, plus `TREND_STAGNATING` in `v2.5.1`):**
+  * **No `-2 °C` overshoot:** The `-2 °C` priming dip is strictly restricted to actively **rising** buffers (`buffer_is_rising`); on cooling or stagnating buffers, circulation is never allowed below `buffer_min_temp`.
+  * **Pre-start feasibility & stagnant-buffer filtering (`stagnant_low_margin`, `v2.5.1`):** Before starting priming or Pump Eco `preheat`, verifies remaining buffer runtime on cooling buffers, checks `buffer_min_temp + max(2 °C, cold_start_margin)` headroom on stagnating buffers, and confirms projected supply ($T_{\text{buffer}} - \Delta T_{\text{HX}}$) reaches at least `return_min_temp + 3 °C`. If not, the pump stays off.
+  * **3-Minute Stall Guard (`priming_stalled`):** If return temperature fails to rise by `+0.2 °C` within 3 minutes during cooling- or stagnant-buffer priming (or flow `< return_min_temp + 2.5 °C`), immediately aborts circulation, engages **`depletion_latch`**, and hands heating cleanly to backup sources (e.g., split ACs).
 * **Rising / Firing Branch (Automatic Recovery):**
   * During boiler firing, the latch automatically clears once the buffer rises past `buffer_min_temp + pump_cold_start_margin` (or under rapid firing `≥ +1.5 °C/h` once projected supply reaches `return_min_temp + 5 °C`), or unconditionally above `buffer_min_temp + pump_cold_start_margin + 2 °C`.
 
@@ -444,7 +444,7 @@ When both `a2w_flow_sensor` and `a2w_return_sensor` are configured, the controll
 
 ### 4.1 The 9 Tabs of the Control Panel
 
-Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. The top bar always provides the **Master Switch (`Automation: ON/OFF`)**, **Control Mode Selector** (`Auto`, `Comfort`, `Cooling`, `Paused`), global **Boost**, **Auto-Away** toggle, and **Refresh** button.
+Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. On the left side of the top bar (next to the version button), `v2.5.1` adds the **`🤖 AI`** button (with a green/red anomaly status dot) plus two independent badges: **`🧠 ML-DB`** (active standalone numerical collection) and **`🔗 AI-LINK`** (active AI–ML bridge, OFF by default). The right side always provides the **Master Switch (`Automation: ON/OFF`)**, **Control Mode Selector** (`Auto`, `Comfort`, `Cooling`, `Paused`), global **Boost**, **Auto-Away** toggle, and **Refresh** button.
 
 | Tab Name | Features & Capabilities |
 | :--- | :--- |
@@ -456,7 +456,7 @@ Click **Hybrid Heating** in the Home Assistant sidebar to open the full panel. T
 | **6. Devices & Rooms** | Rooms (virtual room thermostats), external thermometers, humidity sensors, mirror thermostats, static offsets, hysteresis, window sensors, PV priority, **SCOP 1 wattage / multi-stage / stage entity / watt meter / `Frost-only`**, **🔥 Passive (Dumb) Gas Convectors** table, multi-circuit zone valves, and automatic **Configuration Health Check**. |
 | **7. Settings (v2.0 Category Menu)** | 7-category left sidebar (*System & Wiring*, *Heat Sources & Buffer*, *Solar PV & Battery*, *Comfort & Child Lock*, *Smart Energy*, *Database Maintenance*, *Safety & Backup*), **instant live search** across all 153 parameters, **Modified Only** filter with orange dot markers & per-category reset, Core vs. collapsible **Engineering Parameters**, **4 Quick-Start System Presets**, live PV/battery & heating-curve SVG previews, plus Full Config Backup/Restore. On mobile / Companion App, an automatic **`☰` hamburger button** opens the HA sidebar, and the sidebar title syncs per user language (`Hybrid Heating` ↔ `Hibrid Fűtés`). |
 | **8. How It Works & Entities** | Overview of active entities, Dry-Run toggle, mode explanation, plus **direct GitHub download & viewing links for both separate Hungarian and English User Manuals** (`v1.9.8+`). |
-| **9. Analytics (`v2.3.0`)** | Standalone local WAL-mode SQLite historical analytics (`24h / 7d / 30d / Season`), 4 KPI cards, 100% local interactive SVG charts with toggleable legend series, 72h Pump Eco health diagnostics, and SQLite source events feed. |
+| **9. Analytics (`v2.3.0`–`v2.5.1`)** | Standalone local WAL-mode SQLite historical analytics (`24h / 7d / 30d / Season`), KPI cards, 100% local interactive SVG charts with toggleable legend series — including `v2.5.1` **cause markers & detailed tooltips** on the heat-exchanger drop (`hx_drop`) trend (`◆` pipe priming, `▲` pump anti-seize, `■` stagnant buffer) —, 72h Pump Eco health diagnostics, and SQLite source events feed. |
 
 ---
 
@@ -668,7 +668,7 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Minimum source dwell time (`v2.0.2`) | `source_min_dwell_min` | `15 min` | Engineering | Anti-flap hold time between healthy hydronic sources (paired with `+1.5 °C` bivalent hysteresis); bypassed on faults, overheat, frost, or Boost |
 | Per-valve individual opening delays (`v2.0.2`, Devices & Rooms tab) | `valve_open_delay_sec` / `isolation_valve_delay_sec` | `10 s` | Circuit / Emitter | Each zone valve & emitter TRV has its own opening time (`0–300 s`) with exact `call_later` wake-up: parallel loops start as soon as the fastest open path is ready, series loops wait `max(circuit, TRV)` |
 
-#### Section 11 (`v2.3.0`–`v2.5.0`) — Direct Electric (SCOP 1), Gas Convectors & Analytics Database
+#### Section 11 (`v2.3.0`–`v2.5.1`) — Direct Electric (SCOP 1), Gas Convectors, Analytics Database & Standalone ML-DB / AI–ML Bridge
 
 | UI Label | Internal Key | Default | View | Detailed Explanation |
 | :--- | :--- | :--- | :--- | :--- |
@@ -679,6 +679,25 @@ The **Devices & Rooms** tab organizes your physical home into four collapsible c
 | Passive gas convector default heat threshold (°C) | `gas_convector_heat_threshold` | `38.0 °C` | Core | Surface thermometer threshold above which a manual gas convector is considered heating (`2 °C` off hysteresis, `25–90 °C`) |
 | Smart gas convector relay min switch interval (sec) | `gas_convector_min_switch_sec` | `180 s` | Engineering | Anti-chatter delay for relay-switched smart gas convectors (`0–900 s`) |
 | Analytics data retention (days) | `analytics_retention_days` | `180 days` | Core (Database) | Automatic daily cleanup limit for the local SQLite `analytics.db` (`0` = unlimited retention, `0–3650 days`) |
+| Standalone ML database builder (`v2.5.1`) | `ml_collector_enabled` | `false` | Topbar `AI` modal | **`OFF` by default**; when enabled, non-blocking pure numerical collector writing to standalone `hybrid_heating_ml.db` (Schema v2) + ML-side anomaly flagging |
+| AI–ML provider layer (`v2.5.1`) | `ai_ml_provider` | `none` | Topbar `AI` modal | `none` (passive) / `local_http` (compact `HH-VEC` vector protocol) / `gemini_api` (anonymized `HH-CTX` context + strict JSON output) |
+| AI endpoint URL (`v2.5.1`) | `ai_ml_endpoint_url` | `""` | Topbar `AI` modal | Local LAN AI server URL (e.g. `http://192.168.1.50:8080`; empty = `no_endpoint`, zero network calls) |
+| AI model ID (`v2.5.1`) | `ai_ml_model` | `""` | Topbar `AI` modal | Model identifier (e.g. `gemini-2.5-flash` or local model tag) |
+| AI API Key / Token (`v2.5.1`) | `ai_ml_api_key` | `""` | Topbar `AI` modal | Optional bearer token / Gemini API key (masked in UI, automatically stripped from all backup exports) |
+| AI poll interval (`v2.5.1`) | `ai_ml_poll_interval_min` | `60 min` | Topbar `AI` modal | Throttled query cadence (`10–1440 min`) to save network & API tokens |
+| ML sampling interval (`v2.5.1`) | `ml_sample_interval_sec` | `600 s` | Topbar `AI` modal | Numerical grid cadence: `600 s` (10 min, default) or `300 s` (5 min) |
+| ML-DB retention (days) (`v2.5.1`) | `ml_retention_days` | `365 days` | Topbar `AI` modal | Automatic rolling retention for `hybrid_heating_ml.db` samples and interventions (`7–3650 days`) |
+| AI–ML communication bridge (`v2.5.1`) | `ai_ml_link_enabled` | `false` | Topbar `AI` modal | **`OFF` by default**; never blocks live heating control, gating future external AI proposals only when enabled |
+| AI–ML bridge mode (`v2.5.1`) | `ai_ml_bridge_mode` | `shadow_only` | Topbar `AI` modal | `off` / `shadow_only` (observation logging only) / `advisory` (deterministic ML bounds gate & quarantine) |
+| Require review on anomaly (`v2.5.1`) | `ai_ml_require_review` | `true` | Topbar `AI` modal | Holds out-of-bounds proposals and ML anomalies in `pending_review` quarantine (excluded from training) |
+| HA notification on anomaly (`v2.5.1`) | `ai_ml_notify_review` | `true` | Topbar `AI` modal | Fires a Home Assistant `persistent_notification` whenever a new ML/AI anomaly enters `pending_review` |
+
+##### Standalone ML Database (`hybrid_heating_ml.db`) & Topbar `🤖 AI` Anomaly Review (`v2.5.1`)
+
+* **100% Non-Blocking Collection (Schema v2, Default `OFF`):** On fresh installs, both `ml_collector_enabled` and `ai_ml_link_enabled` start OFF. When enabled, a background WAL-mode SQLite store populates 5 protocol-native tables: `ml_target_map` (stable anonymized `target_idx ↔ entity_id`), `ml_samples` (`proto_ver`, `feature_sig`, positional `x_vec_json` + named columns), `ml_interventions` (closed `op_code`), `ai_proposal_reviews` (`req_id`, `provider`, `op_code`, `reason_id`, `synced_to_ai`), and `ai_sync_state` (independent per-provider cursors).
+* **Closed-Vocabulary Symmetric `op_code` (`0–5`) Protocol (Dual Layer):** The ML layer owns the vocabulary (`0=NOOP`, `1=AC_OFFSET`, `2=PREHEAT_LEAD`, `3=PV_STORAGE`, `4=BIVALENT_BIAS`, `5=FLAG_ANOMALY`). `local_http` exchanges ultra-compact `HH-VEC` arrays (`/health`, `/infer`, `/sync`), while `gemini_api` sends anonymized `HH-CTX` summaries with zero raw entity IDs and enforces the exact same JSON op response — validated by one single deterministic ML gate (`proto_ver`, `req_id`, `ttl`, physical bounds). 4-state link monitoring (`disabled` / `no_endpoint` / `offline` with silent 5-min backoff / `online`) never blocks live heating.
+* **ML-Side Anomaly Detection & Quarantine:** Even with the AI–ML bridge OFF, physical breaks (`buffer_priming_stalled`, `hx_drop_spike`, mild-weather AC saturation, sustained AC power drift, rapid room cooling while heating) are recorded with `source = 'ml'` in `pending_review` so abnormal intervals never pollute future model training.
+* **Topbar `🤖 AI` Modal:** Toggle the `AI–ML` bridge and `ML-DB` collector in one place, inspect live status cards for both `analytics.db` and `hybrid_heating_ml.db` (size, rows, last sample), and click the **green/red anomaly banner** to open the two-tab (**Pending Review / Approved**) review list. Each item can be **approved** (releasing training quarantine) or **labeled** with a physical cause (*AC Swap*, *Open Window / Draft*, *Sensor Fault*, *Manual Override*, *Other*; confirming *AC Swap* cleanly resets learned profiles).
 
 ### 4.4 Using the Self-Learning Schedule Recorder Step by Step
 
@@ -1295,12 +1314,13 @@ Hybrid Heating Controller stores everything locally in standard Home Assistant `
 | `/config/.storage/hybrid_heating_schedule_<entry_id>` | Complete **Winter & Summer Master Schedule (`master_weeks`)** and per-device custom schedules (1–4 weeks), 24h templates, special days, rooms, heating circuits, passive gas convectors, SCOP 1 wattage/stages & `frost_only` flags, mirror thermostats, window sensors, offsets, and hysteresis |
 | `/config/.storage/hybrid_heating_runtime_<entry_id>` | Runtime state: master switch, control mode, battery depletion latch (`battery_can_discharge`), **Pump Eco learned pipe constant (`k_factor`)** & saved runtime counters, persistent dynamic AC offsets, PV/battery runtime & kWh totals, pre-startup snapshot |
 | `/config/.storage/hybrid_heating_learning_<entry_id>` | Active **Self-Learning** recorder state and collected hourly sample buckets |
-| `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Standalone WAL-mode local **SQLite analytics database** (`v2.3.0+`): `hourly_metrics` & `source_events` tables flushed every 5 minutes with zero HA Recorder bloat; managed under *Settings → Database Maintenance* |
+| `/config/.storage/hybrid_heating_analytics_<entry_id>.db` | Standalone WAL-mode local **SQLite analytics database** (`v2.3.0+`): `hourly_metrics` (extended in `v2.5.1` with dedicated `priming_sec`, `antiseize_sec`, `stagnant_buf_sec`, and `hx_drop_priming` columns) & `source_events` tables flushed every 5 minutes with zero HA Recorder bloat; managed under *Settings → Database Maintenance* |
+| `/config/.storage/hybrid_heating_ml_<entry_id>.db` | Standalone WAL-mode local **SQLite ML numerical database** (`v2.5.1+`): `ml_samples` (5/10-min grid), `ml_interventions`, and `ai_proposal_reviews` (`pending_review` quarantine with `ml`/`ai` source tagging); managed from the topbar **`🤖 AI`** modal, completely isolated from `analytics.db` |
 | Browser `localStorage` *(client-side)* | **Simple / Advanced** UI view (`hybrid_heating_ui_mode`) and Settings / Devices collapsible card states (`hybrid_heating_card_states`) |
 
 ### 11.2 Full Configuration Backup & Selective Restore (`v1.9.9+`)
 
-At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.5.0-YYYY-MM-DD.json`):
+At the top of the **Settings** tab, the **💾 Full Configuration Backup & Selective Restore** card lets you export your entire system into one portable JSON file (`hybrid-heating-backup-v2.5.1-YYYY-MM-DD.json`):
 
 * **Unified ZIP Archive & Optional SQLite Restore (`v2.3.0`):** **Full Backup (ZIP)** packages `config.json` together with an optional transactionally consistent `sqlite3.backup()` snapshot of `analytics.db` in a single `.zip` file. The restore wizard accepts both legacy `.json` and `.zip` backups, validating ZIP member safety and `PRAGMA integrity_check` before optionally restoring analytics history. Under **Settings → Database Maintenance**, you can configure automatic retention (`analytics_retention_days`, default `180` days, `0` = unlimited) and run manual `Purge`, `VACUUM`, `Integrity Check`, or `Full Reset`.
 * **What is included?** All active subsystems (Section 1), all system entities (Section 2), all 153 parameters and thresholds, complete Winter & Summer 1–4 week schedules, 24h custom templates, special days / vacations, per-device tuning (offsets, hysteresis, window sensors, mirror thermostats), rooms & heating circuits, learned Pump Eco pipe constant (`k`) & dynamic AC calibration offsets, plus saved friendly names (`entity_labels`) for every referenced entity.
@@ -1354,4 +1374,4 @@ On the **Schedule (1–4 weeks)** tab, click **Export Schedule (JSON)** to downl
 
 ---
 
-*Written for Hybrid Heating Controller `v2.5.0`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
+*Written for Hybrid Heating Controller `v2.5.1`. Feedback, bug reports, and feature requests are welcome on GitHub: `https://github.com/karolyia79/ha-hybrid-heating`.*
