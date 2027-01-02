@@ -571,6 +571,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     # Update in-memory coord.cfg immediately so any get_state before HA finishes async_reload
     # never hands back stale values (prevents Settings/SCADA drawer rollback bug!).
     coord.cfg.update(updated)
+    if CONF_DC_INVERTER_ROLLING_WINDOW_H in updated:
+        coord.analytics.set_dc_beta_rolling_window_hours(int(updated[CONF_DC_INVERTER_ROLLING_WINDOW_H]))
     hass.config_entries.async_update_entry(entry, options=updated)
     connection.send_result(msg["id"], {"ok": True, "config": updated})
 
@@ -1171,6 +1173,7 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
     vol.Optional("merge_only_sampled"): bool,
     vol.Optional("preset_id"): str,
     vol.Optional("stage_watts"): vol.Coerce(int),
+    vol.Optional("clear_hourly"): bool,
     vol.Required("action"): vol.In([
         "toggle_automation",
         "set_control_mode",
@@ -1203,6 +1206,8 @@ async def ws_restore_backup(hass: HomeAssistant, connection: websocket_api.Activ
         "add_hu_holidays",
         "apply_preset",
         "reset_source_faults",
+        "reset_dc_inverter_beta",
+        "set_dc_inverter_beta_baseline",
     ]),
 })
 @websocket_api.async_response

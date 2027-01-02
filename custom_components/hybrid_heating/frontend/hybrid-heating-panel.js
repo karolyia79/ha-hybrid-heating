@@ -586,6 +586,11 @@ class HybridHeatingPanel extends HTMLElement {
         this._showToast(this.t("toasts.room_boost_started"));
       } else if (action === "cancel_room_boost") {
         this._showToast(this.t("toasts.room_boost_cancelled"));
+      } else if (action === "set_dc_inverter_beta_baseline") {
+        const w = res.baseline_watts;
+        this._showToast(w != null ? this.t("toasts.beta_baseline_captured", { w: Math.round(w) }) : this.t("toasts.beta_baseline_missing"));
+      } else if (action === "reset_dc_inverter_beta") {
+        this._showToast(this.t("toasts.beta_reset_done"));
       } else if (action === "set_pump_eco") {
         this._showToast(this.t("toasts.pump_eco_updated"));
       } else if (action === "reset_pump_eco_learning") {

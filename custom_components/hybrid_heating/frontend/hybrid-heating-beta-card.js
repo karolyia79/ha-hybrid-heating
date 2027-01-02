@@ -129,7 +129,7 @@
     const hass = haEl && haEl.hass;
     if (!hass || typeof hass.callWS !== "function") return;
     _probedPicker = true;
-    hass.callWS({ type: "hybrid_heating/get_data" })
+    hass.callWS({ type: "hybrid_heating/get_card_state" })
       .then((res) => {
         const en = Boolean(res?.config?.dc_inverter_beta_enabled || res?.status?.dc_inverter_beta?.enabled);
         syncBetaCardPickerRegistration(en, hass.language);
@@ -213,7 +213,7 @@
       if (!this._hass || this._fetching) return;
       this._fetching = true;
       try {
-        const res = await this._hass.callWS({ type: "hybrid_heating/get_data" });
+        const res = await this._hass.callWS({ type: "hybrid_heating/get_card_state" });
         this._data = res;
         this._error = null;
         const en = Boolean(res?.config?.dc_inverter_beta_enabled || res?.status?.dc_inverter_beta?.enabled);

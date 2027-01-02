@@ -579,7 +579,10 @@
     "kids_control_updated": "Kids card parental permission updated",
     "copied_master_all": "Master Schedule copied to all devices.",
     "copied_to_master": "Device schedule copied to Master Schedule.",
-    "copied_from_master": "Master Schedule copied to this device (Custom schedule enabled)."
+    "copied_from_master": "Master Schedule copied to this device (Custom schedule enabled).",
+    "beta_baseline_captured": "BETA baseline captured: {w} W",
+    "beta_baseline_missing": "Could not read house load power sensor.",
+    "beta_reset_done": "BETA learned data cleared."
   },
   "settings": {
     "title": "System Settings (Live Configuration)",

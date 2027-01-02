@@ -579,7 +579,10 @@
     "kids_control_updated": "Gyerek kártya szülői engedély frissítve",
     "copied_master_all": "Fő órarend átmásolva minden eszköz saját táblájába.",
     "copied_to_master": "Eszköz órarendje átmásolva a Fő órarendbe.",
-    "copied_from_master": "Fő órarend átmásolva erre az eszközre (Saját órarend bekapcsolva)."
+    "copied_from_master": "Fő órarend átmásolva erre az eszközre (Saját órarend bekapcsolva).",
+    "beta_baseline_captured": "BÉTA alapvonal rögzítve: {w} W",
+    "beta_baseline_missing": "Nem sikerült beolvasni a házterhelés szenzort.",
+    "beta_reset_done": "BÉTA tanult adatok törölve."
   },
   "settings": {
     "title": "Rendszerbeállítások (Élő konfiguráció)",
